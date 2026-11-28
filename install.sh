@@ -124,7 +124,8 @@ function die {
 function try_step {
 	local label=$1
 	shift
-	printf '%s%-36s%s' "$BOLD" "$label:" "$RESET"
+	# a space after the label even when it is longer than the column
+	printf '%s%-35s%s ' "$BOLD" "$label:" "$RESET"
 	if "$@" >> "$LOG" 2>&1; then
 		printf '%scheck!%s\n' "$GREEN" "$RESET"
 		return 0
