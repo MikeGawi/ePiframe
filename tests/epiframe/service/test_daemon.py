@@ -21,6 +21,7 @@ from epiframe.core.logs import get_logger, setup_logging
 from epiframe.display.controller import DisplayController
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.icons import Icon
+from epiframe.display.process import DisplayProcess
 from epiframe.plugins.base import Plugin
 from epiframe.service import daemon
 from epiframe.service.daemon import (
@@ -155,7 +156,8 @@ def test_default_config_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
     assert frames == [(service.trigger, str(tmp_path / "config.cfg"))]
     assert isinstance(service.refresher, Refresher)
-    assert isinstance(service.display, DisplayController)
+    # every display change runs in its own process (the GPIO lines are freed)
+    assert isinstance(service.display, DisplayProcess)
     assert service.display.settings() is service.frame.config
     assert service.scheduler.start_refresh == service.start_update
 

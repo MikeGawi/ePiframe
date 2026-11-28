@@ -19,16 +19,22 @@ from epiframe.display.controller import display_lock
 
 # how an update is started: ePiframe.py, the epiframe console script, python -m epiframe
 UPDATE_NAMES = frozenset({"ePiframe.py", "epiframe"})
-SERVICE_WORD = "service"  # epiframe service: never stopped
+# commands that are not a photo change: never stopped (the service, and the
+# commands on files and the display, which may hold the PID file but don't hang
+# on a download; an update waits for the display lock instead)
+NOT_UPDATES = frozenset(
+    {"service", "test-convert", "test-display", "redisplay", "convert"}
+)
 
 log = get_logger("update")
 
 
 def is_update(command: str) -> bool:
-    """Whether the command line ``command`` runs an ePiframe update."""
+    """Whether the command line ``command`` runs an ePiframe update (a photo
+    change: ``epiframe``, ``epiframe test``, ``epiframe prepare``)."""
     words = command.split()
     names = {os.path.basename(word) for word in words}
-    return not names.isdisjoint(UPDATE_NAMES) and SERVICE_WORD not in words
+    return not names.isdisjoint(UPDATE_NAMES) and NOT_UPDATES.isdisjoint(words)
 
 
 def stop_previous(pid: int, proc_dir: Path = PROC_DIR) -> None:

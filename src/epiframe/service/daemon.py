@@ -7,7 +7,9 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   an update (``epiframe prepare``) for every photo change
   (:mod:`epiframe.service.refresh`); the service shows the prepared photo
   (:mod:`epiframe.display.controller`: the service owns the display, the update
-  process never touches it);
+  process never touches it). Every display change runs in a short-lived process
+  (:mod:`epiframe.display.process`), so the service doesn't keep the GPIO lines
+  of the display between refreshes;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
 - the internet connection check for the offline status icon;
@@ -40,8 +42,8 @@ from epiframe.config import paths
 from epiframe.config.property import ConfigError
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.core.network import check_internet
-from epiframe.display.controller import DisplayController
 from epiframe.display.icons import Icon
+from epiframe.display.process import DisplayProcess, PhotoDisplay
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
 from epiframe.service.refresh import Refresher
@@ -96,7 +98,7 @@ class Service:
         config_file: str | Path | None = None,
         *,
         refresher: Refresher | None = None,
-        display: DisplayController | None = None,
+        display: PhotoDisplay | None = None,
         frame_factory: FrameFactory = Frame,
     ) -> None:
         self.parts = parts
@@ -105,7 +107,7 @@ class Service:
             self.trigger, paths.CONFIG_FILE if config_file is None else config_file
         )
         self.refresher = refresher or Refresher()
-        self.display = display or DisplayController(lambda: self.frame.config)
+        self.display = display or DisplayProcess(lambda: self.frame.config)
         self.scheduler = PhotoScheduler(
             self.frame, self.start_update, scheduled=parts.schedule
         )
