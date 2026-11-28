@@ -30,6 +30,25 @@ Connect = Callable[[str], Drive]
 
 # lines read when the JSON key is pasted (a key file has about 15)
 MAX_PASTED_LINES = 200
+KEY_PROMPT = "\nPath of the downloaded JSON key file (or paste its content): "
+NOT_A_PATH = (
+    "That is a part of the key, not a file path. Give the path of the key file or"
+    " paste the whole file (it starts with {):"
+)
+
+
+def looks_pasted(answer: str) -> bool:
+    """Whether ``answer`` is a line of a pasted key rather than a file path: a
+    JSON line (``"type": "service_account",``) or a row copied from the table of
+    a JSON viewer (``type<TAB>"service_account"``). Such a line is never shown
+    back: it may be the private key."""
+    text = answer.strip()
+    return (
+        text.startswith(('"', "}", "]"))
+        or text.endswith(",")
+        or "\t" in text
+        or "PRIVATE KEY" in text
+    )
 
 
 class ConsoleSetup:
@@ -63,8 +82,8 @@ class ConsoleSetup:
             return 1
         save_config(self.config, self.key_file, folders)
         self.say(
-            f"Saved to {self.config.path}: Google Drive source enabled. Test it with"
-            " ./ePiframe.py test"
+            f"Saved to {self.config.path}: Google Drive source enabled. Test it with:"
+            " epiframe test"
         )
         return 0
 
@@ -93,17 +112,43 @@ class ConsoleSetup:
             f"Use the key in {self.key_file} ({existing.account})?", True
         ):
             return existing
+        key = self._ask_key()
+        self.say(f"Key of {key.account} saved to {self.key_file}")
+        return key
+
+    def _ask_key(self) -> ServiceAccountKey:
+        """Ask for the key until one is saved."""
+        answer = self.ask(KEY_PROMPT)
         while True:
-            answer = self.ask(
-                "\nPath of the downloaded JSON key file (or paste its content): "
-            )
-            try:
-                key = save_key(self._key_content(answer), self.key_file)
-            except (OSError, KeyFileError) as error:
-                self.say(f"Error: {error}")
+            if looks_pasted(answer):
+                self.say(f"Error: {NOT_A_PATH}")
+                answer = self._after_pasted()
                 continue
-            self.say(f"Key of {key.account} saved to {self.key_file}")
-            return key
+            key = self._read_key(answer.strip())
+            if key is not None:
+                return key
+            answer = self.ask(KEY_PROMPT)
+
+    def _read_key(self, answer: str) -> ServiceAccountKey | None:
+        """Save the key of ``answer`` (a path, or the first line of the pasted
+        key); ``None`` for an empty answer or after an error (shown)."""
+        if not answer:
+            return None  # just asked again
+        try:
+            return save_key(self._key_content(answer), self.key_file)
+        except (OSError, KeyFileError) as error:
+            self.say(f"Error: {error}")
+            return None
+
+    def _after_pasted(self) -> str:
+        """Skip the rest of a pasted part of the key (its lines come at once, one
+        error is enough); return the first line that isn't one."""
+        line = self.ask("")
+        for _ in range(MAX_PASTED_LINES):
+            if not looks_pasted(line):
+                break
+            line = self.ask("")
+        return line
 
     def _existing_key(self) -> ServiceAccountKey | None:
         try:
@@ -112,7 +157,6 @@ class ConsoleSetup:
             return None
 
     def _key_content(self, answer: str) -> str:
-        answer = answer.strip()
         if not answer.startswith("{"):
             return caller_path(answer).read_text()
         lines = [answer]
