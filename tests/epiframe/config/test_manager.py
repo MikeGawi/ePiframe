@@ -3,9 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from epiframe.config import paths
+from epiframe.bot import telegram
+from epiframe.config import manager, paths
 from epiframe.config.manager import ConfigManager
 from epiframe.config.property import ConfigError, ConfigWarning, PropertyType
+from epiframe.sources import drive
 
 ASSETS = Path(__file__).with_name("assets")
 CONFIG_V1 = ASSETS / "config_v1.cfg"
@@ -215,3 +217,16 @@ def test_drive_entries(config_file: Path) -> None:
     config.set("drive_folders", "1AbC-dEf_12345,not a folder")
     with pytest.raises(ConfigError, match="Not a Google Drive folder ID or link"):
         config.validate("drive_folders")
+
+
+def test_drive_and_telegram_checks_load_their_modules_when_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(drive, "folder_ids", calls.append)
+    monkeypatch.setattr(telegram, "check_token", calls.append)
+
+    manager.check_drive_folders("folder-id")
+    manager.check_telegram_token("123:token")
+
+    assert calls == ["folder-id", "123:token"]

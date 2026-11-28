@@ -1,4 +1,5 @@
 import logging
+import runpy
 import signal
 import subprocess
 import sys
@@ -14,7 +15,12 @@ from epiframe.display import process
 from epiframe.display.base import DisplayError
 from epiframe.display.controller import DisplayController
 from epiframe.display.icons import Icon
-from epiframe.display.process import ERROR_PREFIX, DisplayProcess, error_line
+from epiframe.display.process import (
+    ERROR_PREFIX,
+    DisplayProcess,
+    copy_output,
+    error_line,
+)
 
 # a fake ``python -m epiframe``: logs, then ends with ERROR / EXIT_CODE
 SCRIPT = f"""
@@ -138,6 +144,16 @@ def test_a_process_that_cant_start() -> None:
         display.show(Path("photo.bmp"))
 
 
+def test_copy_output_without_pipe(caplog: pytest.LogCaptureFixture) -> None:
+    child = subprocess.Popen(
+        [sys.executable, "-c", "pass"], stdout=subprocess.DEVNULL, text=True
+    )
+
+    assert copy_output(child) is None
+    assert child.wait() == 0
+    assert caplog.records == []
+
+
 def test_error_line() -> None:
     assert error_line(OSError("GPIO busy")) == ERROR_PREFIX + "GPIO busy"
 
@@ -214,3 +230,16 @@ def test_runs_as_a_module() -> None:
 
     assert result.returncode == 0
     assert result.stdout.startswith("usage: python -m epiframe.display.process")
+
+
+# runpy imports the module again as __main__ (it is in sys.modules already)
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules:RuntimeWarning")
+def test_main_when_run_as_a_module(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", [process.MODULE, "--help"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module(process.MODULE, run_name="__main__")
+
+    assert exit_info.value.code == 0
