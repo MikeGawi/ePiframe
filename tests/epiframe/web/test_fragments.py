@@ -197,6 +197,27 @@ def test_favicons_and_fonts(client: FlaskClient) -> None:
         )
 
 
+def test_loader_is_the_logo() -> None:
+    macros = (REPOSITORY / "templates" / "_macros.html").read_text()
+    start = macros.index('class="loader-glyphs" d="') + len('class="loader-glyphs" d="')
+    glyphs = macros[start : macros.index('"', start)]
+
+    # "eπ" of the logo after its frame, from an absolute start point
+    command, _start, rest = glyphs.split(" ", 2)
+    assert command == "M"
+    assert logo_path(macros).endswith(rest)
+
+
+def test_loader_on_pages(client: FlaskClient) -> None:
+    assert 'class="loader "' in client.get("/").text  # until the photos come
+    stats = client.get("/stats").text
+    assert 'id="load-img"' in stats
+    assert "loader.gif" not in stats
+    drive = client.get("/drive").text
+    assert 'class="loader htmx-indicator" id="drive-busy"' in drive
+    assert 'hx-indicator="#drive-busy"' in drive
+
+
 # ------------------------------------------------------------------------ log
 
 
