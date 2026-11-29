@@ -44,8 +44,11 @@ def test_tools_buttons(client: FlaskClient) -> None:
     page = client.get("/tools").text
 
     assert 'id="next"' in page
-    assert page.count('id="poweroff"') == 1  # the page's own button
-    assert "/api/action=" in page
+    assert page.count('id="poweroff"') == 1  # apart from the other buttons
+    assert 'hx-get="/api/action=restart"' in page
+    assert "hx-confirm=\"Are you sure you want to run 'Reboot'?\"" in page
+    assert 'data-done="Power Off: requested."' in page
+    assert "jquery" not in page
 
 
 def test_unknown_page(client: FlaskClient) -> None:

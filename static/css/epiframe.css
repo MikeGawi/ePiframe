@@ -46,6 +46,9 @@
 	cursor: pointer;
 }
 
+/* tools page */
+.tools .d-grid { max-width: 28rem; }
+
 /* login page */
 .login form { max-width: 330px; }
 .login .form-floating:focus-within { z-index: 2; }
