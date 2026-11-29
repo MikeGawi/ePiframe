@@ -7,6 +7,7 @@
 	<meta charset="UTF-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1"/>
 	<link rel="icon" href="{{ url_for('static', filename='favicon.png') }}"/>
+	<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"/>
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}"/>
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap-icons.css') }}"/>
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/epiframe.css') }}"/>
@@ -18,7 +19,7 @@
 {% block body %}
 <div class="d-flex min-vh-100">
 	<nav class="sidebar d-flex flex-column flex-shrink-0 bg-body-tertiary border-end px-2 py-3" aria-label="Menu">
-		<a href="/" class="sidebar-logo text-body-secondary text-decoration-none mb-3 text-center" title="ePiframe">
+		<a href="/" class="sidebar-logo text-decoration-none mb-3 text-center" title="ePiframe">
 			{{ logo(64, 46) }}
 		</a>
 		<ul class="nav nav-pills flex-column mb-auto" id="menu">
@@ -50,7 +51,7 @@
 	</nav>
 	<div class="d-flex flex-column flex-grow-1 min-w-0">
 		<header class="d-flex align-items-center bg-body-tertiary border-bottom px-3 py-2 gap-3">
-			<span class="fs-3 fw-light d-none d-sm-inline">ePiframe</span>
+			<span class="brand d-none d-sm-inline">e<span class="pi">Pi</span>frame</span>
 			<div class="ms-auto" hx-get="{{ url_for('status') }}" hx-trigger="load, every 10s">
 				{# filled by htmx with _status.html #}
 			</div>

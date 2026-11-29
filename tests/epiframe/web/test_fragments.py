@@ -9,7 +9,7 @@ from epiframe.service.frame import Frame
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
 from epiframe.web.fragments import LogPart, read_log
-from tests.epiframe.web.conftest import MakeWeb
+from tests.epiframe.web.conftest import REPOSITORY, MakeWeb
 
 HTMX = {"HX-Request": "true"}
 
@@ -153,6 +153,36 @@ def test_old_pages_with_jquery(client: FlaskClient) -> None:
 
     assert page.index("jquery") < page.index('id="content"')
     assert "htmx.min.js" in page
+
+
+# ---------------------------------------------------------------------- look
+
+
+def logo_path(text: str) -> str:
+    """The ``d`` of the (only) path of an SVG."""
+    start = text.index('<path d="') + len('<path d="')
+    return text[start : text.index('"', start)]
+
+
+def test_favicon_is_the_logo() -> None:
+    favicon = (REPOSITORY / "static" / "favicon.svg").read_text()
+    macros = (REPOSITORY / "templates" / "_macros.html").read_text()
+
+    assert logo_path(favicon) == logo_path(macros)
+
+
+def test_favicons_and_fonts(client: FlaskClient) -> None:
+    page = client.get("/").text
+
+    assert "/static/favicon.svg" in page
+    assert "/static/favicon.png" in page  # browsers without SVG icons
+    assert client.get("/static/favicon.svg").status_code == HTTPStatus.OK
+    css = client.get("/static/css/epiframe.css").text
+    for font in ("inter-latin-wght-normal", "jetbrains-mono-latin-wght-normal"):
+        assert f"fonts/{font}.woff2" in css
+        assert (
+            client.get(f"/static/css/fonts/{font}.woff2").status_code == HTTPStatus.OK
+        )
 
 
 # ------------------------------------------------------------------------ log
