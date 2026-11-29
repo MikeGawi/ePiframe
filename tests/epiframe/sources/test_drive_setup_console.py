@@ -8,8 +8,13 @@ from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
 from epiframe.sources import drive_setup_console
 from epiframe.sources.drive import FOLDER_TYPE, Drive, DriveFile
-from epiframe.sources.drive_setup import STEPS
-from epiframe.sources.drive_setup_console import ConsoleSetup
+from epiframe.sources.drive_setup import PRIVATE_KEY_START, STEPS
+from epiframe.sources.drive_setup_console import (
+    KEY_PROMPT,
+    NOT_A_PATH,
+    ConsoleSetup,
+    looks_pasted,
+)
 from tests.helpers.console import Answer, Console
 from tests.helpers.fake_drive import ROOT, FakeDrive, folder, photo
 from tests.helpers.service_account import ACCOUNT, write_key
@@ -75,7 +80,23 @@ def test_setup(
         f"[OK] Photos ({ROOT}): 2 photos and 1 subfolders directly in it"
         in console.output
     )
-    assert "Google Drive source enabled" in console.output
+    assert "Google Drive source enabled. Test it with: epiframe test" in console.output
+
+
+def test_setup_key_path_relative_to_the_caller(
+    config: ConfigManager,
+    fake: FakeDrive,
+    downloaded: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the epiframe command runs in the frame folder and passes where it started
+    monkeypatch.setenv(paths.CALLER_DIR_ENV, str(downloaded.parent))
+
+    code, _ = run(config, fake, "n", downloaded.name, ROOT)
+
+    assert code == 0
+    assert (tmp_path / "drive_key.json").read_text() == downloaded.read_text()
 
 
 def test_setup_key_path_relative_to_the_caller(
@@ -242,6 +263,73 @@ def test_setup_connection_failure(
 
     assert code == 1
     assert "  [!!] Could not deserialize key data" in console.lines
+
+
+KEY_BODY = "FAKE-KEY-BODY-NEVER-SHOWN"  # the private key in the pasted rows
+# rows copied from the table of a JSON viewer (key, TAB, value): not a path
+VIEWER_ROWS = [
+    'type\t"service_account"',
+    'project_id\t"project-123"',
+    f'private_key\t"{PRIVATE_KEY_START}\\n{KEY_BODY}\\n"',
+    f'client_email\t"{ACCOUNT}"',
+]
+
+
+def test_setup_pasted_rows_are_not_shown_back(
+    config: ConfigManager, fake: FakeDrive, downloaded: Path
+) -> None:
+    code, console = run(config, fake, "n", *VIEWER_ROWS, "", str(downloaded), ROOT)
+
+    assert code == 0
+    # one error for the whole paste, the key is never printed
+    assert [line for line in console.lines if line.startswith("Error: ")] == [
+        f"Error: {NOT_A_PATH}"
+    ]
+    assert KEY_BODY not in console.output
+    assert ACCOUNT not in console.output.split("Key of")[0]
+    # the rest of the paste is read without prompts, then the question again
+    assert console.prompts.count("") == len(VIEWER_ROWS)
+    assert console.prompts.count(KEY_PROMPT) == 2
+
+
+def test_setup_pasted_json_without_the_brace(
+    config: ConfigManager, fake: FakeDrive, downloaded: Path
+) -> None:
+    lines = json.dumps(json.loads(downloaded.read_text()), indent=2).splitlines()
+
+    code, console = run(config, fake, "n", *lines[1:], "{", *lines[1:], ROOT)
+
+    assert code == 0
+    assert console.lines.count(f"Error: {NOT_A_PATH}") == 1
+    assert "PRIVATE KEY" not in console.output
+
+
+def test_setup_empty_key_answer_asks_again(
+    config: ConfigManager, fake: FakeDrive, downloaded: Path
+) -> None:
+    code, console = run(config, fake, "n", "", "  ", str(downloaded), ROOT)
+
+    assert code == 0
+    assert not [line for line in console.lines if line.startswith("Error: ")]
+    assert console.prompts.count(KEY_PROMPT) == 3
+
+
+@pytest.mark.parametrize(
+    ("answer", "pasted"),
+    [
+        ('  "type": "service_account",', True),
+        ('"universe_domain": "googleapis.com"', True),
+        ("}", True),
+        ('type\t"service_account"', True),
+        ("-----END " + "PRIVATE KEY-----", True),
+        ("~/Downloads/project-123.json", False),
+        ("/home/pi/key file.json", False),
+        ("{", False),  # the start of the whole key
+        ("", False),
+    ],
+)
+def test_looks_pasted(answer: str, pasted: bool) -> None:
+    assert looks_pasted(answer) is pasted
 
 
 @pytest.mark.parametrize("stop", [KeyboardInterrupt(), EOFError()])
