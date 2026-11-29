@@ -25,7 +25,7 @@ def flashes(client: FlaskClient) -> list[str]:
 @pytest.mark.parametrize(
     ("url", "text"),
     [
-        ("/", "Drop photo here to upload!"),
+        ("/", "Drop a photo here"),
         ("/tools", "Restart Service"),
         ("/logs", "get_log"),
         ("/stats", '<option value="load1,load5,load15" selected>Load</option>'),
