@@ -31,6 +31,7 @@ from epiframe.weather.openweather import Units
 BUSY = "Busy"
 IDLE = "Idle"
 NEVER = "never (no start time is set in start_times)"
+CHANGING = "now (changing the photo)"
 
 
 class Trigger(Enum):
@@ -72,12 +73,14 @@ def _period_text(delta: timedelta) -> str:
 
 def next_update_text(when: datetime | None, now: datetime) -> str:
     """``at 12:00:00`` (another day: ``2026-11-25 at 12:00:00``) and, on a second
-    line, ``in 1 hours 5 mins 0 secs`` (as 1.x)."""
+    line, ``in 1 hours 5 mins 0 secs`` (as 1.x); :data:`CHANGING` once the time
+    has come (the next time is set when the photo change has ended, which takes
+    about a minute on a Pi Zero)."""
     if when is None:
         return NEVER
     same_day = _local(when).date() == _local(now).date()
     time = when.strftime("at %H:%M:%S") if same_day else timestamp_text(when)
-    return f"{time}\n{_period_text(max(when - now, timedelta()))}"
+    return f"{time}\n{_period_text(when - now) if when > now else CHANGING}"
 
 
 class Frame:

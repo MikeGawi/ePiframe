@@ -55,7 +55,9 @@ def test_timestamp_text() -> None:
             "2026-11-27 at 15:04:05\nin 2 days 3 hours 4 mins 5 secs",
         ),
         (timedelta(hours=13), "2026-11-26 at 01:00:00\nin 13 hours 0 mins 0 secs"),
-        (-timedelta(minutes=1), "at 11:59:00\nin 0 mins 0 secs"),
+        # the time has come: the photo is changing (the next time is set after it)
+        (timedelta(), "at 12:00:00\nnow (changing the photo)"),
+        (-timedelta(minutes=1), "at 11:59:00\nnow (changing the photo)"),
     ],
 )
 def test_next_update_text(delta: timedelta, expected: str) -> None:
