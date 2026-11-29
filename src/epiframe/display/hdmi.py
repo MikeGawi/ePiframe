@@ -13,16 +13,23 @@ because none works everywhere:
 Both are tried; failures are ignored (the screen just stays on). The state comes
 from ``vcgencmd`` when it knows it, else it is the last state that was set.
 
-The commands run without ``sudo``: the frame service runs as root. A manual run
-(e.g. ``epiframe test-display``) needs ``sudo`` for ``fbi`` to take over
-the console.
+``fbi`` must take over the console (``/dev/tty<N>`` is ``root:tty 0620`` and
+switching to it needs root), so it runs as root: through ``sudo -n`` for the
+service user and the ``epiframe`` commands, allowed without a password for
+``fbi`` and ``pkill -KILL -x fbi`` by the sudoers rule of the installer (a
+viewer of another name runs as it is). A viewer that ends at
+once with an error (no console, no sudoers rule) raises :class:`DisplayError`
+with its message; a running one shows the photo until the next one.
 """
 
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+from typing import IO
 
 from epiframe.core.logs import get_logger
+from epiframe.core.system import privileged
 from epiframe.display.base import Capability, DisplayError
 
 log = get_logger("display")
@@ -32,6 +39,9 @@ FRAMEBUFFER_BLANK = Path("/sys/class/graphics/fb0/blank")
 UNBLANK = "0"
 POWERDOWN = "4"  # FB_BLANK_POWERDOWN
 COMMAND_TIMEOUT = 10
+# seconds: a viewer that can't take over the console ends within this time
+START_CHECK = 2
+SUDO_VIEWER = "fbi"  # the viewer the sudoers rule allows as root
 
 
 class HdmiDisplay:
@@ -47,8 +57,10 @@ class HdmiDisplay:
     def show(self, path: Path | str) -> None:
         # the previous fbi keeps running (it shows the old photo), stop it first;
         # pkill matches the process name (at most 15 characters)
-        stop = ["pkill", "-KILL", "-x", Path(self._viewer).name[:15]]
-        command = [self._viewer, "-vt", str(self._tty), "-noverbose", "-a", str(path)]
+        stop = self._as_root(["pkill", "-KILL", "-x", Path(self._viewer).name[:15]])
+        command = self._as_root(
+            [self._viewer, "-vt", str(self._tty), "-noverbose", "-a", str(path)]
+        )
         try:
             subprocess.run(  # noqa: S603 - fixed command, no shell
                 stop,
@@ -57,15 +69,40 @@ class HdmiDisplay:
                 check=False,
                 timeout=COMMAND_TIMEOUT,
             )
-            subprocess.Popen(  # noqa: S603 - the viewer from the config, no shell
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,  # keeps showing after ePiframe exits
-            )
+            # a file, not a pipe: the viewer keeps its stderr while it runs
+            with tempfile.TemporaryFile() as errors:
+                process = subprocess.Popen(  # noqa: S603 - the viewer from the config
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=errors,
+                    start_new_session=True,  # keeps showing after ePiframe exits
+                )
+                self._check_started(process, errors)
         except (OSError, subprocess.SubprocessError) as error:
             raise DisplayError(f"Can't start {self._viewer}: {error}") from error
+
+    def _as_root(self, command: list[str]) -> list[str]:
+        """``command`` as root for ``fbi`` (the sudoers rule), else as it is."""
+        if Path(self._viewer).name == SUDO_VIEWER:
+            return privileged(command)
+        return command
+
+    def _check_started(
+        self, process: "subprocess.Popen[bytes]", errors: IO[bytes]
+    ) -> None:
+        """Raise ``DisplayError`` with the last error line of a viewer that
+        ended at once with an error (e.g. "access /dev/tty1: Permission
+        denied", or sudo without the rule)."""
+        try:
+            code = process.wait(START_CHECK)
+        except subprocess.TimeoutExpired:
+            return  # it runs: it shows the photo
+        if code:
+            errors.seek(0)
+            lines = errors.read().decode(errors="replace").strip().splitlines()
+            message = lines[-1] if lines else "no message"
+            raise DisplayError(f"{self._viewer} failed (exit code {code}): {message}")
 
     def show_partial(self, path: Path | str, previous: Path | str) -> None:
         self.show(path)

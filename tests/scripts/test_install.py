@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from epiframe.core import system
+from epiframe.display import hdmi
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL = ROOT / "install.sh"
@@ -444,14 +445,19 @@ def test_render_unit(bash: Bash) -> None:
 
 def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
     rules = bash(
-        "function systemctl_path { echo /usr/bin/systemctl; }; sudoers_rules pi"
+        "function systemctl_path { echo /usr/bin/systemctl; };"
+        " function fbi_path { echo /usr/bin/fbi; };"
+        " function pkill_path { echo /usr/bin/pkill; }; sudoers_rules pi"
     ).stdout
 
-    assert rules.splitlines()[1] == (
+    lines = [line for line in rules.splitlines() if not line.startswith("#")]
+    assert lines == [
         "pi ALL=(root) NOPASSWD: /usr/bin/systemctl reboot,"
         " /usr/bin/systemctl poweroff,"
-        " /usr/bin/systemctl --no-block restart ePiframe.service"
-    )
+        " /usr/bin/systemctl --no-block restart ePiframe.service",
+        # no wildcards in the arguments (sudo-rs refuses them)
+        "pi ALL=(root) NOPASSWD: /usr/bin/fbi, /usr/bin/pkill -KILL -x fbi",
+    ]
 
 
 def test_sudoers_rules_follow_epiframe_core_system() -> None:
@@ -465,6 +471,9 @@ def test_sudoers_rules_follow_epiframe_core_system() -> None:
         '[SYSTEMCTL, "--no-block", "restart", service]',
     ):
         assert command in source
+    # and the HDMI viewer: fbi (the default fbi_bin_path), pkill -KILL -x fbi
+    assert hdmi.SUDO_VIEWER == "fbi"
+    assert '["pkill", "-KILL", "-x",' in Path(hdmi.__file__).read_text()
 
 
 def test_command_script_runs_epiframe_in_its_folder(bash: Bash, tmp_path: Path) -> None:

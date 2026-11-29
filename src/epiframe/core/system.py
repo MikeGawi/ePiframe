@@ -5,9 +5,10 @@ The information is read straight from ``/proc`` and ``/sys``; every reader retur
 callers can show what they have.
 
 The commands (reboot, power off, restart of the ePiframe service) run
-``systemctl`` with an argument list. The service runs as root; any other user
-needs ``sudo`` without a password (``sudo -n``, never asks), like the default
-``pi`` user of Raspberry Pi OS.
+``systemctl`` with an argument list. The service runs as a normal user (the one
+who installed ePiframe, or ``epiframe`` of the DEB package): those commands go
+through ``sudo -n`` (never asks), allowed without a password by the sudoers rule
+of the installer (``/etc/sudoers.d/epiframe``).
 """
 
 import os
@@ -159,7 +160,8 @@ def fahrenheit(celsius: float) -> float:
     return celsius * 1.8 + 32
 
 
-def _privileged(command: list[str]) -> list[str]:
+def privileged(command: list[str]) -> list[str]:
+    """``command`` as root: itself for root, else through ``sudo -n``."""
     return command if os.geteuid() == 0 else ["sudo", "-n", *command]
 
 
@@ -196,14 +198,14 @@ def service_running(service: str = SERVICE) -> bool:
 
 
 def reboot() -> bool:
-    return run(_privileged([SYSTEMCTL, "reboot"]))
+    return run(privileged([SYSTEMCTL, "reboot"]))
 
 
 def power_off() -> bool:
-    return run(_privileged([SYSTEMCTL, "poweroff"]))
+    return run(privileged([SYSTEMCTL, "poweroff"]))
 
 
 def restart_service(service: str = SERVICE) -> bool:
     # --no-block: the service may restart itself (WebUI, Telegram bot), don't
     # wait for the job that stops this very process
-    return run(_privileged([SYSTEMCTL, "--no-block", "restart", service]))
+    return run(privileged([SYSTEMCTL, "--no-block", "restart", service]))

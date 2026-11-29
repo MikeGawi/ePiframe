@@ -598,12 +598,28 @@ function systemctl_path {
 	command -v systemctl || echo /usr/bin/systemctl
 }
 
+# the HDMI viewer and pkill, as sudo finds them (type -P: no alias or function)
+function fbi_path {
+	type -P fbi || echo /usr/bin/fbi
+}
+
+function pkill_path {
+	type -P pkill || echo /usr/bin/pkill
+}
+
+# sudoers_rules USER: what the service user may run as root without a password
+# (epiframe.core.system and epiframe.display.hdmi run them with sudo -n)
 function sudoers_rules {
-	local systemctl
+	local systemctl fbi pkill
 	systemctl=$(systemctl_path)
+	fbi=$(fbi_path)
+	pkill=$(pkill_path)
 	cat << EOF
 # ePiframe (install.sh): the service user may reboot, power off and restart ePiframe
 $1 ALL=(root) NOPASSWD: $systemctl reboot, $systemctl poweroff, $systemctl --no-block restart $SERVICE
+# and show photos on an HDMI screen: fbi takes over a console, which needs root
+# (no wildcards in arguments: sudo-rs refuses them; fbi only shows images)
+$1 ALL=(root) NOPASSWD: $fbi, $pkill -KILL -x fbi
 EOF
 }
 
@@ -659,7 +675,7 @@ function install_command {
 function install_service {
 	header "Installing the ePiframe service"
 	step "Adding $EPI_USER to the device groups" add_user_groups
-	step "Allowing reboot and restart" install_sudoers
+	step "Allowing reboot, restart and HDMI" install_sudoers
 	step "Installing $SERVICE" install_unit
 	step "Installing the epiframe command" install_command
 }

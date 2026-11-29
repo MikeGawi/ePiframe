@@ -64,7 +64,8 @@ def test_test_display_shows_given_file(frame: Frame) -> None:
 
 
 def test_display_error_is_reported(frame: Frame) -> None:
-    not_executable = frame.directory / "fbi"
+    # not named fbi: that one runs through sudo (the sudoers rule)
+    not_executable = frame.directory / "epiframe-fbi"
     not_executable.write_text("")
     frame.configure(display_type="HDMI", fbi_bin_path=str(not_executable))
     image = frame.add_photo("ready.bmp", "blue", 1_600_000_000)

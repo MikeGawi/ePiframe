@@ -174,6 +174,7 @@ def test_sudoers_rule_names_the_device_systemctl(bash: Bash) -> None:
     rules = bash("sudoers_rules epiframe").stdout
 
     assert "epiframe ALL=(root) NOPASSWD: /usr/bin/systemctl reboot," in rules
+    assert "\nepiframe ALL=(root) NOPASSWD: /usr/bin/fbi, /usr/bin/pkill" in rules
 
 
 def test_copy_code_takes_only_runtime_files(bash: Bash, tmp_path: Path) -> None:

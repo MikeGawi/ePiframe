@@ -45,9 +45,17 @@ SELECTED=()
 # the release tag the packages are built for (must match the project version)
 TAG=""
 
-# the sudoers rule names the systemctl of the device, not of the build machine
+# the sudoers rules name the commands of the device, not of the build machine
 function systemctl_path {
 	echo /usr/bin/systemctl
+}
+
+function fbi_path {
+	echo /usr/bin/fbi
+}
+
+function pkill_path {
+	echo /usr/bin/pkill
 }
 
 # --------------------------------------------------------------------- arguments
