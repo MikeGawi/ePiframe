@@ -155,6 +155,18 @@ def test_old_pages_with_jquery(client: FlaskClient) -> None:
     assert "htmx.min.js" in page
 
 
+PAGES = ["/", "/logs", "/stats", "/settings", "/tools", "/plugins"]
+
+
+@pytest.mark.parametrize("url", PAGES)
+def test_menu_colours_only_from_base(client: FlaskClient, url: str) -> None:
+    page = client.get(url, follow_redirects=True).text  # /settings: its first tab
+
+    # 1.x scripts made the active entry white (white on the 2.0 white entry)
+    assert "link-light" not in page
+    assert 'aria-current="page"' in page
+
+
 # ---------------------------------------------------------------------- look
 
 
