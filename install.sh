@@ -44,6 +44,14 @@ INKY_PATH="inky"
 APT_PACKAGES=(git ca-certificates curl imagemagick webp dcraw fbi python3)
 APT_PI_PACKAGES=(liblgpio1)
 APT_BUILD_PACKAGES=(gcc python3-dev swig liblgpio-dev)
+# installing the packages is tried again after a failed download (a mirror that
+# refuses connections for a while): attempts and seconds between them
+APT_ATTEMPTS=3
+APT_PAUSE=30
+APT_HINT="A package mirror may not answer (\"Failed to fetch\"): run the installer again
+later, or let apt use IPv4 only (no IPv6 route):
+  echo 'Acquire::ForceIPv4 \"true\";' | sudo tee /etc/apt/apt.conf.d/99force-ipv4
+or choose another mirror in /etc/apt/sources.list (then sudo apt update)"
 # HDMI (fbi, vcgencmd) and the e-Paper interfaces (SPI, GPIO, I2C for the Inky EEPROM)
 USER_GROUPS=(video tty)
 USER_PI_GROUPS=(spi gpio i2c)
@@ -136,13 +144,18 @@ function try_step {
 
 # step LABEL COMMAND...: try_step, stop on failure
 function step {
-	local label=$1
-	try_step "$@" && return 0
+	try_step "$@" || step_failed "$1"
+}
+
+# step_failed LABEL [HINT]: show the end of the log and stop (HINT on the next lines)
+function step_failed {
+	local message="$1 failed"
 	if [[ -f $LOG ]]; then
 		tail -n 20 "$LOG" >&2
-		die "$label failed, the full output is in $LOG"
+		message+=", the full output is in $LOG"
 	fi
-	die "$label failed"
+	die "$message${2:+
+$2}"
 }
 
 # confirm QUESTION DEFAULT(Y|N): ask a yes/no question; --yes, an empty answer and
@@ -285,6 +298,20 @@ function apt_install {
 	apt_get install -y -q "$@"
 }
 
+# apt_install_retry PACKAGE...: apt_install, tried APT_ATTEMPTS times APT_PAUSE
+# seconds apart (the downloaded packages stay in apt's cache: each attempt gets
+# the rest)
+function apt_install_retry {
+	local attempt
+	for (( attempt = 1; attempt <= APT_ATTEMPTS; attempt++ )); do
+		apt_install "$@" && return 0
+		(( attempt < APT_ATTEMPTS )) || break
+		echo "Attempt $attempt of $APT_ATTEMPTS failed, trying again in $APT_PAUSE seconds"
+		sleep "$APT_PAUSE"
+	done
+	return 1
+}
+
 function apt_packages {
 	local packages=("${APT_PACKAGES[@]}")
 	if (( HARDWARE )); then
@@ -299,7 +326,8 @@ function install_system_packages {
 	local packages
 	read -r -a packages <<< "$(apt_packages)"
 	step "Updating the package lists" apt_get update -q
-	step "Installing ${#packages[@]} packages" apt_install "${packages[@]}"
+	local label="Installing ${#packages[@]} packages"
+	try_step "$label" apt_install_retry "${packages[@]}" || step_failed "$label" "$APT_HINT"
 	step "Checking Python and SQLite" check_python
 }
 

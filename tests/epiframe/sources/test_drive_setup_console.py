@@ -99,22 +99,6 @@ def test_setup_key_path_relative_to_the_caller(
     assert (tmp_path / "drive_key.json").read_text() == downloaded.read_text()
 
 
-def test_setup_key_path_relative_to_the_caller(
-    config: ConfigManager,
-    fake: FakeDrive,
-    downloaded: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # the epiframe command runs in the frame folder and passes where it started
-    monkeypatch.setenv(paths.CALLER_DIR_ENV, str(downloaded.parent))
-
-    code, _ = run(config, fake, "n", downloaded.name, ROOT)
-
-    assert code == 0
-    assert (tmp_path / "drive_key.json").read_text() == downloaded.read_text()
-
-
 def test_setup_shows_the_steps(
     config: ConfigManager, fake: FakeDrive, downloaded: Path
 ) -> None:
@@ -290,6 +274,22 @@ def test_setup_pasted_rows_are_not_shown_back(
     # the rest of the paste is read without prompts, then the question again
     assert console.prompts.count("") == len(VIEWER_ROWS)
     assert console.prompts.count(KEY_PROMPT) == 2
+
+
+def test_setup_paste_longer_than_the_limit(
+    config: ConfigManager,
+    fake: FakeDrive,
+    downloaded: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(drive_setup_console, "MAX_PASTED_LINES", 2)
+
+    code, console = run(config, fake, "n", *VIEWER_ROWS, "", str(downloaded), ROOT)
+
+    assert code == 0
+    # 1 row, 2 skipped, the 4th starts a new error: never more than the limit
+    assert console.lines.count(f"Error: {NOT_A_PATH}") == 2
+    assert KEY_BODY not in console.output
 
 
 def test_setup_pasted_json_without_the_brace(

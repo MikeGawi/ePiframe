@@ -290,6 +290,63 @@ def test_apt_get_retries_downloads(bash: Bash) -> None:
     ]
 
 
+# apt-get install fails FAILURES times (counted in the file $COUNT), sleep is recorded
+FLAKY_APT = (
+    'function apt-get { [[ " $* " == *" update "* ]] && return 0; echo x >> "$COUNT";'
+    ' (( $(wc -l < "$COUNT") > FAILURES )); };'
+    ' function sleep { echo "slept $1"; };'
+)
+
+
+@pytest.mark.parametrize(("failures", "code", "attempts"), [(0, 0, 1), (2, 0, 3)])
+def test_apt_install_is_tried_again(
+    bash: Bash, tmp_path: Path, failures: int, code: int, attempts: int
+) -> None:
+    count = tmp_path / "count"
+    count.touch()
+
+    result = bash(
+        f"COUNT={count}; FAILURES={failures}; {FLAKY_APT}"
+        ' apt_install_retry git; echo "rc=$?"'
+    )
+
+    assert result.stdout.splitlines()[-1] == f"rc={code}"
+    assert len(count.read_text().splitlines()) == attempts
+    for attempt in range(1, attempts):
+        assert (
+            f"Attempt {attempt} of 3 failed, trying again in 30 seconds"
+            in result.stdout
+        )
+    assert result.stdout.count("slept 30") == attempts - 1
+
+
+def test_failed_packages_show_the_mirror_hint(bash: Bash, tmp_path: Path) -> None:
+    count, log = tmp_path / "count", tmp_path / "install.log"
+    count.touch()
+
+    result = bash(
+        f"COUNT={count}; FAILURES=9; LOG={log}; HARDWARE=0; {FLAKY_APT}"
+        " function check_python { :; }; install_system_packages; echo after"
+    )
+
+    assert result.returncode == 1
+    assert "after" not in result.stdout
+    # all attempts, no pause after the last one
+    assert len(count.read_text().splitlines()) == 3
+    assert result.stdout.count("slept") == 0  # the sleeps go to the log
+    assert log.read_text().count("slept 30") == 2
+    assert f"Installing 8 packages failed, the full output is in {log}" in result.stderr
+    assert "Acquire::ForceIPv4" in result.stderr
+    assert "/etc/apt/sources.list" in result.stderr
+
+
+def test_step_failed_without_a_hint(bash: Bash) -> None:
+    result = bash("LOG=/nonexistent/log; step_failed 'Copying'")
+
+    assert result.returncode == 1
+    assert result.stderr.strip().endswith("Error: Copying failed")
+
+
 def test_python_modules(bash: Bash) -> None:
     assert "lgpio" in bash("HARDWARE=1; python_modules").stdout.split()
     modules = bash("HARDWARE=0; python_modules").stdout.split()
