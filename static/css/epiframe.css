@@ -49,6 +49,18 @@
 /* tools page */
 .tools .d-grid { max-width: 28rem; }
 
+/* logs page: the log fills the window below the status bar */
+.log-view {
+	height: calc(100vh - 10rem);
+	min-height: 15rem;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: .75rem;
+	background: var(--bs-tertiary-bg);
+}
+.log-view:empty::before { content: "No logs to show!"; color: var(--bs-secondary-color); }
+
 /* login page */
 .login form { max-width: 330px; }
 .login .form-floating:focus-within { z-index: 2; }

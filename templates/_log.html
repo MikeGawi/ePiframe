@@ -1,0 +1,5 @@
+{#- New lines of the log page (/_log): they go into #log out of band (all of it
+    for a start or a new log file, else appended) and the poller asks again
+    from where they end. Text is kept on one line: whitespace would be shown. -#}
+<div hx-swap-oob="{{ 'innerHTML:#log' if part.whole else 'beforeend:#log' }}">{{ part.text }}</div>
+{% include "_log_poller.html" %}
