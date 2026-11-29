@@ -712,7 +712,11 @@ function create_config {
 
 function offer_drive_setup {
 	confirm "Set up the Google Drive photo source now?" N || return 0
-	(cd "$INSTALL_DIR" && as_user "$INSTALL_DIR/.venv/bin/epiframe" setup-drive) \
+	local mode=()
+	# the browser of another computer: the key file is uploaded from there
+	confirm "Do it in a browser on another computer (upload the key file there)?" Y \
+		&& mode=(--web)
+	(cd "$INSTALL_DIR" && as_user "$INSTALL_DIR/.venv/bin/epiframe" setup-drive "${mode[@]}") \
 		|| warn "The Google Drive setup didn't finish, run 'epiframe setup-drive' later"
 }
 
@@ -826,7 +830,7 @@ function show_next_steps {
 	info "2. Coming from ePiframe 1.x? Copy its config.cfg and misc/users.db into $folder"
 	info "3. Configure ePiframe in $folder/config.cfg (the photo source at least)"
 	info "4. Check it with: epiframe check-config"
-	info "   Google Drive: epiframe setup-drive, WebUI users: epiframe users"
+	info "   Google Drive: epiframe setup-drive (--web: in a browser), WebUI users: epiframe users"
 	info "5. Test it without the display: epiframe test, with the display: epiframe test-display"
 	info "6. Start it: sudo systemctl start ePiframe (it starts on boot too)"
 	info "Files given to epiframe commands are relative to $folder"

@@ -200,6 +200,7 @@ def test_broken_config_file(
     ("command", "tool"),
     [
         ("setup-drive", "ConsoleSetup"),
+        ("setup-drive --web", "SetupServer"),
         ("test-telegram", "TelegramTest"),
         ("test-weather", "WeatherTest"),
     ],
@@ -213,7 +214,7 @@ def test_tools(
     console.return_value.run.return_value = 3
     monkeypatch.setattr(cli, tool, console)
 
-    assert cli.main([command]) == 3
+    assert cli.main(command.split()) == 3
 
     (config,) = console.call_args.args
     assert config.get("use_drive") == "1"

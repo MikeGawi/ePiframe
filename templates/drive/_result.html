@@ -1,0 +1,25 @@
+{#- The answer of "Check access" and "Save and enable". -#}
+{% if error %}
+<div class="alert alert-danger" role="alert"><i class="bi bi-x-circle me-2"></i>{{ error }}</div>
+{% elif saved %}
+<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Saved. {{ saved }}</div>
+{% elif report %}
+<div class="alert {{ 'alert-success' if report.ok else 'alert-warning' }}" role="status">
+	<p class="fw-semibold mb-2">
+		{% if report.ok %}<i class="bi bi-check-circle me-2"></i>Access OK.{% else %}<i class="bi bi-exclamation-triangle me-2"></i>Not everything can be read yet.{% endif %}
+		{% if report.account %}<span class="fw-normal">Service account: <span class="text-break">{{ report.account }}</span></span>{% endif %}
+	</p>
+	<ul class="list-unstyled mb-0">
+		{% for item in report.folders %}
+		<li>
+			<i class="bi {{ 'bi-x-circle text-danger' if item.problem else 'bi-check-circle text-success' }} me-1"></i>
+			<strong>{{ item.name or item.folder }}</strong>{% if item.name %} <code class="small">{{ item.folder }}</code>{% endif %}:
+			{% if item.problem %}{{ item.problem }}{% else %}{{ item.photos }} photos and {{ item.subfolders }} subfolders directly in it{% endif %}
+		</li>
+		{% endfor %}
+		{% if report.problem %}
+		<li><i class="bi bi-x-circle text-danger me-1"></i>{{ report.problem }}</li>
+		{% endif %}
+	</ul>
+</div>
+{% endif %}

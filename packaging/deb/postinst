@@ -120,7 +120,7 @@ function show_package_next_steps {
 	info "2. Coming from ePiframe 1.x? Copy its config.cfg into $CONFIG_DIR and misc/users.db into $DATA_DIR (owner $SERVICE_USER)"
 	info "3. Configure ePiframe in $CONFIG_DIR/config.cfg (the photo source at least)"
 	info "4. Check it with: epiframe check-config"
-	info "   Google Drive: epiframe setup-drive, WebUI users: epiframe users"
+	info "   Google Drive: epiframe setup-drive (--web: in a browser), WebUI users: epiframe users"
 	info "5. Test it without the display: epiframe test, with the display: epiframe test-display"
 	info "6. Start it: sudo systemctl start ePiframe (it starts on boot too)"
 	info "Photos, logs and plugins are in $DATA_DIR, files given to epiframe commands are relative to it"

@@ -12,14 +12,16 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.serving import BaseWSGIServer, make_server
 
 from epiframe.config import paths
+from epiframe.config.base import ConfigBase
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
 from epiframe.users.store import Users
 from epiframe.version import VERSION
 from epiframe.web import auth, fragments, pages
-from epiframe.web.api import API_PREFIX, declaration, error_response
+from epiframe.web.api import API_PREFIX, declaration, error_response, login_required
 from epiframe.web.context import WebContext
+from epiframe.web.drive_setup import DriveSetup, create_blueprint
 from epiframe.web.endpoints import ROUTES
 from epiframe.web.extensions import Action, MenuEntry, Route
 from epiframe.web.secret import secret_key
@@ -47,6 +49,12 @@ def builtin_actions(frame: Frame) -> list[Action]:
     ]
 
 
+def _login() -> Any:
+    """The login check of ``login_required`` for a Blueprint's ``before_request``:
+    ``None`` for a logged-in user (or without users), else the login answer."""
+    return login_required(lambda: None)()
+
+
 def api_http_error(error: HTTPException) -> Any:
     """``404``, ``405``… of the REST API as ``{"error": ...}`` (pages: HTML)."""
     if request.path.startswith(API_PREFIX):
@@ -72,6 +80,7 @@ class WebUI:
         self._login()
         pages.register(self.app)
         fragments.register(self.app)
+        self._drive_setup()
         for route in ROUTES:
             self.add_route(route)
         self.add_actions(builtin_actions(frame))
@@ -94,6 +103,14 @@ class WebUI:
         manager.user_loader(auth.user_from_session)
         manager.request_loader(auth.user_from_request)
         manager.unauthorized_handler(auth.unauthorized)
+
+    def _drive_setup(self) -> None:
+        DriveSetup(self._config).install(self.app)
+        self.app.register_blueprint(create_blueprint(_login))
+
+    def _config(self) -> ConfigBase:
+        self.frame.refresh()
+        return self.frame.config
 
     # ------------------------------------------------------------- extensions
 
