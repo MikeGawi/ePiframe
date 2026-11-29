@@ -60,6 +60,10 @@ HARDWARE=1
 REBOOT_NEEDED=0
 LOG="/dev/null"
 UV=""
+# the plugins folder (default: plugins in the installation folder) and extra options
+# of the plugin packages' uv pip install (the DEB package sets both)
+PLUGINS_DIR=""
+PLUGIN_UV_OPTIONS=()
 
 if [[ -t 1 ]]; then
 	BOLD=$'\033[1;37m'
@@ -120,7 +124,8 @@ function die {
 function try_step {
 	local label=$1
 	shift
-	printf '%s%-36s%s' "$BOLD" "$label:" "$RESET"
+	# a space after the label even when it is longer than the column
+	printf '%s%-35s%s ' "$BOLD" "$label:" "$RESET"
 	if "$@" >> "$LOG" 2>&1; then
 		printf '%scheck!%s\n' "$GREEN" "$RESET"
 		return 0
@@ -271,8 +276,13 @@ function check_python {
 
 # ----------------------------------------------------------------- system packages
 
+# apt-get that retries failed downloads (a mirror that doesn't answer for a while)
+function apt_get {
+	DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 "$@"
+}
+
 function apt_install {
-	DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
+	apt_get install -y -q "$@"
 }
 
 function apt_packages {
@@ -288,7 +298,7 @@ function install_system_packages {
 	header "Installing system packages"
 	local packages
 	read -r -a packages <<< "$(apt_packages)"
-	step "Updating the package lists" apt-get update -q
+	step "Updating the package lists" apt_get update -q
 	step "Installing ${#packages[@]} packages" apt_install "${packages[@]}"
 	step "Checking Python and SQLite" check_python
 }
@@ -408,7 +418,7 @@ function install_wheel_libraries {
 # the requirements.txt files of the installed plugins
 function plugin_requirements {
 	local file
-	for file in "$INSTALL_DIR"/plugins/*/requirements.txt; do
+	for file in "${PLUGINS_DIR:-$INSTALL_DIR/plugins}"/*/requirements.txt; do
 		[[ -f $file ]] && echo "$file"
 	done
 	return 0
@@ -437,7 +447,8 @@ function install_plugin_packages {
 		--no-emit-project --quiet --output-file "$constraints" \
 		&& as_user env UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 \
 			"$UV" pip install --python "$INSTALL_DIR/.venv/bin/python" \
-			--constraint "$constraints" "${options[@]}" "${requirements[@]}"
+			--constraint "$constraints" "${options[@]}" "${PLUGIN_UV_OPTIONS[@]}" \
+			"${requirements[@]}"
 	local result=$?
 	rm -f "$constraints"
 	return $result
@@ -456,12 +467,19 @@ function python_modules {
 	echo "${modules[@]}"
 }
 
+# the import of lgpio creates its notification pipe (.lgd-nfy*) in the current
+# folder, so the check runs in an empty folder of the user (the installer may be
+# started anywhere, dpkg runs postinst in /)
 function check_python_modules {
-	local modules
+	local modules folder
 	read -r -a modules <<< "$(python_modules)"
-	as_user "$INSTALL_DIR/.venv/bin/python" -c \
+	folder=$(as_user mktemp -d) || return 1
+	(cd "$folder" && as_user "$INSTALL_DIR/.venv/bin/python" -c \
 		'import importlib, sys; [importlib.import_module(name) for name in sys.argv[1:]]' \
-		"${modules[@]}"
+		"${modules[@]}")
+	local result=$?
+	rm -rf "$folder"
+	return $result
 }
 
 function install_python_environment {
@@ -596,10 +614,11 @@ function command_script {
 #!/bin/sh
 # ePiframe (install.sh): runs the frame's epiframe command in its folder (the paths
 # in config.cfg are relative to it) and as its user (files created by root would
-# lock the service out)
+# lock the service out); file arguments stay relative to the current folder
 if [ "\$(id -u)" -eq 0 ] && [ "$1" != root ]; then
 	exec runuser -u '$1' -- "\$0" "\$@"
 fi
+export EPIFRAME_CALLER_DIR="\$PWD"
 cd '$2' || exit 1
 exec '$2/.venv/bin/epiframe' "\$@"
 EOF

@@ -5,7 +5,6 @@ The option lists and validators come from the modules that use the settings.
 
 from typing import TypedDict
 
-from epiframe.bot import telegram
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigProperty, CrossCheck, PropertyType
 from epiframe.core import schedule
@@ -15,10 +14,28 @@ from epiframe.display.options import Background, ColorMode, DisplayType, EpaperT
 from epiframe.photos import selection
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import Position
-from epiframe.sources import drive
 from epiframe.sources.local import create_directory
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
+
+# the checks of the Drive folders and the Telegram token load their client
+# libraries only when they run: the processes that only read the configuration
+# (the display process of the service, the update) start faster on a Pi Zero
+
+
+def check_drive_folders(value: str) -> None:
+    """Configuration check of the ``drive_folders`` entry."""
+    from epiframe.sources import drive  # noqa: PLC0415 - loaded when checked
+
+    drive.folder_ids(value)
+
+
+def check_telegram_token(token: str) -> None:
+    """Configuration check of the ``token`` entry."""
+    from epiframe.bot import telegram  # noqa: PLC0415 - loaded when checked
+
+    telegram.check_token(token)
+
 
 BOOLEAN = PropertyType.BOOLEAN
 INTEGER = PropertyType.INTEGER
@@ -50,7 +67,7 @@ def _source_settings() -> list[ConfigProperty]:
             PropertyType.STRING_LIST,
             dependency="use_drive",
             delimiter=",",
-            check=drive.folder_ids,
+            check=check_drive_folders,
         ),
         ConfigProperty("drive_key_file", PropertyType.FILE, dependency="use_drive"),
         ConfigProperty("drive_subfolders", BOOLEAN, dependency="use_drive"),
@@ -200,7 +217,7 @@ def _weather_settings() -> list[ConfigProperty]:
 def _telegram_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_telebot", BOOLEAN, reset_needed=True),
-        ConfigProperty("token", dependency="use_telebot", check=telegram.check_token),
+        ConfigProperty("token", dependency="use_telebot", check=check_telegram_token),
         ConfigProperty(
             "chat_id",
             PropertyType.INT_LIST,

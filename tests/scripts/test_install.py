@@ -278,11 +278,46 @@ def test_apt_packages(
     assert ("liblgpio-dev" in packages) is build
 
 
+def test_apt_get_retries_downloads(bash: Bash) -> None:
+    result = bash(
+        'function apt-get { echo "$DEBIAN_FRONTEND $*"; };'
+        " apt_get update -q; apt_install git curl"
+    )
+
+    assert result.stdout.splitlines() == [
+        "noninteractive -o Acquire::Retries=3 update -q",
+        "noninteractive -o Acquire::Retries=3 install -y -q git curl",
+    ]
+
+
 def test_python_modules(bash: Bash) -> None:
     assert "lgpio" in bash("HARDWARE=1; python_modules").stdout.split()
     modules = bash("HARDWARE=0; python_modules").stdout.split()
     assert "epiframe.cli" in modules
     assert "lgpio" not in modules
+
+
+@pytest.mark.parametrize("code", [0, 3])
+def test_check_python_modules_runs_in_an_empty_folder(
+    bash: Bash, tmp_path: Path, code: int
+) -> None:
+    # like lgpio: a file in the current folder (fails where it can't write)
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text(
+        f"#!/bin/sh\npwd > {tmp_path}/folder\nls -A >> {tmp_path}/folder\n"
+        f'touch .lgd-nfy0\necho "$@" > {tmp_path}/arguments\nexit {code}\n'
+    )
+    python.chmod(0o755)
+
+    result = bash(f"{AS_USER} HARDWARE=1; INSTALL_DIR={tmp_path}; check_python_modules")
+
+    folder, *content = (tmp_path / "folder").read_text().splitlines()
+    assert result.returncode == code
+    assert content == []
+    assert not Path(folder).exists()
+    assert Path(folder) != Path.cwd()
+    assert "lgpio" in (tmp_path / "arguments").read_text().split()
 
 
 def test_python_modules_are_importable_in_the_dev_environment() -> None:
@@ -379,7 +414,7 @@ def test_command_script_runs_epiframe_in_its_folder(bash: Bash, tmp_path: Path) 
     frame = tmp_path / "frame"
     (frame / ".venv" / "bin").mkdir(parents=True)
     epiframe = frame / ".venv" / "bin" / "epiframe"
-    epiframe.write_text('#!/bin/sh\necho "$(pwd) $*"\n')
+    epiframe.write_text('#!/bin/sh\necho "$(pwd) $EPIFRAME_CALLER_DIR $*"\n')
     epiframe.chmod(0o755)
     command = tmp_path / "epiframe"
     command.write_text(bash(f"command_script {getpass.getuser()} {frame}").stdout)
@@ -394,7 +429,8 @@ def test_command_script_runs_epiframe_in_its_folder(bash: Bash, tmp_path: Path) 
         cwd=tmp_path,
     )
 
-    assert result.stdout == f"{frame} test --no-skip\n"
+    # file arguments are resolved against the folder the command started in
+    assert result.stdout == f"{frame} {tmp_path} test --no-skip\n"
 
 
 def test_user_groups_only_existing(bash: Bash) -> None:
@@ -705,3 +741,30 @@ def test_run_plugins_without_requirements(bash: Bash, checkout: Path) -> None:
 
     assert result.returncode == 0
     assert "No plugin has a requirements.txt" in result.stdout
+
+
+def test_plugin_requirements_in_another_folder(bash: Bash, frame: Path) -> None:
+    # the DEB package keeps the plugins in its data folder
+    result = bash(
+        f"INSTALL_DIR=/opt/epiframe; PLUGINS_DIR={frame}/plugins; plugin_requirements"
+    )
+
+    assert result.stdout == f"{frame}/plugins/weather_extra/requirements.txt\n"
+
+
+def test_install_plugin_packages_with_extra_options(
+    bash: Bash, frame: Path, fake_uv: Path
+) -> None:
+    calls = frame / "calls"
+
+    result = bash(
+        f"{AS_USER} function machine {{ echo aarch64; }}; INSTALL_DIR={frame};"
+        f" PLUGIN_UV_OPTIONS=(--no-build); UV={fake_uv}; install_plugin_packages",
+        env={"CALLS": str(calls)},
+    )
+
+    assert result.returncode == 0
+    install = calls.read_text().splitlines()[1]
+    assert install.endswith(
+        f"--no-build --requirement {frame}/plugins/weather_extra/requirements.txt"
+    )

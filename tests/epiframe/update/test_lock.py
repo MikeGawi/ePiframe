@@ -33,6 +33,12 @@ def test_is_update(command: str) -> None:
         "/venv/bin/python /venv/bin/epiframe service",
         "vim /home/pi/ePiframe/config.cfg",
         "",
+        # commands on files and the display: an update waits for them
+        "/venv/bin/python /venv/bin/epiframe test-display",
+        "python3 ./ePiframe.py test-convert photo.jpg",
+        "/venv/bin/python /venv/bin/epiframe redisplay",
+        "/venv/bin/python /venv/bin/epiframe convert a.jpg b.bmp",
+        "/usr/bin/python3 -P -m epiframe.display.process show /frame/photo.bmp",
     ],
 )
 def test_is_not_update(command: str) -> None:
