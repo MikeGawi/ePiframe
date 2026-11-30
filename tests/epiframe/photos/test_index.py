@@ -1,3 +1,4 @@
+import random
 import sqlite3
 from collections import Counter
 from collections.abc import Iterator
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from epiframe.photos import index as index_module
 from epiframe.photos.index import SCHEMA_VERSION, PhotoIndex, check_sqlite_version
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection, Sorting
@@ -20,6 +22,15 @@ def photo(name: str, day: int, source: str = "Local") -> Photo:
 
 # found in this order; created on different days
 PHOTOS = [photo("c.jpg", 2), photo("a.jpg", 0), photo("d.jpg", 3), photo("b.jpg", 1)]
+
+
+@pytest.fixture(params=[index_module.PROBES, 0], ids=["probes", "offset"])
+def picking(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Random picks by random rowids (with the offset when they miss) or only by
+    the random offset."""
+    probes: int = request.param
+    monkeypatch.setattr(index_module, "PROBES", probes)
+    return probes
 
 
 @pytest.fixture
@@ -158,6 +169,7 @@ def test_mark_shown_of_unknown_photo(index: PhotoIndex) -> None:
     assert index.next_photo(Selection()) == PHOTOS[0]
 
 
+@pytest.mark.usefixtures("picking")
 def test_random_cycle_shows_every_photo_once(index: PhotoIndex) -> None:
     selection = Selection()
     shown = []
@@ -174,6 +186,7 @@ def test_random_cycle_shows_every_photo_once(index: PhotoIndex) -> None:
     assert shown[7] != shown[8]
 
 
+@pytest.mark.usefixtures("picking")
 def test_random_excludes_given_photo(index: PhotoIndex) -> None:
     picks = Counter(
         index.random_photo(Selection(), exclude=PHOTOS[0]) for _ in range(40)
@@ -182,6 +195,7 @@ def test_random_excludes_given_photo(index: PhotoIndex) -> None:
     assert PHOTOS[0] not in picks
 
 
+@pytest.mark.usefixtures("picking")
 def test_random_with_one_photo(tmp_path: Path) -> None:
     with PhotoIndex(tmp_path / "photos.db") as index:
         index.replace_source("Local", [PHOTOS[0]])
@@ -190,12 +204,14 @@ def test_random_with_one_photo(tmp_path: Path) -> None:
             index.mark_shown(PHOTOS[0], Selection())
 
 
+@pytest.mark.usefixtures("picking")
 def test_random_respects_selection(index: PhotoIndex) -> None:
     only_b = Selection(after=START, before=START + timedelta(days=2))
 
     assert {index.random_photo(only_b) for _ in range(10)} == {photo("b.jpg", 1)}
 
 
+@pytest.mark.usefixtures("picking")
 def test_new_cycle_only_resets_the_selection(index: PhotoIndex) -> None:
     index.mark_shown(PHOTOS[0], Selection())  # c.jpg shown, outside the selection below
     only_b = Selection(after=START, before=START + timedelta(days=2))
@@ -208,6 +224,67 @@ def test_new_cycle_only_resets_the_selection(index: PhotoIndex) -> None:
         index.random_photo(Selection(), exclude=photo("b.jpg", 1)) for _ in range(30)
     }
     assert picks == {PHOTOS[1], PHOTOS[2]}
+
+
+@pytest.mark.usefixtures("picking")
+@pytest.mark.parametrize("gap", [False, True])
+def test_random_is_uniform(tmp_path: Path, gap: bool) -> None:
+    photos = [photo(f"{number}.jpg", number) for number in range(6)]
+    randomness = random.Random(7)  # noqa: S311 (test data)
+    with PhotoIndex(tmp_path / "photos.db", randomness) as index:
+        index.replace_source("Local", photos)
+        if gap:  # rowids 2-4 gone: the photos after them must not get their chance
+            index.replace_source("Local", photos[:2] + photos[5:])
+        picks = Counter(index.random_photo(Selection()) for _ in range(3000))
+
+    # the offset pick uses SQLite's random(): wide bounds (> 5 standard deviations)
+    expected = 3000 / len(picks)
+    assert len(picks) == (3 if gap else 6)
+    assert all(0.75 * expected < count < 1.25 * expected for count in picks.values())
+
+
+def test_random_skips_unknown_photo(index: PhotoIndex) -> None:
+    unknown = photo("gone.jpg", 7)
+
+    assert index.random_photo(Selection(), exclude=unknown) in PHOTOS
+
+
+def test_random_in_empty_index(tmp_path: Path) -> None:
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert index.random_photo(Selection(), exclude=PHOTOS[0]) is None
+
+
+def test_random_with_a_limit(index: PhotoIndex) -> None:
+    first_two = Selection(limit=2)  # the first two found: c.jpg, a.jpg
+
+    assert {index.random_photo(first_two) for _ in range(20)} <= set(PHOTOS[:2])
+
+
+def plan(index: PhotoIndex, query: str, parameters: dict[str, object]) -> str:
+    rows = index._connection.execute(f"EXPLAIN QUERY PLAN {query}", parameters)
+    return " | ".join(row[-1] for row in rows)
+
+
+def test_queries_read_only_what_they_need(index: PhotoIndex) -> None:
+    connection = index._connection
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+    assert "photos_shown" in tables
+
+    # the bounds of the rowid probes come from the tree (together: a table scan)
+    bounds = plan(
+        index,
+        "SELECT (SELECT min(rowid) FROM photos), (SELECT max(rowid) FROM photos)",
+        {},
+    )
+    assert "SCAN photos" not in bounds
+    # "any unshown photo?" of mark_shown and the random offset use the flag's index
+    unshown = plan(
+        index,
+        f"{PhotoIndex._candidates(Selection())} SELECT EXISTS"  # noqa: S608
+        " (SELECT 1 FROM candidates WHERE shown = 0)",
+        {"after": None, "before": None, "limit": None},
+    )
+    assert "USING COVERING INDEX photos_shown (shown=?)" in unshown
 
 
 def test_add_photos_appends_and_updates(index: PhotoIndex) -> None:
