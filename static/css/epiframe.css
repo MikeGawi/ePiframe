@@ -108,6 +108,32 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 	.sidebar-logo svg { width: 64px; }
 }
 
+/* loader (_macros.html): the frame draws itself, "eπ" fades */
+.loader { display: inline-flex; color: var(--epf-accent); vertical-align: middle; }
+.loader svg { overflow: visible; }
+.loader-frame {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.68;
+	stroke-linecap: square; /* closes the corner where the line starts */
+	stroke-dasharray: 100;
+	animation: epf-loader-draw 1.8s ease-in-out infinite;
+}
+.loader-glyphs { fill: currentColor; animation: epf-loader-fade 1.8s ease-in-out infinite; }
+@keyframes epf-loader-draw {
+	0% { stroke-dashoffset: 100; }
+	50% { stroke-dashoffset: 0; }
+	100% { stroke-dashoffset: -100; }
+}
+@keyframes epf-loader-fade {
+	0%, 100% { opacity: .35; }
+	50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.loader-frame { animation: none; stroke-dasharray: none; }
+	.loader-glyphs { animation-duration: 3s; }
+}
+
 /* top bar: the name and the machine data */
 .brand { font-size: 1.85rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
 .brand .pi { color: var(--epf-accent); }

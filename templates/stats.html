@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "_macros.html" import loader %}
 {% block title %}Statistics{% endblock %}
 {% block head %}
   {{ super() }}
@@ -34,7 +35,7 @@
 			<div id="legend" class="col col-auto"></div>
 			<div class="col col-auto flex-fill"></div>
 		</div>
-		<img class="row mx-auto" id="load-img" src="{{ url_for('static', filename='loader.gif') }}" />
+		<div class="text-center py-3" id="load-img">{{ loader(64, "Loading the statistics…") }}</div>
 	</div>
 
     <script type="text/javascript" src="{{ url_for('static', filename='js/flot/jquery.flot.min.js') }}"></script>

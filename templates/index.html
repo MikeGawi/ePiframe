@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_macros.html" import loader %}
 {% block title %}Home{% endblock %}
 {% block content %}
 <div class="container py-4">
 	<div hx-get="{{ url_for('photos') }}" hx-trigger="load" hx-swap="outerHTML">
-		<div class="text-center text-body-secondary">Loading the photos…</div>
+		<div class="text-center py-4">{{ loader(64, "Loading the photos…") }}</div>
 	</div>
 	<div class="d-flex flex-wrap justify-content-center align-items-stretch gap-3 mt-4">
 		<form action="{{ url_for('upload_photo_page') }}" method="POST" enctype="multipart/form-data" class="drop-zone">
