@@ -1,27 +1,142 @@
-/* ePiframe WebUI: what Bootstrap's utility classes don't cover. */
+/* ePiframe WebUI: the look of 2.0 and what Bootstrap's utility classes don't cover. */
+
+/* fonts (vendored from @fontsource-variable, SIL Open Font License 1.1, latin subset) */
+@font-face {
+	font-family: "Inter";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
+	font-family: "JetBrains Mono";
+	font-style: normal;
+	font-weight: 100 800;
+	font-display: swap;
+	src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+/* palette: the menu and the top bar are darker than the content; one teal accent.
+   Bootstrap's compiled components (buttons, pills, checks) don't follow --bs-primary,
+   so they get the accent below. */
+:root, [data-bs-theme="light"] {
+	--bs-body-bg: #ffffff;
+	--bs-body-color: #1f2328;
+	--bs-body-color-rgb: 31, 35, 40;
+	--bs-tertiary-bg: #e9edf1;
+	--bs-tertiary-bg-rgb: 233, 237, 241;
+	--bs-secondary-color: rgba(31, 35, 40, .62);
+	--bs-border-color: #d5dbe1;
+	--bs-primary: #0f766e;
+	--bs-primary-rgb: 15, 118, 110;
+	--bs-link-color: #0f766e;
+	--bs-link-color-rgb: 15, 118, 110;
+	--bs-link-hover-color: #115e59;
+	--bs-link-hover-color-rgb: 17, 94, 89;
+	--bs-focus-ring-color: rgba(15, 118, 110, .25);
+	--epf-accent: #0f766e;
+	--epf-on-accent: #ffffff;
+	--epf-accent-hover: #115e59;
+	--epf-menu-active-bg: #ffffff;
+	--epf-shadow: 0 1px 3px rgba(16, 24, 40, .1);
+}
+[data-bs-theme="dark"] {
+	--bs-body-bg: #171b1f;
+	--bs-body-color: #e6e8eb;
+	--bs-body-color-rgb: 230, 232, 235;
+	--bs-tertiary-bg: #0d1013;
+	--bs-tertiary-bg-rgb: 13, 16, 19;
+	--bs-secondary-color: rgba(230, 232, 235, .6);
+	--bs-border-color: #2a3036;
+	--bs-primary: #2dd4bf;
+	--bs-primary-rgb: 45, 212, 191;
+	--bs-link-color: #2dd4bf;
+	--bs-link-color-rgb: 45, 212, 191;
+	--bs-link-hover-color: #5eead4;
+	--bs-link-hover-color-rgb: 94, 234, 212;
+	--bs-focus-ring-color: rgba(45, 212, 191, .3);
+	--epf-accent: #2dd4bf;
+	--epf-on-accent: #04201d;
+	--epf-accent-hover: #5eead4;
+	--epf-menu-active-bg: rgba(45, 212, 191, .12);
+	--epf-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+}
+:root {
+	--bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--bs-font-monospace: "JetBrains Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	--bs-border-radius: .625rem;
+	--bs-border-radius-sm: .5rem;
+	--bs-border-radius-lg: .875rem;
+}
+h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
+
+.btn { --bs-btn-padding-y: .5rem; --bs-btn-padding-x: 1rem; }
+.btn-primary {
+	--bs-btn-bg: var(--epf-accent); --bs-btn-border-color: var(--epf-accent); --bs-btn-color: var(--epf-on-accent);
+	--bs-btn-hover-bg: var(--epf-accent-hover); --bs-btn-hover-border-color: var(--epf-accent-hover);
+	--bs-btn-hover-color: var(--epf-on-accent);
+	--bs-btn-active-bg: var(--epf-accent-hover); --bs-btn-active-border-color: var(--epf-accent-hover);
+	--bs-btn-active-color: var(--epf-on-accent);
+	--bs-btn-disabled-bg: var(--epf-accent); --bs-btn-disabled-border-color: var(--epf-accent);
+	--bs-btn-disabled-color: var(--epf-on-accent);
+	--bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
+	--bs-btn-font-weight: 500;
+}
+.btn-outline-primary {
+	--bs-btn-color: var(--epf-accent); --bs-btn-border-color: var(--epf-accent);
+	--bs-btn-hover-bg: var(--epf-accent); --bs-btn-hover-border-color: var(--epf-accent);
+	--bs-btn-hover-color: var(--epf-on-accent);
+	--bs-btn-active-bg: var(--epf-accent); --bs-btn-active-border-color: var(--epf-accent);
+	--bs-btn-active-color: var(--epf-on-accent);
+	--bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
+}
+.form-check-input:checked { background-color: var(--epf-accent); border-color: var(--epf-accent); }
+.form-check-input:focus { border-color: var(--epf-accent); }
 
 .min-w-0 { min-width: 0; }
 
-/* menu: icons only on small screens */
+/* menu: icons only on small screens; the active entry looks lifted from the panel */
 .sidebar { width: 4rem; }
-.sidebar .nav-link { padding: .5rem .75rem; white-space: nowrap; }
-.sidebar .version { font-size: .7rem; overflow-wrap: anywhere; }
+.sidebar .nav-pills { --bs-nav-pills-link-active-bg: var(--epf-menu-active-bg); --bs-nav-pills-link-active-color: var(--epf-accent); }
+.sidebar .nav-link { padding: .55rem .75rem; white-space: nowrap; font-weight: 500; }
+.sidebar .nav-link.active { font-weight: 600; box-shadow: var(--epf-shadow); }
+.sidebar .version { font-family: var(--bs-font-monospace); font-size: .7rem; overflow-wrap: anywhere; }
+.sidebar-logo { color: var(--epf-accent); }
 .sidebar-logo svg { width: 2.5rem; height: auto; }
 @media (min-width: 768px) {
 	.sidebar { width: 12rem; }
 	.sidebar-logo svg { width: 64px; }
 }
 
-/* status bar */
-.status dl > div { display: flex; gap: .4em; }
-.status dt { font-weight: 600; white-space: nowrap; }
-.status dd { margin: 0; }
+/* top bar: the name and the machine data */
+.brand { font-size: 1.85rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+.brand .pi { color: var(--epf-accent); }
+
+/* status bar: data of the machine, in the monospace font */
+.status { font-size: .75rem; line-height: 1.55; }
+.status dl { display: grid; grid-template-columns: auto auto; column-gap: .75em; }
+.status dl > div { display: contents; }
+.status dt {
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: .06em;
+	color: var(--bs-secondary-color);
+	white-space: nowrap;
+}
+.status dd { margin: 0; color: var(--bs-body-color); font-variant-numeric: tabular-nums; }
 .status .next-update { white-space: pre; }
 
 .messages:not(:has(.alert)) { display: none; }
 
 /* home page */
-.photo .img-thumbnail { width: 200px; height: 120px; object-fit: contain; }
+.photo .img-thumbnail {
+	width: 200px;
+	height: 120px;
+	object-fit: contain;
+	padding: .5rem;
+	border-radius: var(--bs-border-radius-lg);
+	box-shadow: var(--epf-shadow);
+}
 .photo .no-photo { width: 200px; height: 120px; }
 
 .drop-zone { width: 15rem; }
@@ -30,6 +145,7 @@
 	position: relative;
 	min-height: 8rem;
 	border: 2px dashed var(--bs-border-color);
+	background: var(--bs-tertiary-bg);
 	cursor: pointer;
 }
 .drop-zone label:hover,

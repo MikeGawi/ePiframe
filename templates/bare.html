@@ -4,8 +4,8 @@
 {% from "_macros.html" import logo %}
 {% block body %}
 <main class="container-lg py-3" id="content">
-	<div class="d-flex align-items-center gap-2 text-body-secondary mb-2">
-		{{ logo(40, 29) }}<span class="fs-4 fw-light">ePiframe</span>
+	<div class="d-flex align-items-center gap-2 mb-2">
+		<span class="text-primary">{{ logo(40, 29) }}</span><span class="brand">e<span class="pi">Pi</span>frame</span>
 	</div>
 	{% block content %}{% endblock %}
 </main>
