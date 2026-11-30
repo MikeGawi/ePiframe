@@ -93,6 +93,7 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty("epaper_type", possible=EpaperType.values(), **spi),
         ConfigProperty("epaper_color", possible=ColorMode.values(), **spi),
         ConfigProperty("display", **spi),
+        ConfigProperty("tty", INTEGER, min_value=0, **hdmi),
         ConfigProperty("clear_display", BOOLEAN, **spi),
         ConfigProperty("fast_refresh", BOOLEAN, **spi),
         ConfigProperty(
@@ -108,8 +109,7 @@ def _display_settings() -> list[ConfigProperty]:
             ),
         ),
         ConfigProperty("icons_size", INTEGER, min_value=icons.MIN_SIZE),
-        ConfigProperty("max_partial_refreshes", INTEGER, min_value=1),
-        ConfigProperty("tty", INTEGER, min_value=0, **hdmi),
+        ConfigProperty("max_partial_refreshes", INTEGER, min_value=1, **spi),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("interval_mult", BOOLEAN),
         ConfigProperty("interval_mult_hotword", dependency="interval_mult"),

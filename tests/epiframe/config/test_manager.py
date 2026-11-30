@@ -230,3 +230,16 @@ def test_drive_and_telegram_checks_load_their_modules_when_run(
     manager.check_telegram_token("123:token")
 
     assert calls == ["folder-id", "123:token"]
+
+
+def test_display_entries_follow_the_display_type() -> None:
+    config = ConfigManager(DEFAULT, DEFAULT)
+    names = [prop.name for prop in config.settings]
+
+    # the console of the HDMI screen comes with the display (the WebUI keeps the order)
+    assert names.index("tty") == names.index("display") + 1
+    tty = config.get_property("tty")
+    assert (tty.dependency, tty.dependency_value) == ("display_type", "HDMI")
+    # partial refreshes leave ghosting on e-Paper only (HDMI shows a new image)
+    partial = config.get_property("max_partial_refreshes")
+    assert (partial.dependency, partial.dependency_value) == ("display_type", "SPI")
