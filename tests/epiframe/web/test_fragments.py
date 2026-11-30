@@ -146,7 +146,7 @@ def test_new_pages_without_jquery(client: FlaskClient) -> None:
 
 
 def test_old_pages_with_jquery(client: FlaskClient) -> None:
-    page = client.get("/tools").text  # still layout.html
+    page = client.get("/logs").text  # still layout.html
 
     assert page.index("jquery") < page.index('id="content"')
     assert "htmx.min.js" in page

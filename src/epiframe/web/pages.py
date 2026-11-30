@@ -35,6 +35,7 @@ NO_PLUGINS = (
     "ePiframe_plugin</a> site to find something for You!</li></ul>"
 )
 GET_POST = ("GET", "POST")
+POWER_OFF = "poweroff"  # the action of the Power Off button
 DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
 
 # ------------------------------------------------------------------ login/logout
@@ -72,8 +73,12 @@ def index() -> Any:
 
 @login_required
 def tools() -> Any:
-    actions = [action for action in context().actions.values() if action.button]
-    return render_template("tools.html", version=VERSION, actions=actions)
+    actions = context().actions
+    buttons = [action for action in actions.values() if action.button]
+    # the page shows it apart from the other buttons
+    return render_template(
+        "tools.html", actions=buttons, power_off=actions.get(POWER_OFF)
+    )
 
 
 @login_required
