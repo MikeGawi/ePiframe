@@ -13,7 +13,8 @@ dataclasses of its parameters and result::
 From the declaration the decorator:
 
 - requires the login (the WebUI session or the API key, see
-  :mod:`epiframe.web.auth`);
+  :mod:`epiframe.web.auth`), unless it is ``public=True`` (e.g. the OpenAPI
+  document: it describes the API, the same for every frame);
 - parses the path, query and form values into the dataclasses (``query=``,
   ``path=``, ``form=``) and passes them to the view as keyword arguments of the
   same names; bad input is answered with ``400`` and ``{"error": "<message>"}``;
@@ -102,6 +103,7 @@ class Endpoint:
     response: type[Any] | None = None  # a dataclass answered as JSON
     media_type: str | None = None  # the type of other answers ("image/*")
     errors: tuple[int, ...] = ()  # documented error statuses
+    public: bool = False  # answered without the login
 
 
 def api(  # noqa: PLR0913 (the fields of Endpoint)
@@ -114,10 +116,11 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
     response: type[Any] | None = None,
     media_type: str | None = None,
     errors: tuple[int, ...] = (),
+    public: bool = False,
 ) -> Callable[[View], View]:
     """Declare a REST API view (see the module documentation)."""
     endpoint = Endpoint(
-        summary, description, query, path, form, response, media_type, errors
+        summary, description, query, path, form, response, media_type, errors, public
     )
 
     def decorate(view: View) -> View:
@@ -130,7 +133,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
                 return error_response(error.message, error.status)
 
         setattr(handle, DECLARATION, endpoint)
-        return login_required(handle)
+        return handle if endpoint.public else login_required(handle)
 
     return decorate
 

@@ -10,6 +10,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    make_response,
     redirect,
     render_template,
     request,
@@ -34,6 +35,8 @@ from epiframe.web.endpoints import save_upload
 from epiframe.web.forms import apply_form, reset_needed, settings_form
 
 PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
+# the API docs page loads fonts and data only from the frame
+API_DOCS_POLICY = "font-src 'self'; connect-src 'self'"
 GET_POST = ("GET", "POST")
 POWER_OFF = "poweroff"  # the action of the Power Off button
 DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
@@ -91,6 +94,28 @@ def tools() -> Any:
 @login_required
 def logs() -> Any:
     return render_template("logs.html")
+
+
+def _api_docs_page(template: str) -> Any:
+    open_api = bool(current_app.config.get("LOGIN_DISABLED"))  # no users: no key
+    page = render_template(template, spec=url_for("openapi"), open_api=open_api)
+    response = make_response(page)
+    # RapiDoc refers to fonts on fonts.gstatic.com: the page uses only its own
+    response.headers["Content-Security-Policy"] = API_DOCS_POLICY
+    return response
+
+
+@login_required
+def api_docs() -> Any:
+    """The REST API described by ``/api/openapi.json`` (RapiDoc) in the WebUI,
+    with the API key of the user (filled in for "Try")."""
+    return _api_docs_page("api_docs.html")
+
+
+def api_docs_public() -> Any:
+    """The same documentation on its own page without the menu, public like the
+    document; "Try" needs the API key (filled in for a logged-in user)."""
+    return _api_docs_page("api_docs_public.html")
 
 
 @login_required
@@ -308,6 +333,8 @@ def register(app: Flask) -> None:
         ("/tools", tools, ("GET",)),
         ("/logs", logs, ("GET",)),
         ("/stats", stats, ("GET",)),
+        ("/api-docs", api_docs, ("GET",)),
+        ("/api-docs/public", api_docs_public, ("GET",)),
         ("/settings", settings_home, ("GET",)),
         ("/settings/<section>", settings, GET_POST),
         ("/plugins", plugins, ("GET",)),

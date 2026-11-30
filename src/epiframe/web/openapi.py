@@ -193,6 +193,8 @@ class Schemas:
         }
         if endpoint.description:
             operation["description"] = endpoint.description
+        if endpoint.public:
+            operation["security"] = []  # no API key needed
         return operation | self._parameters(rule, endpoint) | self._body(endpoint)
 
     def _operation_id(self, name: str) -> str:
@@ -238,7 +240,8 @@ class Schemas:
 
     def responses(self, endpoint: Endpoint) -> dict[str, Any]:
         answers = {"200": self._success(endpoint)}
-        for status in (*endpoint.errors, HTTPStatus.UNAUTHORIZED):
+        unauthorized = () if endpoint.public else (HTTPStatus.UNAUTHORIZED,)
+        for status in (*endpoint.errors, *unauthorized):
             answers[str(int(status))] = self._error(HTTPStatus(status))
         return answers
 

@@ -188,7 +188,12 @@ def display_power(path: PowerPath) -> Done:
 # ------------------------------------------------------------------ the document
 
 
-@api("OpenAPI document", description="This document.", media_type="application/json")
+@api(
+    "OpenAPI document",
+    description="This document (no API key needed).",
+    media_type="application/json",
+    public=True,
+)
 def openapi() -> Any:
     return jsonify(document(current_app, VERSION))
 

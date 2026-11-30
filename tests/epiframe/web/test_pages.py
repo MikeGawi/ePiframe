@@ -155,6 +155,94 @@ def test_upload_page_errors(
     assert flashes(client) == [message]
 
 
+# ------------------------------------------------------------------------ API docs
+
+
+CSP = "font-src 'self'; connect-src 'self'"
+
+
+def test_api_docs_without_users(client: FlaskClient) -> None:
+    response = client.get("/api-docs")
+    page = response.text
+
+    assert response.status_code == HTTPStatus.OK
+    assert 'id="menu"' in page  # in the WebUI
+    assert '<rapi-doc id="api-doc" class="api-doc api-doc-in-page' in page
+    assert 'spec-url="/api/openapi.json"' in page
+    assert 'allow-spec-url-load="false"' in page
+    assert page.index("js/api-docs.js") < page.index("js/rapidoc-min.js")
+    assert "the API needs no key" in page
+    assert 'allow-authentication="false"' in page  # no users: the API is open
+    assert 'href="/api-docs/public" target="_blank"' in page
+    assert response.headers["Content-Security-Policy"] == CSP
+
+
+def test_api_docs_show_the_key(secured: WebUI, user_key: str) -> None:
+    client = secured.app.test_client()
+    client.post("/login", data={"username": "user", "password": PASSWORD})
+
+    page = client.get("/api-docs").text
+
+    assert f'id="api-key" value="{user_key}" readonly' in page
+    assert f'data-api-key="{user_key}"' in page  # filled in for "Try"
+    assert 'allow-authentication="true"' in page
+    assert 'data-api-key-scheme="api_key"' in page
+
+
+def test_api_docs_need_the_login(secured: WebUI) -> None:
+    response = secured.app.test_client().get("/api-docs")
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.location.startswith("/login")
+
+
+def test_public_api_docs(secured: WebUI) -> None:
+    response = secured.app.test_client().get("/api-docs/public")
+    page = response.text
+
+    assert response.status_code == HTTPStatus.OK  # without the login
+    assert 'id="menu"' not in page  # the whole page is RapiDoc
+    assert '<rapi-doc id="api-doc" class="api-doc api-doc-full"' in page
+    assert 'slot="nav-logo"' in page
+    assert 'allow-authentication="true"' in page  # the key is entered there
+    assert "data-api-key=" not in page
+    assert response.headers["Content-Security-Policy"] == CSP
+
+
+def test_public_api_docs_fill_in_the_key(secured: WebUI, user_key: str) -> None:
+    client = secured.app.test_client()
+    client.post("/login", data={"username": "user", "password": PASSWORD})
+
+    page = client.get("/api-docs/public").text
+
+    assert f'data-api-key="{user_key}"' in page
+
+
+def test_public_api_docs_without_users(client: FlaskClient) -> None:
+    page = client.get("/api-docs/public").text
+
+    assert 'allow-authentication="false"' in page
+
+
+@pytest.mark.parametrize("dark", ["0", "1"])
+def test_api_docs_theme(make_web: MakeWeb, dark: str) -> None:
+    client = make_web(dark_theme=dark).app.test_client()
+    theme = "dark" if dark == "1" else "light"
+
+    for url in ("/api-docs", "/api-docs/public"):
+        assert f'theme="{theme}"' in client.get(url).text
+
+
+def test_api_in_the_menu(client: FlaskClient) -> None:
+    page = client.get("/api-docs").text
+
+    lower = page[page.index("<hr/>") :]  # below the pages: API, GitHub, Log out
+    assert lower.index('href="/api-docs"') < lower.index("github.com/MikeGawi")
+    assert '<i class="bi bi-braces"></i>' in lower
+    assert 'class="nav-link api-menu active" aria-current="page"' in lower
+    assert 'class="nav-link api-menu link-body-emphasis"' in client.get("/tools").text
+
+
 # ------------------------------------------------------------------------ settings
 
 
