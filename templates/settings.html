@@ -1,158 +1,48 @@
-{% extends "layout.html" %}
+{% extends "base.html" %}
+{% from "_settings_form.html" import settings_form %}
 {% block title %}Settings{% endblock %}
-{% block head %}
-  {{ super() }}
-	<style>
-		   .btn-file {
-				position: relative;
-				overflow: hidden;
-			}
 
-			.btn-file input[type=file] {
-				position: absolute;
-				top: 0;
-				right: 0;
-				min-width: 100%;
-				min-height: 100%;
-				font-size: 100px;
-				text-align: right;
-				filter: alpha(opacity=0);
-				opacity: 0;
-				outline: none;
-				cursor: inherit;
-				display: block;
-			}
-	</style>
-{% endblock %}
 {% block content %}
-  	<nav class="navbar navbar-expand-sm page-tabs">
-		<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-			<span class="navbar-toggler-icon"></span>
-		</button>
-
-	  	<div class="collapse navbar-collapse" id="navbarNav">
-			<ul class="navbar-nav mr-auto">
-		  	{% for lab in navlabels %}
-				<li class="nav-item">
-					<a class="nav-link small" href="{{ lab }}">{{ lab }}</a>
-				</li>
-		  	{% endfor %}
-			</ul>
-	  	</div>
+<div class="settings">
+	<nav class="section-tabs nav nav-underline flex-nowrap px-3" aria-label="Sections">
+		{% for name in sections %}
+		<a class="nav-link{{ ' active' if name == section }}" href="{{ url_for('settings', section=name) }}"{{ ' aria-current="page"' | safe if name == section }}>{{ name }}</a>
+		{% endfor %}
 	</nav>
-
-	<div class="p-2">
+	<div class="settings-body px-3 py-3">
+		{% if unsaved %}
+		<div class="alert alert-info d-flex align-items-center gap-2 py-2" role="status">
+			<i class="bi bi-info-circle"></i><span>Some changes are not saved yet: <strong>Save</strong> keeps them, <strong>Discard changes</strong> drops them.</span>
+		</div>
+		{% endif %}
 		{% if drive_setup %}
-		<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 py-2 mb-2">
+		<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 py-2">
 			<i class="bi bi-google"></i><span>Google Drive needs a service account key and shared folders.</span>
 			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('drive_setup.page') }}" id="drive-setup">Set up Google Drive</a>
 		</div>
 		{% endif %}
-		<form method="POST" action="" id="setform">
-			{{ form.hidden_tag() }}
-			{% for field in form if field.widget.input_type != 'hidden' %}
-				<div class="row g-2 p-1 align-items-center">
-					<div class="col-2 {{ field.render_kw['pad'] }} small d-none d-md-block"><strong> {{ field.label }} </strong></div>
-					<div class="col-2 {{ field.render_kw['pad'] }} small d-block d-md-none" style="min-width:100px"><strong> {{ field.label }} </strong></div>
-					<div class="col-auto px-0">
-					  <a href="#" data-bs-toggle="tooltip" title="{{ field.description }}" data-bs-placement="top"><i class="bi bi-question-circle"></i></a>
-					</div>
-					<div class="col-4 {{ field.render_kw['invalid'] }} {{ field.render_kw['fill'] }}"> {{ field }} </div>
-					<div class="col-auto ms-auto">
-						<button name='-<[{{ field.name }}]>-' class="btn-outline-secondary btn-sm btn {{ field.render_kw['classdep'] }}" depval="{{ field.render_kw['depval'] }}" {{ field.render_kw['disabled'] }}>Reset</button>
-					</div>
-				{% if field.errors %}
-					<div class="offset-md-2 invalid-feedback"> {{ field.errors }} </div>
-				{% endif %}
-				</div>
-			{% endfor %}
-			{% if reset_needed%}
-				<div class="row g-2 p-1">
-					<div class="col-auto"><div class="text-left px-0 text-danger" style="font-size:12px"><strong>Service restart needed after changing these settings!</strong></div></div>
-				</div>
-			{% endif %}
-			<div class="row g-2 p-1">
-				<div class="col-auto"><button class="btn btn-primary" name='SAVE' id='SAVE' value='SAVE'>Save</button></div>
-				<div class="col-auto"><button class="btn btn-secondary" name='CANCEL' id='CANCEL' value='CANCEL'>Cancel</button></div>
-				<div class="col-auto flex-fill"></div>
-				<div class="col-auto"><button class="btn btn-outline-secondary" id='DEFAULTS' name='DEFAULTS' value='DEFAULTS'>Reset All To Defaults</button></div>
-			</div>
-		</form>
-		<div class="row g-2 p-1">
-			<div class="col-auto flex-fill"></div>
-			<div class="col-auto"><a href="{{ url_for('export') }}" target="_blank" download="config.cfg"><button class="btn btn-outline-secondary" type="button" id='EXPORT' name='EXPORT' value='EXPORT'>Export Settings</button></a></div>
-			<div class="col-auto">
-				<form action="{{ url_for('import_settings') }}" method="POST" enctype="multipart/form-data">
-					<button class="btn btn-outline-secondary btn-file form-control" type="button" id="IMPORT" name='IMPORT' value='IMPORT'>
-						<input type="file" onchange="this.form.submit();" name="file">Import Settings
-					</button>
+		{{ settings_form(form, reset_needed, unsaved) }}
+
+		<section class="settings-backup mt-5" aria-labelledby="backup-title">
+			<h2 class="h6 mb-1" id="backup-title">Backup</h2>
+			<p class="form-text mt-0 mb-2">The whole configuration file of the frame (every section). Entries missing in an imported file get their default values.</p>
+			<div class="d-flex flex-wrap gap-2">
+				<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('export') }}" download="config.cfg" id="export">
+					<i class="bi bi-download me-1"></i>Export settings
+				</a>
+				<form action="{{ url_for('import_settings') }}" method="POST" enctype="multipart/form-data" id="import-form">
+					<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+					<label class="btn btn-sm btn-outline-secondary mb-0" for="import-file">
+						<i class="bi bi-upload me-1"></i>Import settings
+					</label>
+					<input class="visually-hidden" type="file" name="file" id="import-file" accept=".cfg,text/plain"
+						data-confirm="Import this settings file? It replaces the whole configuration.">
 				</form>
 			</div>
-		</div>
+		</section>
 	</div>
-
-	<script>
-		$(function () {
-		  $(".navbar-nav .nav-link").each(function () {
-			if (window.location.href == (this.href)) {
-			  $(this).closest("a").addClass("active");
-			  $(this).closest("a").parent().parent().addClass("active");
-			}
-		  });
-		});
-
-	</script>
-	<script>
-		 $('#DEFAULTS').on('click', function () {
-			if (confirm('Are you sure you want to reset all to default values?')) {
-				return true;
-			} else {
-				return false;
-			}
-		});
-
-		 $('#SAVE').on('click', function () {
-			if (confirm('Are you sure you want to save all changes?')) {
-				return true;
-			} else {
-				return false;
-			}
-		});
-
-		 $('#CANCEL').on('click', function () {
-			if (confirm('Are you sure you want to cancel all changes?')) {
-				return true;
-			} else {
-				return false;
-			}
-		});
-
-		 $('#IMPORT').on('click', function () {
-			if (confirm('Are you sure you want to import settings file? Any unexisting properties in the uploaded file will be set to default values.')) {
-				document.getElementById('file').click();
-			} else {
-				return false;
-			}
-		});
-
-		$('document').ready(function(){
-			$('[data-bs-toggle=tooltip]').tooltip();
-		});
-
-		$('.checkbox').change(function() {
-		  var valu = '1';
-		  if (!$(this).is(':checked')) {
-			  valu = '0';
-		  }
-
-		  $('.'+this.getAttribute('name')+'[depval="'+valu+'"]').removeAttr('disabled');
-		  $('.'+this.getAttribute('name')+'[depval!="'+valu+'"]').attr('disabled', '');
-		});
-
-		$('.form-select').change(function() {
-		  var selectedOption = $(this).children("option:selected").text();
-		  $('.'+this.getAttribute('name')+'[depval="'+selectedOption+'"]').removeAttr('disabled');
-		  $('.'+this.getAttribute('name')+'[depval!="'+selectedOption+'"]').attr('disabled', '');
-		});
-	</script>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
 {% endblock %}

@@ -7,6 +7,7 @@ from typing import Any
 from flask import (
     Flask,
     abort,
+    current_app,
     flash,
     redirect,
     render_template,
@@ -15,6 +16,8 @@ from flask import (
     url_for,
 )
 from flask_login import login_user, logout_user
+from flask_wtf.csrf import validate_csrf
+from wtforms import ValidationError
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
@@ -118,6 +121,17 @@ def upload_photo_page() -> Any:
 # -------------------------------------------------------------------- settings
 
 
+def check_csrf() -> None:
+    """``400`` for a posted form without the token of the session (a form sent
+    by another site)."""
+    if not current_app.config.get("WTF_CSRF_ENABLED", True):
+        return
+    try:
+        validate_csrf(request.form.get("csrf_token"))
+    except ValidationError:
+        abort(400, "The form has expired, reload the page and try again.")
+
+
 @login_required
 def settings_home() -> Any:
     frame = context().frame
@@ -132,14 +146,17 @@ def settings(section: str) -> Any:
         abort(404)
     names = config.get_section_properties(section)
     if request.method == "POST":
+        check_csrf()
         apply_form(config, names, request.form)
         return redirect(request.path)
     return render_template(
         "settings.html",
         form=settings_form(config, names),
         drive_setup=section == DRIVE_SECTION,
-        navlabels=config.get_sections(),
+        section=section,
+        sections=config.get_sections(),
         reset_needed=reset_needed(config, names),
+        unsaved=config.unsaved,
         version=VERSION,
     )
 
@@ -163,6 +180,7 @@ def _import(path: str) -> None:
 
 @login_required
 def import_settings() -> Any:
+    check_csrf()
     file = request.files.get("file")
     if file is None:
         flash("No settings file!")
@@ -200,6 +218,7 @@ def _order_page(plugins: list[Plugin]) -> Any:
     manager = context().frame.plugins
     order = manager.read_order()
     if request.method == "POST":
+        check_csrf()
         if request.form.get("SAVE") == "SAVE":
             manager.save_order(request.form.get("list_order", "").split(","))
         elif request.form.get("DEFAULTS") == "DEFAULTS":
@@ -225,6 +244,7 @@ def _plugin_page(plugins: list[Plugin]) -> Any:
     section = request.args.get("variable") or config.get_sections()[0]
     names = config.get_section_properties(section)
     if request.method == "POST":
+        check_csrf()
         apply_form(config, names, request.form)
         return redirect(url_for("plugins", plugin=plugin.name, variable=section))
     return render_template(

@@ -8,6 +8,7 @@ from typing import Any
 
 from flask import Flask, request
 from flask_login import LoginManager
+from flask_wtf.csrf import generate_csrf
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import BaseWSGIServer, make_server
 
@@ -75,7 +76,17 @@ class WebUI:
         self.context.menu.extend(MENU)
         # templates/ and static/ of the ePiframe directory
         self.app = Flask(__name__, root_path=str(frame.root))
-        self.app.config["SECRET_KEY"] = secret_key(secret_file or paths.SECRET_KEY_FILE)
+        self.app.config.update(
+            SECRET_KEY=secret_key(secret_file or paths.SECRET_KEY_FILE),
+            # cross-site requests don't send the session cookie (POST forms)
+            SESSION_COOKIE_SAMESITE="Lax",
+            # the token of the settings forms is valid as long as the session
+            WTF_CSRF_TIME_LIMIT=None,
+        )
+        # the login is needed when there are users: checked for every request,
+        # so a user added while the WebUI runs counts at once (False: tests set
+        # LOGIN_DISABLED themselves)
+        self.login_from_users = True
         self.context.install(self.app)
         self._login()
         pages.register(self.app)
@@ -103,6 +114,12 @@ class WebUI:
         manager.user_loader(auth.user_from_session)
         manager.request_loader(auth.user_from_request)
         manager.unauthorized_handler(auth.unauthorized)
+        self.app.before_request(self._login_needed)
+        self.app.jinja_env.globals["csrf_token"] = generate_csrf
+
+    def _login_needed(self) -> None:
+        if self.login_from_users and request.endpoint != "static":
+            self.app.config["LOGIN_DISABLED"] = not self.users.login_needed()
 
     def _drive_setup(self) -> None:
         DriveSetup(self._config).install(self.app)
@@ -178,13 +195,12 @@ class WebUI:
         self, host: str | None = None, port: int | None = None
     ) -> BaseWSGIServer:
         """A server of the WebUI bound to ``host``/``port`` (they replace the
-        configured ones); the login is needed if there are users.
+        configured ones).
 
         Raises ``OSError`` if the address can't be used (werkzeug would call
         ``sys.exit``, which silently ends the service's WebUI thread).
         """
         logging.getLogger("werkzeug").setLevel(logging.CRITICAL)
-        self.app.config["LOGIN_DISABLED"] = not self.users.login_needed()
         host = host or self.frame.config.get("web_host")
         port = self.frame.config.getint("web_port") if port is None else port
         family = socket.AF_INET6 if ":" in host else socket.AF_INET

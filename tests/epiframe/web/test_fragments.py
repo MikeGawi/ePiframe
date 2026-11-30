@@ -149,7 +149,7 @@ def test_new_pages_without_jquery(client: FlaskClient) -> None:
 
 
 def test_old_pages_with_jquery(client: FlaskClient) -> None:
-    page = client.get("/plugins").text  # still layout.html
+    page = client.get("/plugins").text  # still layout.html (until 5.9)
 
     assert page.index("jquery") < page.index('id="content"')
     assert "htmx.min.js" in page
@@ -167,11 +167,10 @@ def test_menu_colours_only_from_base(client: FlaskClient, url: str) -> None:
     assert 'aria-current="page"' in page
 
 
-@pytest.mark.parametrize("name", ["settings.html", "plugins.html"])
-def test_tabs_in_the_look_of_2_0(name: str) -> None:
-    template = (REPOSITORY / "templates" / name).read_text()
+def test_plugin_tabs_in_the_look_of_2_0() -> None:
+    template = (REPOSITORY / "templates" / "plugins.html").read_text()
 
-    # the grey 1.x navbars are tabs styled by epiframe.css
+    # the grey 1.x navbars are tabs styled by epiframe.css (settings: test_pages)
     assert "page-tabs" in template
     assert "navbar-dark" not in template
     assert "bg-gradient" not in template

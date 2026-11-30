@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "_settings_form.html" import settings_form %}
 {% block title %}Plugins{% endblock %}
 {% block head %}
   {{ super() }}
@@ -43,37 +44,11 @@
 	</nav>
 {% endif %}
 	<div class="p-2">
+		{% if not order %}
+		<div class="settings-body px-2 py-1">{{ settings_form(form, reset_needed) }}</div>
+		{% else %}
 		<form method="POST" action="" id="setform">
-			{% if not order %}
-			{{ form.hidden_tag() }}
-			{% for field in form if field.widget.input_type != 'hidden' %}
-				<div class="row g-2 p-1 align-items-center">
-					<div class="col-2 {{ field.render_kw['pad'] }} small d-none d-md-block"><strong> {{ field.label }} </strong></div>
-					<div class="col-2 {{ field.render_kw['pad'] }} small d-block d-md-none" style="min-width:100px"><strong> {{ field.label }} </strong></div>
-					<div class="col-auto px-0">
-					  <a href="#" data-bs-toggle="tooltip" title="{{ field.description }}" data-bs-placement="top"><i class="bi bi-question-circle"></i></a>
-					</div>
-					<div class="col-4 {{ field.render_kw['invalid'] }} {{ field.render_kw['fill'] }}"> {{ field }} </div>
-					<div class="col-auto ms-auto">
-						<button name='-<[{{ field.name }}]>-' class="btn-outline-secondary btn-sm btn {{ field.render_kw['classdep'] }}" depval="{{ field.render_kw['depval'] }}" {{ field.render_kw['disabled'] }}>Reset</button>
-					</div>
-				{% if field.errors %}
-					<div class="offset-md-2 invalid-feedback"> {{ field.errors }} </div>
-				{% endif %}
-				</div>
-			{% endfor %}
-			{% if reset_needed %}
-				<div class="row g-2 p-1">
-					<div class="col-auto"><div class="text-left px-0 text-danger" style="font-size:12px"><strong>Service restart needed after changing these settings!</strong></div></div>
-				</div>
-			{% endif %}
-				<div class="row g-2 p-1">
-				<div class="col-auto"><button class="btn btn-primary" name='SAVE' id='SAVE' value='SAVE'>Save</button></div>
-				<div class="col-auto"><button class="btn btn-secondary" name='CANCEL' id='CANCEL' value='CANCEL'>Cancel</button></div>
-				<div class="col-auto flex-fill"></div>
-				<div class="col-auto"><button class="btn btn-outline-secondary" id='DEFAULTS' name='DEFAULTS' value='DEFAULTS'>Reset All To Defaults</button></div>
-			</div>
-			{% else %}
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 				<div class="p-2">Drag and drop list items to change plugins execution order:</div>
 				<input type="hidden" id="list_order" name="list_order" value="" />
 				<div id="orderList" class="px-3 py-2 small list-group">
@@ -87,8 +62,8 @@
 				<div class="col-auto flex-fill"></div>
 				<div class="col-auto"><button class="btn btn-outline-secondary" id='DEFAULTS' name='DEFAULTS' value='DEFAULTS'>Reset Order</button></div>
 			</div>
-			{% endif %}
 		</form>
+		{% endif %}
 	</div>
 
 {% endif %}
@@ -140,24 +115,6 @@
 			}
 		});
 
-		$('document').ready(function(){
-			$('[data-bs-toggle=tooltip]').tooltip();
-		});
-
-		$('.checkbox').change(function() {
-		  var valu = '1';
-		  if (!$(this).is(':checked')) {
-			  valu = '0';
-		  }
-
-		  $('.'+this.getAttribute('name')+'[depval="'+valu+'"]').removeAttr('disabled');
-		  $('.'+this.getAttribute('name')+'[depval!="'+valu+'"]').attr('disabled', '');
-		});
-
-		$('.form-select').change(function() {
-		  var selectedOption = $(this).children("option:selected").text();
-		  $('.'+this.getAttribute('name')+'[depval="'+selectedOption+'"]').removeAttr('disabled');
-		  $('.'+this.getAttribute('name')+'[depval!="'+selectedOption+'"]').attr('disabled', '');
-		});
 	</script>
+	<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
 {% endblock %}
