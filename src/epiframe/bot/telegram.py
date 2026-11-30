@@ -28,6 +28,11 @@ from epiframe.core.network import check_internet
 
 API_URL = "https://api.telegram.org"
 CONNECTION_TIMEOUT = 5
+# seconds a getUpdates request waits for messages (Telegram's long polling): the
+# bot stops only after the running request, so it must be well below the time
+# the service waits for its threads when stopping (10 s); the library's default
+# of 20 s left the bot running at every stop
+POLL_TIMEOUT = 5
 MARKDOWN = "Markdown"
 UPLOAD_PHOTO_ACTION = "upload_photo"
 PHOTO_EXTENSION = "jpg"  # Telegram sends compressed photos as JPEG
@@ -132,7 +137,9 @@ class TelegramBot:
 
     def start(self) -> None:
         self.register_commands()
-        self.bot.infinity_polling()
+        self.bot.infinity_polling(
+            timeout=CONNECTION_TIMEOUT, long_polling_timeout=POLL_TIMEOUT
+        )
 
     def stop(self) -> None:
         self.bot.stop_polling()  # type: ignore[no-untyped-call]
