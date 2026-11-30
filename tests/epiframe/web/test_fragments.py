@@ -1,11 +1,14 @@
 import os
 from http import HTTPStatus
+from pathlib import Path
 
+import pytest
 from flask.testing import FlaskClient
 
 from epiframe.service.frame import Frame
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
+from epiframe.web.fragments import LogPart, read_log
 from tests.epiframe.web.conftest import MakeWeb
 
 HTMX = {"HX-Request": "true"}
@@ -146,7 +149,105 @@ def test_new_pages_without_jquery(client: FlaskClient) -> None:
 
 
 def test_old_pages_with_jquery(client: FlaskClient) -> None:
-    page = client.get("/logs").text  # still layout.html
+    page = client.get("/stats").text  # still layout.html
 
     assert page.index("jquery") < page.index('id="content"')
     assert "htmx.min.js" in page
+
+
+# ------------------------------------------------------------------------ log
+
+
+def write_log(frame: Frame, text: str) -> Path:
+    path = Path(frame.config.get("log_files"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_log_start(tmp_path: Path) -> None:
+    path = tmp_path / "log"
+    path.write_text("one\ntwo\npart")
+
+    assert read_log(path, None) == LogPart("one\ntwo\n", 0, 8, whole=True)
+
+
+def test_log_start_with_the_tail(tmp_path: Path) -> None:
+    path = tmp_path / "log"
+    path.write_text("first line\nsecond\nthird\n")
+
+    part = read_log(path, None, tail=10)
+
+    assert part == LogPart("third\n", 18, 24, whole=True)  # complete lines only
+
+
+def test_log_new_lines(tmp_path: Path) -> None:
+    path = tmp_path / "log"
+    path.write_text("one\ntwo\nthr")
+
+    assert read_log(path, 4) == LogPart("two\n", 4, 8, whole=False)
+
+
+@pytest.mark.parametrize("text", ["one\n", "one\npart"])
+def test_log_without_new_lines(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "log"
+    path.write_text(text)
+
+    assert read_log(path, 4) is None
+
+
+def test_log_of_a_new_day(tmp_path: Path) -> None:
+    path = tmp_path / "log"
+    path.write_text("new\n")
+
+    assert read_log(path, 100) == LogPart("new\n", 0, 4, whole=True)
+
+
+def test_log_missing(tmp_path: Path) -> None:
+    assert read_log(tmp_path / "log", None) == LogPart("", 0, 0, whole=True)
+
+
+def test_log_unreadable(tmp_path: Path) -> None:
+    (tmp_path / "log").mkdir()  # a size, but no file to read
+
+    assert read_log(tmp_path / "log", None) == LogPart("", 0, 0, whole=True)
+
+
+def test_log_fragment(client: FlaskClient, frame: Frame) -> None:
+    write_log(frame, "a <b>\n")
+
+    answer = client.get("/_log", headers=HTMX).text
+
+    assert '<div hx-swap-oob="innerHTML:#log">a &lt;b&gt;\n</div>' in answer
+    assert 'hx-get="/_log?shown=6"' in answer
+    assert 'hx-trigger="every 3s"' in answer
+
+
+def test_log_fragment_appends(client: FlaskClient, frame: Frame) -> None:
+    write_log(frame, "a\nb\n")
+
+    answer = client.get("/_log?shown=2").text
+
+    assert '<div hx-swap-oob="beforeend:#log">b\n</div>' in answer
+    assert 'hx-get="/_log?shown=4"' in answer
+
+
+def test_log_fragment_without_new_lines(client: FlaskClient, frame: Frame) -> None:
+    write_log(frame, "a\n")
+
+    assert client.get("/_log?shown=2").status_code == HTTPStatus.NO_CONTENT
+
+
+def test_log_fragment_with_wrong_position(client: FlaskClient, frame: Frame) -> None:
+    write_log(frame, "a\n")
+
+    assert "innerHTML:#log" in client.get("/_log?shown=x").text
+
+
+def test_log_page(client: FlaskClient) -> None:
+    page = client.get("/logs").text
+
+    assert 'hx-get="/_log"' in page
+    assert 'hx-trigger="load, every 3s"' in page
+    assert 'href="/api/get_log" download="epiframe.log"' in page
+    assert "jquery" not in page
