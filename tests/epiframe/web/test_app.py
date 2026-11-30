@@ -96,7 +96,8 @@ def test_plugin_action(plugin_web: WebUI, capsys: pytest.CaptureFixture[str]) ->
 def test_plugin_menu(plugin_web: WebUI) -> None:
     page = plugin_web.app.test_client().get("/").text
 
-    assert '<i class="fs-6 bi bi-server"></i> <span>Server</span>' in page
+    entry = '<i class="bi bi-server"></i><span class="d-none d-md-inline ms-2">Server'
+    assert entry in page
 
 
 def test_broken_plugin_is_skipped(

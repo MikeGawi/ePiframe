@@ -9,12 +9,13 @@ import binascii
 from http import HTTPStatus
 from typing import Any
 
-from flask import Request, redirect, request
+from flask import Request, Response, redirect, request
 from flask_login import login_url
 
 from epiframe.users.model import User
 from epiframe.web.api import API_PREFIX, error_response
 from epiframe.web.context import context
+from epiframe.web.fragments import htmx_request
 
 BASIC = "Basic "
 
@@ -44,7 +45,13 @@ def user_from_session(username: str) -> User | None:
 
 
 def unauthorized() -> Any:
-    """REST API: ``401`` with an error; WebUI pages: the login page."""
+    """REST API: ``401`` with an error; WebUI pages: the login page (for a part
+    of a page loaded by htmx: ``401`` telling htmx to open the login page)."""
     if request.path.startswith(API_PREFIX):
         return error_response("Unauthorized", HTTPStatus.UNAUTHORIZED)
+    if htmx_request():
+        page = request.headers.get("HX-Current-URL") or "/"
+        response = Response(status=HTTPStatus.UNAUTHORIZED)
+        response.headers["HX-Redirect"] = login_url("login", page)
+        return response
     return redirect(login_url("login", request.url))

@@ -36,7 +36,11 @@ def thermal(tmp_path: Path) -> Path:
     return thermal
 
 
-def test_sample(proc: Path, thermal: Path, tmp_path: Path) -> None:
+def test_sample(
+    proc: Path, thermal: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a fixed disk: other processes may write to the real one between the samples
+    monkeypatch.setattr(system, "disk_usage", lambda _: system.Usage(50, 200))
     sampler = Sampler(tmp_path, proc, thermal)
 
     first = sampler.sample()
@@ -55,7 +59,7 @@ def test_sample(proc: Path, thermal: Path, tmp_path: Path) -> None:
     assert first["swap_total"] == 100
     assert first["swap_used"] == 50
     assert first["temperature"] == 48.312
-    assert 0 < first["disk"] < 100
+    assert first["disk"] == 25
 
 
 def test_sample_nothing_available(tmp_path: Path) -> None:

@@ -1,0 +1,50 @@
+/* ePiframe WebUI: what Bootstrap's utility classes don't cover. */
+
+.min-w-0 { min-width: 0; }
+
+/* menu: icons only on small screens */
+.sidebar { width: 4rem; }
+.sidebar .nav-link { padding: .5rem .75rem; white-space: nowrap; }
+.sidebar .version { font-size: .7rem; overflow-wrap: anywhere; }
+.sidebar-logo svg { width: 2.5rem; height: auto; }
+@media (min-width: 768px) {
+	.sidebar { width: 12rem; }
+	.sidebar-logo svg { width: 64px; }
+}
+
+/* status bar */
+.status dl > div { display: flex; gap: .4em; }
+.status dt { font-weight: 600; white-space: nowrap; }
+.status dd { margin: 0; }
+.status .next-update { white-space: pre; }
+
+.messages:not(:has(.alert)) { display: none; }
+
+/* home page */
+.photo .img-thumbnail { width: 200px; height: 120px; object-fit: contain; }
+.photo .no-photo { width: 200px; height: 120px; }
+
+.drop-zone { width: 15rem; }
+.drop-zone label {
+	position: relative;
+	min-height: 8rem;
+	border: 2px dashed var(--bs-border-color);
+	cursor: pointer;
+}
+.drop-zone label:hover,
+.drop-zone label:focus-within,
+.drop-zone.dragging label {
+	border-color: var(--bs-primary);
+	color: var(--bs-primary);
+}
+/* the file input covers the zone: a click or a dropped file goes to it */
+.drop-zone input[type="file"] {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+/* login page */
+.login form { max-width: 330px; }
+.login .form-floating:focus-within { z-index: 2; }

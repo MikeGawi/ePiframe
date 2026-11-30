@@ -16,7 +16,8 @@ from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
 from epiframe.users.store import Users
-from epiframe.web import auth, pages
+from epiframe.version import VERSION
+from epiframe.web import auth, fragments, pages
 from epiframe.web.api import API_PREFIX, declaration, error_response
 from epiframe.web.context import WebContext
 from epiframe.web.endpoints import ROUTES
@@ -70,6 +71,7 @@ class WebUI:
         self.context.install(self.app)
         self._login()
         pages.register(self.app)
+        fragments.register(self.app)
         for route in ROUTES:
             self.add_route(route)
         self.add_actions(builtin_actions(frame))
@@ -149,7 +151,11 @@ class WebUI:
         menu = self.context.menu
         if not config.getint("show_stats"):
             menu = [entry for entry in menu if entry.url != STATS_MENU]
-        return {"dark_theme": bool(config.getint("dark_theme")), "menu": menu}
+        return {
+            "dark_theme": bool(config.getint("dark_theme")),
+            "menu": menu,
+            "version": VERSION,
+        }
 
     def server(
         self, host: str | None = None, port: int | None = None
