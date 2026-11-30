@@ -67,6 +67,7 @@ class Users:
     def __init__(self, path: Path | str, method: str = PASSWORD_METHOD):
         self._path = Path(path)
         self._method = method
+        self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             self._create_schema(db)
             self._fill_api_keys(db)

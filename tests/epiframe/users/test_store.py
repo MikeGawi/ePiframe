@@ -40,6 +40,14 @@ def test_new_database_has_the_1x_schema(users: Users, database: Path) -> None:
     assert users.all() == []
 
 
+def test_missing_folder_is_created(tmp_path: Path) -> None:
+    database = tmp_path / "misc" / "users.db"  # a new frame folder: no misc/
+
+    Users(database, FAST_METHOD)
+
+    assert database.is_file()
+
+
 def test_add_and_find(users: Users) -> None:
     user = users.add("alice", "secret")
 

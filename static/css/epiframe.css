@@ -25,6 +25,7 @@
 .photo .no-photo { width: 200px; height: 120px; }
 
 .drop-zone { width: 15rem; }
+.drop-zone-wide { width: auto; max-width: 32rem; }
 .drop-zone label {
 	position: relative;
 	min-height: 8rem;

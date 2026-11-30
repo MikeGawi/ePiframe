@@ -35,6 +35,7 @@ NO_PLUGINS = (
     "ePiframe_plugin</a> site to find something for You!</li></ul>"
 )
 GET_POST = ("GET", "POST")
+DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
 
 # ------------------------------------------------------------------ login/logout
 
@@ -122,6 +123,7 @@ def settings(section: str) -> Any:
     return render_template(
         "settings.html",
         form=settings_form(config, names),
+        drive_setup=section == DRIVE_SECTION,
         navlabels=config.get_sections(),
         reset_needed=reset_needed(config, names),
         version=VERSION,

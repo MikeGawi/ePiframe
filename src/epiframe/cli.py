@@ -35,6 +35,7 @@ from epiframe.version import VERSION
 from epiframe.weather.console import WeatherTest
 from epiframe.web.app import serve_test
 from epiframe.web.console import WebTest
+from epiframe.web.drive_setup_server import SetupServer
 
 DESCRIPTION = "ePiframe - e-Paper Raspberry Pi Photo Frame"
 INTERRUPTED = 130  # exit code after Ctrl+C (128 + SIGINT)
@@ -108,6 +109,14 @@ def manage_users(config: ConfigManager) -> int:
     return UsersConsole(users).run()
 
 
+def setup_drive(arguments: argparse.Namespace) -> int:
+    """The console setup, or with ``--web`` the temporary setup server."""
+    config = load_config()
+    if arguments.web:
+        return SetupServer(config).run()
+    return ConsoleSetup(config).run()
+
+
 def web_test(config: ConfigManager) -> int:
     login_needed = Users(paths.USERS_DB_FILE).login_needed()
     return WebTest(config, serve_test).run(login_needed)
@@ -115,10 +124,6 @@ def web_test(config: ConfigManager) -> int:
 
 TOOLS: dict[str, tuple[Tool, str]] = {
     "users": (manage_users, "manage the WebUI users"),
-    "setup-drive": (
-        lambda config: ConsoleSetup(config).run(),
-        "set up the Google Drive source (service account)",
-    ),
     "test-telegram": (
         lambda config: TelegramTest(config).run(),
         "test the Telegram bot token and show the chat ids",
@@ -259,6 +264,20 @@ def build_parser() -> argparse.ArgumentParser:
         handler=check_config
     )
     _frame_parsers(commands)
+    drive = commands.add_parser(
+        "setup-drive",
+        help="set up the Google Drive source (service account)",
+        description="Shows the steps, stores the service account key, checks the"
+        " access to the photo folders and saves the configuration.",
+    )
+    drive.add_argument(
+        "--web",
+        action="store_true",
+        help="do it in a browser on another computer (the key file is uploaded"
+        " there): a temporary server with a one-time link, stops after saving or"
+        " in 15 minutes",
+    )
+    drive.set_defaults(handler=setup_drive)
     for name, (tool, help_text) in TOOLS.items():
         commands.add_parser(name, help=help_text).set_defaults(
             handler=partial(run_tool, tool)

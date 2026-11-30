@@ -1,0 +1,19 @@
+{#- The stored key (drive/page.html, answer of the key upload). -#}
+{% if error %}
+<div class="alert alert-danger mb-2" role="alert"><i class="bi bi-x-circle me-2"></i>{{ error }}</div>
+{% elif state.message %}
+<div class="alert alert-success mb-2" role="status"><i class="bi bi-check-circle me-2"></i>{{ state.message }}</div>
+{% endif %}
+{% if state.key %}
+<p class="mb-0">
+	Key of <strong class="text-break">{{ state.key.account }}</strong>{% if state.key.project %} (project {{ state.key.project }}){% endif %}
+	in <code>{{ state.file }}</code>. Upload another file to replace it.
+</p>
+{% else %}
+<p class="mb-0 text-body-secondary">
+	{{ state.problem }} It will be stored in <code>{{ state.file }}</code>, readable only by ePiframe.
+</p>
+{% endif %}
+{% if error is defined %}{# an answer: the share step names the new account #}
+{% with oob = True %}{% include "drive/_share.html" %}{% endwith %}
+{% endif %}

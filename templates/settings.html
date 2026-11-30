@@ -42,6 +42,12 @@
 	</nav>
 
 	<div class="p-2">
+		{% if drive_setup %}
+		<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 py-2 mb-2">
+			<i class="bi bi-google"></i><span>Google Drive needs a service account key and shared folders.</span>
+			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('drive_setup.page') }}" id="drive-setup">Set up Google Drive</a>
+		</div>
+		{% endif %}
 		<form method="POST" action="" id="setform">
 			{{ form.hidden_tag() }}
 			{% for field in form if field.widget.input_type != 'hidden' %}
