@@ -1,18 +1,23 @@
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from epiframe.photos.index import PhotoIndex
 from epiframe.photos.selection import Selection
+from epiframe.sources import local as local_module
 from epiframe.sources.local import (
     FOLDER_KEY,
     FULL_SCAN_KEY,
     LOCAL_SOURCE,
+    RESUME_KEY,
     SETTINGS_KEY,
+    Folder,
     LocalSource,
+    ScanResult,
     create_directory,
 )
 
@@ -258,3 +263,188 @@ def test_failed_sync_writes_nothing(
         source.sync(index, NOW + timedelta(hours=1))
 
     assert index.count_source(LOCAL_SOURCE) == 4
+
+
+# ---------------------------------------------------- chunked, resumable scan
+
+
+@pytest.fixture
+def one_folder_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(local_module, "CHUNK_FOLDERS", 1)
+
+
+class Stop(Exception):
+    """The scan was stopped (the service stopped it, a power cut)."""
+
+
+def stop_after(
+    monkeypatch: pytest.MonkeyPatch, source: LocalSource, folders: int
+) -> None:
+    """Stop the full scan of ``source`` after ``folders`` written folders."""
+    write = source._write_chunk
+    written: list[int] = []
+
+    def limited(index: PhotoIndex, chunk: list[Folder]) -> int:
+        if sum(written) >= folders:
+            raise Stop
+        written.append(write(index, chunk))
+        return written[-1]
+
+    monkeypatch.setattr(source, "_write_chunk", limited)
+
+
+def record(
+    monkeypatch: pytest.MonkeyPatch,
+    source: LocalSource,
+    method: str,
+    what: Callable[[Any], object],
+) -> list[object]:
+    """Record ``what`` of the last argument of every call of ``method``."""
+    original = getattr(source, method)
+    calls: list[object] = []
+
+    def recording(index: PhotoIndex, argument: Any) -> Any:
+        calls.append(what(argument))
+        return original(index, argument)
+
+    monkeypatch.setattr(source, method, recording)
+    return calls
+
+
+def test_deferred_full_scan(library: Path, index: PhotoIndex) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+
+    result = source.sync(index, NOW, full_scans=False)
+
+    assert result == ScanResult(0, 0, 0, full=True, deferred=True)
+    assert index.source_state(LOCAL_SOURCE) == {}
+
+
+@pytest.mark.usefixtures("one_folder_chunks")
+def test_full_scan_reports_progress(library: Path, index: PhotoIndex) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    progress: list[tuple[int, int | None]] = []
+    source.sync(index, NOW)  # 4 folders: photos, 2023, 2023/deep, 2024
+
+    source.sync(
+        index, NOW + timedelta(days=2), progress=lambda *done: progress.append(done)
+    )
+
+    assert progress == [(1, 4), (2, 4), (3, 4), (4, 4)]
+
+
+@pytest.mark.usefixtures("one_folder_chunks")
+def test_resumed_first_scan_has_no_estimate(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    stop_after(monkeypatch, source, 2)
+    with pytest.raises(Stop):
+        source.sync(index, NOW)
+    monkeypatch.undo()
+    progress: list[tuple[int, int | None]] = []
+
+    source.sync(index, NOW, progress=lambda *done: progress.append(done))
+
+    # one chunk (undo() reset the chunk size) after the 2 written folders, whose
+    # folder state is no total
+    assert progress == [(4, None)]
+
+
+@pytest.mark.usefixtures("one_folder_chunks")
+def test_new_settings_have_no_estimate(library: Path, index: PhotoIndex) -> None:
+    LocalSource(str(library), False, EXTENSIONS).sync(index, NOW)
+    progress: list[tuple[int, int | None]] = []
+
+    LocalSource(str(library), True, EXTENSIONS).sync(
+        index, NOW, progress=lambda *done: progress.append(done)
+    )
+
+    assert progress == [(1, None), (2, None), (3, None), (4, None)]
+
+
+@pytest.mark.usefixtures("one_folder_chunks")
+def test_stopped_full_scan_resumes(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    stop_after(monkeypatch, source, 2)
+
+    with pytest.raises(Stop):
+        source.sync(index, NOW)
+
+    # the written folders (photos, 2023) are usable at once; the scan is still due
+    assert sorted(Path(i).name for i in ids(index)) == ["a.JPG", "b.jpg"]
+    state = index.source_state(LOCAL_SOURCE)
+    assert source.full_scan_pending(state, NOW)
+    assert state[RESUME_KEY] == str(library / "2023")
+    monkeypatch.undo()
+    resumed = record(monkeypatch, source, "_sync_folder", lambda folder: folder.path)
+
+    result = source.sync(index, NOW)
+
+    assert resumed == [str(library / "2023" / "deep"), str(library / "2024")]
+    assert result == ScanResult(4, 4, 4, True)
+    assert not source.full_scan_pending(index.source_state(LOCAL_SOURCE), NOW)
+    assert not [key for key in index.source_state(LOCAL_SOURCE) if "seen:" in key]
+
+
+@pytest.mark.usefixtures("one_folder_chunks")
+def test_stopped_full_scan_removes_nothing(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    for path in (library / "2024").iterdir():
+        path.unlink()
+    (library / "2024").rmdir()
+    stop_after(monkeypatch, source, 1)
+
+    with pytest.raises(Stop):
+        source.sync(index, NOW + timedelta(days=2))
+
+    assert index.count_source(LOCAL_SOURCE) == 4  # x.png only goes with the pass
+    monkeypatch.undo()
+    source.sync(index, NOW + timedelta(days=2))
+    assert index.count_source(LOCAL_SOURCE) == 3
+
+
+@pytest.mark.usefixtures("one_folder_chunks")
+def test_new_settings_restart_a_stopped_scan(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recursive = LocalSource(str(library), True, EXTENSIONS)
+    stop_after(monkeypatch, recursive, 2)
+    with pytest.raises(Stop):
+        recursive.sync(index, NOW)
+    monkeypatch.undo()
+
+    result = LocalSource(str(library), False, EXTENSIONS).sync(index, NOW)
+
+    assert result == ScanResult(1, 1, 2, True)
+    assert sorted(Path(i).name for i in ids(index)) == ["a.JPG", "b.jpg"]
+
+
+def test_chunks_of_files(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_module, "CHUNK_FILES", 2)  # the root folder: 2 photos
+    source = LocalSource(str(library), True, EXTENSIONS)
+    chunks = record(monkeypatch, source, "_write_chunk", len)
+
+    source.sync(index, NOW)
+
+    assert chunks == [1, 3]
+
+
+def test_full_scan_of_an_empty_folder(tmp_path: Path, index: PhotoIndex) -> None:
+    (tmp_path / "empty").mkdir()
+    source = LocalSource(str(tmp_path / "empty"), True, EXTENSIONS)
+
+    assert source.sync(index, NOW) == ScanResult(1, 1, 0, True)
+
+
+def test_full_scan_of_a_missing_folder(tmp_path: Path, index: PhotoIndex) -> None:
+    source = LocalSource(str(tmp_path / "missing"), True, EXTENSIONS)
+
+    assert source.sync(index, NOW) == ScanResult(0, 0, 0, True)

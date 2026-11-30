@@ -1,8 +1,12 @@
 """The photo update: sync the sources, pick, fetch, convert and show a photo."""
 
+import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from enum import Enum
 
 from epiframe.config.property import ValueSource
+from epiframe.core.files import try_lock
 from epiframe.core.interval import IntervalMultiplier
 from epiframe.core.logs import get_logger
 from epiframe.photos.index import PhotoIndex
@@ -14,9 +18,13 @@ from epiframe.sources.drive import DriveSource
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Fetched, Fetcher, Originals
 from epiframe.update.pipeline import Pipeline
-from epiframe.update.sources import Sources, drive_source
+from epiframe.update.sources import Sources, drive_source, index_lock_file
 
 ATTEMPTS = 3  # photos tried when a file can't be retrieved
+# an empty index while the background indexing runs (e.g. the first start):
+# the photo change waits for its first photos, checking every INDEX_POLL seconds
+INDEX_WAIT = 90
+INDEX_POLL = 5
 
 log = get_logger("update")
 
@@ -38,9 +46,13 @@ class PhotoUpdate:
         plugins: PluginManager,
         pipeline: Pipeline,
         mode: Mode = Mode.SHOW,
+        *,
+        defer_full_scans: bool = False,
     ) -> None:
         self.config = config
         self.mode = mode
+        self.defer_full_scans = defer_full_scans  # the service's photo change
+        self.sleep: Callable[[float], None] = time.sleep
         self.pipeline = pipeline
         self._drive: DriveSource | None = None
         self.sources = Sources(config, plugins, self.drive)
@@ -62,8 +74,11 @@ class PhotoUpdate:
         log.info("Checking sources...")
         self.sources.check()
         log.info("OK!")
-        with PhotoIndex(self.config.get("photo_db_file")) as index:
-            self.sources.sync(index)
+        with (
+            PhotoIndex(self.config.get("photo_db_file")) as index,
+            self._full_scans() as full_scans,
+        ):
+            self.sources.sync(index, full_scans=full_scans)
             selection = self._selection(index)
             photo, fetched = self._fetch(index, selection)
             self._multiplier(fetched)
@@ -73,8 +88,15 @@ class PhotoUpdate:
         if self.mode is Mode.SHOW:
             self.pipeline.show(self.pipeline.target)
 
+    def _full_scans(self) -> AbstractContextManager[bool]:
+        """Whether this update does due full scans: not the service's (its
+        background indexing does them), not while the indexing runs."""
+        if self.defer_full_scans:
+            return nullcontext(False)
+        return try_lock(index_lock_file(self.config))
+
     def _selection(self, index: PhotoIndex) -> Selection:
-        total = index.count()
+        total = self._wait_for_photos(index) if self.sources.deferred else index.count()
         log.info(f"Found {total} photos")
         if not total:
             raise UpdateError("No photos in sources!")
@@ -93,6 +115,18 @@ class PhotoUpdate:
         if not filtered:
             raise UpdateError("No photos after filtering!")
         return selection
+
+    def _wait_for_photos(self, index: PhotoIndex) -> int:
+        """The number of photos; an empty index is checked again for
+        ``INDEX_WAIT`` seconds (the background indexing writes them in batches)."""
+        total = index.count()
+        for _ in range(INDEX_WAIT // INDEX_POLL):
+            if total:
+                break
+            log.info("Waiting for the first photos of the background indexing...")
+            self.sleep(INDEX_POLL)
+            total = index.count()
+        return total
 
     def _pick(
         self, index: PhotoIndex, selection: Selection, failed: Photo | None

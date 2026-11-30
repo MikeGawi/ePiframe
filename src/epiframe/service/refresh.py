@@ -19,47 +19,76 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 
 from epiframe.core.logs import CONSOLE_ONLY_ENV, get_logger, log_line
 
 MODULE = "epiframe"
 STOP_GRACE = 10  # seconds after SIGINT until SIGKILL
 OUTPUT_WAIT = 10  # seconds to wait for the last output lines
+IDLE_POLL = 5  # seconds between the checks of a process without output
 
 log = get_logger("service")
 
 
 class Refresher:
-    """Runs the update with ``python``."""
+    """Runs the update (or another ``epiframe`` command, ``name`` in the log)
+    with ``python``."""
 
-    def __init__(self, python: str = sys.executable, module: str = MODULE) -> None:
+    def __init__(
+        self,
+        python: str = sys.executable,
+        module: str = MODULE,
+        name: str = "ePiframe update",
+        environment: dict[str, str] | None = None,
+    ) -> None:
         self.python = python
         self.module = module
+        self.name = name
+        self.environment = environment or {}  # added to the process's
         self._process: subprocess.Popen[str] | None = None
+        self._last_output = 0.0
 
     def command(self, arguments: Sequence[str]) -> list[str]:
         return [self.python, "-P", "-m", self.module, *arguments]
 
     def run(
-        self, arguments: Sequence[str] = (), timeout: float | None = None
+        self,
+        arguments: Sequence[str] = (),
+        timeout: float | None = None,
+        *,
+        idle: float | None = None,
+        nice: int = 0,
     ) -> int | None:
-        """Run the update with ``arguments`` and wait for it (``timeout`` seconds
-        at most: then it is stopped); return its exit code, ``None`` if it can't
-        be started."""
+        """Run the command with ``arguments`` and wait for it; return its exit
+        code, ``None`` if it can't be started.
+
+        It is stopped after ``timeout`` seconds, or after ``idle`` seconds
+        without output (a long job that logs its progress); ``nice`` lowers its
+        priority.
+        """
         process = self._start(arguments)
         if process is None:
             return None
-        output = threading.Thread(target=copy_output, args=(process,), daemon=True)
+        if nice:
+            lower_priority(process.pid, nice)
+        self._last_output = time.monotonic()
+        output = threading.Thread(
+            target=copy_output, args=(process, self._output_seen), daemon=True
+        )
         output.start()
         try:
-            code = self._wait(process, timeout)
+            code = self._wait(process, timeout, idle)
         finally:
             self._process = None
         output.join(OUTPUT_WAIT)
         if code:
-            log.warning(f"ePiframe update ended with exit code {code}")
+            log.warning(f"{self.name} ended with exit code {code}")
         return code
+
+    def _output_seen(self) -> None:
+        self._last_output = time.monotonic()
 
     def stop(self) -> None:
         """Stop the running update (the service stops); safe from any thread."""
@@ -76,22 +105,39 @@ class Refresher:
                 stderr=subprocess.STDOUT,
                 text=True,
                 errors="replace",
-                env=os.environ | {CONSOLE_ONLY_ENV: "1", "PYTHONUNBUFFERED": "1"},
+                env=os.environ
+                | self.environment
+                | {CONSOLE_ONLY_ENV: "1", "PYTHONUNBUFFERED": "1"},
             )
         except OSError as error:
-            log.error(f"Can't start the ePiframe update: {error}")
+            log.error(f"Can't start the {self.name}: {error}")
             return None
         return self._process
 
-    @staticmethod
-    def _wait(process: subprocess.Popen[str], timeout: float | None) -> int:
+    def _wait(
+        self, process: subprocess.Popen[str], timeout: float | None, idle: float | None
+    ) -> int:
+        if idle is not None:
+            return self._wait_for_progress(process, idle)
         try:
             return process.wait(timeout)
         except subprocess.TimeoutExpired:
             log.warning(
-                f"ePiframe update still running after {timeout:g} seconds: stopping it"
+                f"{self.name} still running after {timeout:g} seconds: stopping it"
             )
             return stop(process)
+
+    def _wait_for_progress(self, process: subprocess.Popen[str], idle: float) -> int:
+        """Wait while the process writes output at least every ``idle`` seconds."""
+        while True:
+            try:
+                return process.wait(min(IDLE_POLL, idle))
+            except subprocess.TimeoutExpired:
+                if time.monotonic() - self._last_output >= idle:
+                    log.warning(
+                        f"{self.name}: no progress for {idle:g} seconds, stopping it"
+                    )
+                    return stop(process)
 
 
 def stop(process: subprocess.Popen[str], grace: float = STOP_GRACE) -> int:
@@ -105,9 +151,21 @@ def stop(process: subprocess.Popen[str], grace: float = STOP_GRACE) -> int:
         return process.wait()
 
 
-def copy_output(process: subprocess.Popen[str]) -> None:
-    """Log the lines of ``process`` until its output ends."""
+def lower_priority(pid: int, nice: int) -> None:
+    """Make the process ``pid`` nicer (errors are only logged)."""
+    try:
+        os.setpriority(os.PRIO_PROCESS, pid, nice)
+    except OSError as error:
+        log.warning(f"Can't lower the priority of process {pid}: {error}")
+
+
+def copy_output(
+    process: subprocess.Popen[str], seen: Callable[[], None] = lambda: None
+) -> None:
+    """Log the lines of ``process`` until its output ends (``seen`` is called
+    for every line)."""
     if process.stdout is not None:
         with process.stdout:
             for line in process.stdout:
+                seen()
                 log_line(log, line.rstrip("\n"))

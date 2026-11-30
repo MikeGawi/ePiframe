@@ -1,4 +1,5 @@
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -17,6 +18,9 @@ print("2026-11-25 12:00:00 : Getting next photo...")
 print("console only:", os.environ.get("{CONSOLE_ONLY_ENV}"))
 print("arguments:", sys.argv[1:])
 print("Traceback (most recent call last):", file=sys.stderr)
+for tick in range(int(os.environ.get("TICKS", "0"))):  # a long job logging progress
+    time.sleep(0.1)
+    print("tick", tick, flush=True)
 try:
     time.sleep(float(os.environ.get("SLEEP", "0")))
 except KeyboardInterrupt:
@@ -162,3 +166,77 @@ def test_copy_output_without_pipe(caplog: pytest.LogCaptureFixture) -> None:
 
     assert process.wait() == 0
     assert caplog.records == []
+
+
+# --------------------------------------------------- long jobs (background indexing)
+
+
+@pytest.fixture
+def fast_idle_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(refresh, "IDLE_POLL", 0.05)
+
+
+@pytest.mark.usefixtures("fast_idle_checks")
+def test_job_without_progress_is_stopped(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("SLEEP", "30")
+    indexer = Refresher(module=MODULE, name="Background photo indexing")
+
+    code = indexer.run(["index"], idle=0.3)
+
+    assert code == 130  # SIGINT: it cleaned up
+    assert "cleaned up" in messages(caplog)
+    assert (
+        "Background photo indexing: no progress for 0.3 seconds, stopping it"
+        in messages(caplog)
+    )
+    assert "Background photo indexing ended with exit code 130" in messages(caplog)
+
+
+@pytest.mark.usefixtures("fast_idle_checks")
+def test_job_with_progress_runs_longer_than_idle(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("TICKS", "8")  # 0.8 s, a line every 0.1 s
+
+    code = Refresher(module=MODULE).run(["index"], idle=0.5)
+
+    assert code == 0
+    assert "tick 7" in messages(caplog)
+
+
+def test_job_priority(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[int, int, int]] = []
+    monkeypatch.setattr(os, "setpriority", lambda *call: calls.append(call))
+
+    assert Refresher(module=MODULE).run(["index"], nice=19) == 0
+
+    assert len(calls) == 1
+    which, _pid, nice = calls[0]
+    assert (which, nice) == (os.PRIO_PROCESS, 19)
+
+
+def test_job_priority_error_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def denied(*call: int) -> None:
+        raise PermissionError("not allowed")
+
+    monkeypatch.setattr(os, "setpriority", denied)
+
+    assert Refresher(module=MODULE).run(["index"], nice=19) == 0
+    assert any("Can't lower the priority of process" in m for m in messages(caplog))
+
+
+def test_job_that_cant_start_is_named(caplog: pytest.LogCaptureFixture) -> None:
+    indexer = Refresher("/missing/python", name="Background photo indexing")
+
+    assert indexer.run(["index"]) is None
+    assert messages(caplog)[0].startswith("Can't start the Background photo indexing: ")
+
+
+def test_environment_of_the_process() -> None:
+    refresher = Refresher(module=MODULE, environment={"EXIT_CODE": "3"})
+
+    assert refresher.run(["prepare"]) == 3

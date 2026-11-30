@@ -5,17 +5,20 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from epiframe.core.files import try_lock
 from epiframe.core.interval import IntervalMultiplier
+from epiframe.core.media_types import EXTENSIONS
 from epiframe.photos.index import PhotoIndex
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection
 from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.sources.drive import DRIVE_SOURCE, DriveSource
+from epiframe.sources.local import LocalSource
 from epiframe.update import UpdateError
 from epiframe.update import flow as flow_module
-from epiframe.update.flow import ATTEMPTS, Mode, PhotoUpdate
+from epiframe.update.flow import ATTEMPTS, INDEX_POLL, INDEX_WAIT, Mode, PhotoUpdate
 from epiframe.update.pipeline import Pipeline
-from epiframe.update.sources import NO_SOURCES
+from epiframe.update.sources import NO_SOURCES, index_lock_file
 from tests.epiframe.update.conftest import add_photo
 from tests.helpers.fake_drive import FakeDrive, photo
 
@@ -144,7 +147,7 @@ def test_failed_photo_is_skipped(
     with PhotoIndex(tmp_path / "photos.db") as index:
         update.sources.sync(index)
     photos[1].unlink()  # a.jpg is in the index, but gone: b.jpg is shown
-    update.sources.sync = lambda index: None  # type: ignore[method-assign]
+    update.sources.sync = lambda index, **_: None  # type: ignore[method-assign]
 
     update.run()
 
@@ -216,7 +219,7 @@ def test_drive_photo(
 
     monkeypatch.setattr(flow_module, "drive_source", drive_source)
     update = make_update(Mode.PREPARE, use_local="0", use_drive="1")
-    update.sources.sync = lambda index: None  # type: ignore[method-assign]
+    update.sources.sync = lambda index, **_: None  # type: ignore[method-assign]
     with PhotoIndex("photos.db") as index:
         index.add_photos([Photo("p1", DRIVE_SOURCE, datetime(2024, 5, 1))])
 
@@ -227,3 +230,61 @@ def test_drive_photo(
     magick.comment.assert_not_called()
     assert update.drive() is update.drive()
     assert len(created) == 1
+
+
+# ------------------------------------------------------- background indexing
+
+
+def deferring(update: PhotoUpdate) -> PhotoUpdate:
+    update.defer_full_scans = True  # the service's photo change
+    return update
+
+
+@pytest.mark.usefixtures("photos")
+def test_service_update_waits_for_the_first_photos(
+    make_update: MakeUpdate, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    update = deferring(make_update(Mode.PREPARE, sorting="asc"))
+    waits: list[float] = []
+
+    def background_indexing(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 2:  # its first batch is written meanwhile
+            with PhotoIndex("photos.db") as index:
+                LocalSource("photos", True, EXTENSIONS).sync(index)
+
+    update.sleep = background_indexing
+
+    update.run()
+
+    assert waits == [INDEX_POLL, INDEX_POLL]
+    assert shown(tmp_path) == ["a.jpg"]
+    assert "Waiting for the first photos of the background indexing..." in caplog.text
+
+
+@pytest.mark.usefixtures("photos")
+def test_service_update_gives_up_waiting(make_update: MakeUpdate) -> None:
+    update = deferring(make_update(Mode.PREPARE))
+    waits: list[float] = []
+    update.sleep = waits.append
+
+    with pytest.raises(UpdateError, match="No photos in sources!"):
+        update.run()
+
+    assert sum(waits) == INDEX_WAIT
+
+
+@pytest.mark.usefixtures("photos")
+def test_update_leaves_full_scans_to_a_running_indexing(
+    make_update: MakeUpdate, tmp_path: Path
+) -> None:
+    update = make_update(Mode.PREPARE)
+    update.sleep = lambda seconds: None
+
+    with (
+        try_lock(index_lock_file(update.config)),
+        pytest.raises(UpdateError, match="No photos in sources!"),
+    ):
+        update.run()
+
+    assert update.sources.deferred

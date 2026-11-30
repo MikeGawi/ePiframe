@@ -12,7 +12,13 @@ after it (sequential mode) or doesn't repeat it (random mode). In random mode
 every photo is shown once before the cycle starts again (the ``shown`` flag).
 
 Sources keep their own synchronization state (e.g. folder times of the local
-source) in ``source_state``.
+source) in ``source_state``. A long listing (the full listing of a Drive tree)
+is staged in ``listing`` in small transactions and applied at its end in one
+(:meth:`PhotoIndex.stage`, :meth:`PhotoIndex.apply_listing`).
+
+Two processes use the index at the same time (a photo change and the background
+indexing of the service): every write is a short transaction, and a connection
+waits up to ``BUSY_TIMEOUT`` seconds for the other one's.
 """
 
 import os
@@ -27,7 +33,8 @@ from typing import Self
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection, Sorting
 
-SCHEMA_VERSION = 2  # 2: index of the shown flag
+SCHEMA_VERSION = 3  # 2: index of the shown flag, 3: the listing table
+BUSY_TIMEOUT = 60  # seconds to wait for a write of the other process
 # RETURNING (3.35) and UPDATE ... FROM (3.33); Raspberry Pi OS Bookworm has 3.40
 MINIMAL_SQLITE_VERSION = (3, 35, 0)
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
@@ -45,6 +52,12 @@ CREATE INDEX IF NOT EXISTS photos_shown ON photos (shown);
 CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS listing (
+    source TEXT NOT NULL,
+    id TEXT NOT NULL,
+    created TEXT NOT NULL,
+    PRIMARY KEY (source, id)
 );
 CREATE TABLE IF NOT EXISTS source_state (
     source TEXT NOT NULL,
@@ -154,7 +167,7 @@ class PhotoIndex:
     ) -> None:
         check_sqlite_version()
         self._random = randomness or random.Random()  # noqa: S311 (not security)
-        self._connection = sqlite3.connect(path)
+        self._connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT)
         self._in_batch = False
         self._connection.executescript(SCHEMA)
         self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -206,18 +219,54 @@ class PhotoIndex:
                 "INSERT OR REPLACE INTO incoming (id, created) VALUES (?, ?)",
                 _rows(source, photos),
             )
-            for statement in (
-                "DELETE FROM photos WHERE source = :source"
-                " AND id NOT IN (SELECT id FROM incoming)",
-                "UPDATE photos SET created = incoming.created FROM incoming"
-                " WHERE photos.source = :source AND photos.id = incoming.id"
-                " AND photos.created != incoming.created",
-                "INSERT INTO photos (source, id, created)"
-                " SELECT :source, id, created FROM incoming WHERE true ORDER BY rowid"
-                " ON CONFLICT (source, id) DO NOTHING",
-            ):
-                self._connection.execute(statement, {"source": source})
+            self._replace_from_incoming(source)
             self._connection.execute("DELETE FROM incoming")
+        return self.count_source(source)
+
+    def _replace_from_incoming(self, source: str) -> None:
+        """Make the rows of ``incoming`` (in found order) the photos of
+        ``source``; only changes are written."""
+        for statement in (
+            "DELETE FROM photos WHERE source = :source"
+            " AND id NOT IN (SELECT id FROM incoming)",
+            "UPDATE photos SET created = incoming.created FROM incoming"
+            " WHERE photos.source = :source AND photos.id = incoming.id"
+            " AND photos.created != incoming.created",
+            "INSERT INTO photos (source, id, created)"
+            " SELECT :source, id, created FROM incoming WHERE true ORDER BY rowid"
+            " ON CONFLICT (source, id) DO NOTHING",
+        ):
+            self._connection.execute(statement, {"source": source})
+
+    # ------------------------------------------------------------------ listing
+
+    def stage(self, source: str, photos: Iterable[Photo]) -> None:
+        """Add ``photos`` to the staged listing of ``source`` (see
+        :meth:`apply_listing`)."""
+        with self._write():
+            self._connection.executemany(
+                "INSERT OR REPLACE INTO listing (source, id, created) VALUES (?, ?, ?)",
+                ((source, *row) for row in _rows(source, photos)),
+            )
+
+    def clear_listing(self, source: str) -> None:
+        with self._write():
+            self._connection.execute("DELETE FROM listing WHERE source = ?", (source,))
+
+    def apply_listing(self, source: str) -> int:
+        """Make the staged listing the content of ``source`` (as
+        :meth:`replace_source`) and clear it; return the number of photos."""
+        with self._write():
+            self._connection.execute(INCOMING)
+            self._connection.execute("DELETE FROM incoming")
+            self._connection.execute(
+                "INSERT INTO incoming (id, created) SELECT id, created FROM listing"
+                " WHERE source = ? ORDER BY rowid",
+                (source,),
+            )
+            self._replace_from_incoming(source)
+            self._connection.execute("DELETE FROM incoming")
+            self.clear_listing(source)
         return self.count_source(source)
 
     def add_photos(self, photos: Iterable[Photo]) -> None:
@@ -249,6 +298,29 @@ class PhotoIndex:
         )
         return {photo_id for (photo_id,) in rows}
 
+    def keep_folders(self, source: str, folders: Iterable[str]) -> None:
+        """Remove the photos of ``source`` (ids are paths) that are not directly
+        in one of ``folders``.
+
+        The folder of an id is cut in SQL: ``rtrim(id, <id without "/">)``
+        strips the characters after the last ``/``.
+        """
+        with self._write():
+            self._connection.execute(
+                "CREATE TEMP TABLE IF NOT EXISTS kept (folder TEXT PRIMARY KEY)"
+            )
+            self._connection.execute("DELETE FROM kept")
+            self._connection.executemany(
+                "INSERT OR IGNORE INTO kept (folder) VALUES (?)",
+                ((folder.rstrip("/") + "/",) for folder in folders),
+            )
+            self._connection.execute(
+                "DELETE FROM photos WHERE source = ?"
+                " AND rtrim(id, replace(id, '/', '')) NOT IN (SELECT folder FROM kept)",
+                (source,),
+            )
+            self._connection.execute("DELETE FROM kept")
+
     def source_state(self, source: str) -> dict[str, str]:
         """Synchronization state stored by ``source``."""
         rows = self._connection.execute(
@@ -258,9 +330,11 @@ class PhotoIndex:
 
     def set_source_state(self, source: str, values: Mapping[str, str]) -> None:
         with self._write():
+            # an unchanged value is not written again (the SD card)
             self._connection.executemany(
                 "INSERT INTO source_state (source, key, value) VALUES (?, ?, ?)"
-                " ON CONFLICT (source, key) DO UPDATE SET value = excluded.value",
+                " ON CONFLICT (source, key) DO UPDATE SET value = excluded.value"
+                " WHERE value != excluded.value",
                 ((source, key, value) for key, value in values.items()),
             )
 
@@ -275,7 +349,7 @@ class PhotoIndex:
         """Remove the photos of all sources except ``sources`` (disabled ones)."""
         marks = ", ".join("?" * len(sources))
         with self._write():
-            for table in ("photos", "source_state"):
+            for table in ("photos", "source_state", "listing"):
                 self._connection.execute(
                     f"DELETE FROM {table} WHERE source NOT IN ({marks})",
                     tuple(sources),

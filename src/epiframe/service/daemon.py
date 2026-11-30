@@ -13,6 +13,11 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
 - the internet connection check for the offline status icon;
+- the background indexing: when a full scan of the local folder or a full
+  listing of Google Drive is due, it runs ``epiframe index`` at a low priority
+  (photo changes meanwhile use the photos indexed so far); the job has no time
+  limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
+  and resumes (local folder) or starts over (Drive) later;
 - the service threads of the plugins (``Plugin.service_thread``).
 
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
@@ -44,6 +49,7 @@ from epiframe.core.logs import get_logger, setup_logging
 from epiframe.core.network import check_internet
 from epiframe.display.icons import Icon
 from epiframe.display.process import DisplayProcess, PhotoDisplay
+from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
 from epiframe.service.refresh import Refresher
@@ -51,6 +57,7 @@ from epiframe.service.scheduler import PREFIX, PhotoScheduler
 from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
+from epiframe.update.sources import BACKGROUND_INDEX_ENV, Sources, drive_source
 from epiframe.web.app import WebUI
 
 RETRY = 60  # seconds between the checks / start attempts of the WebUI and the bot
@@ -60,6 +67,10 @@ NETWORK_CHECK = 60  # seconds between the internet connection checks
 NETWORK_TIMEOUT = 10  # seconds
 # answers with an empty page (HTTP 204), made for connection checks
 NETWORK_URL = "https://connectivitycheck.gstatic.com/generate_204"
+INDEX_CHECK = 60  # seconds between the checks for a due full scan
+INDEX_RETRY = 600  # seconds after a failed background indexing
+INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
+INDEX_NICE = 19  # its priority: the lowest
 
 STARTED = PREFIX + "STARTED"
 STOPPED = PREFIX + "STOPPED"
@@ -106,7 +117,9 @@ class Service:
         self.frame = frame_factory(
             self.trigger, paths.CONFIG_FILE if config_file is None else config_file
         )
-        self.refresher = refresher or Refresher()
+        # its photo changes leave full scans to the background indexing
+        self.refresher = refresher or Refresher(environment={BACKGROUND_INDEX_ENV: "1"})
+        self.indexer = Refresher(name="Background photo indexing")
         self.display = display or DisplayProcess(lambda: self.frame.config)
         self.scheduler = PhotoScheduler(
             self.frame, self.start_update, scheduled=parts.schedule
@@ -163,6 +176,8 @@ class Service:
     def start(self) -> None:
         log.info(STARTED)
         self._spawn("scheduler", self.scheduler.run)
+        # also with the WebUI or the bot only: they trigger photo changes too
+        self._spawn("indexer", self.run_indexing)
         if self.parts.web:
             self._spawn("stats", self.record_stats)
             self._spawn("web", lambda: self._repeat(self.serve_web, "WebUI"))
@@ -181,6 +196,7 @@ class Service:
         self.stopping.set()
         self.scheduler.stop()
         self.refresher.stop()  # the scheduler may wait for it
+        self.indexer.stop()
         if self.bot is not None:
             self.bot.stop()
         running = self._join()
@@ -261,6 +277,30 @@ class Service:
         else:
             log.warning(f"{OFFLINE} {error}")
             self.icons(on=(Icon.OFFLINE,))
+
+    def run_indexing(self) -> None:
+        """Run the background indexing when a full scan is due, until the stop."""
+        while not self.stopping.is_set():
+            try:
+                wait = self.index_photos()
+            except Exception as error:
+                log.error(f"Error checking the photo index! {error}")
+                wait = INDEX_RETRY
+            self.stopping.wait(wait)
+
+    def index_photos(self) -> float:
+        """Run ``epiframe index`` if a full scan is due; return the seconds to
+        the next check."""
+        self.frame.refresh()
+        config = self.frame.config
+        sources = Sources(config, self.frame.plugins, lambda: drive_source(config))
+        with PhotoIndex(config.get("photo_db_file")) as index:
+            pending = sources.pending(index)
+        if not pending:
+            return INDEX_CHECK
+        log.info(f"Background photo indexing of: {', '.join(pending)}")
+        code = self.indexer.run(["index"], idle=INDEX_IDLE, nice=INDEX_NICE)
+        return INDEX_CHECK if code == 0 else INDEX_RETRY
 
     def record_stats(self) -> None:
         """Take a statistics sample every :data:`SAMPLE_INTERVAL` seconds (if the

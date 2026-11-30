@@ -26,6 +26,10 @@ from epiframe.plugins.base import Plugin
 from epiframe.service import daemon
 from epiframe.service.daemon import (
     BOT_START,
+    INDEX_CHECK,
+    INDEX_IDLE,
+    INDEX_NICE,
+    INDEX_RETRY,
     NETWORK_URL,
     OFFLINE,
     ONLINE,
@@ -40,6 +44,7 @@ from epiframe.service.daemon import (
 )
 from epiframe.service.frame import Frame, Trigger
 from epiframe.service.refresh import Refresher
+from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from tests.epiframe.service.conftest import WORKING, write_config
 
 TOKEN = "1:abc"  # noqa: S105 (fake)
@@ -57,6 +62,12 @@ def info(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.fixture
 def refresher() -> MagicMock:
     mock: MagicMock = create_autospec(Refresher, instance=True)
+    return mock
+
+
+def indexer() -> MagicMock:
+    mock: MagicMock = create_autospec(Refresher, instance=True)
+    mock.run.return_value = 0
     return mock
 
 
@@ -96,6 +107,7 @@ def make_service(
             display=display,
             frame_factory=factory,
         )
+        service.indexer = indexer()  # never a real background process in tests
         services.append(service)
         return service
 
@@ -316,6 +328,72 @@ def test_network_check_error_is_logged(
     assert messages(caplog) == ["Error checking the internet connection! broken config"]
 
 
+# --------------------------------------------------------- background indexing
+
+
+def test_indexing_when_a_full_scan_is_due(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()  # a new index: the local full scan is due
+
+    wait = service.index_photos()
+
+    assert wait == INDEX_CHECK
+    service.indexer.run.assert_called_once_with(  # type: ignore[attr-defined]
+        ["index"], idle=INDEX_IDLE, nice=INDEX_NICE
+    )
+    assert "Background photo indexing of: Local" in messages(caplog)
+
+
+def test_no_indexing_when_nothing_is_due(make_service: MakeService) -> None:
+    service = make_service(use_local="0")
+
+    assert service.index_photos() == INDEX_CHECK
+    service.indexer.run.assert_not_called()  # type: ignore[attr-defined]
+
+
+def test_failed_indexing_is_retried_later(make_service: MakeService) -> None:
+    service = make_service()
+    service.indexer.run.return_value = 1  # type: ignore[attr-defined]
+
+    assert service.index_photos() == INDEX_RETRY
+
+
+def test_indexing_loop_logs_errors(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    service = make_service()
+    waits: list[float | None] = []
+
+    def broken() -> float:
+        raise ValueError("broken index")
+
+    def wait(seconds: float | None = None) -> bool:
+        waits.append(seconds)
+        service.stop()
+        return True
+
+    monkeypatch.setattr(service, "index_photos", broken)
+    monkeypatch.setattr(service.stopping, "wait", wait)
+    service.run_indexing()
+
+    assert waits == [INDEX_RETRY]
+    assert messages(caplog) == ["Error checking the photo index! broken index"]
+
+
+def test_photo_changes_leave_full_scans_to_the_indexing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    write_config(tmp_path / "config.cfg", **(WORKING | MACHINE_INDEPENDENT))
+    service = Service(PARTS["web"], tmp_path / "config.cfg")
+
+    assert service.refresher.environment == {BACKGROUND_INDEX_ENV: "1"}
+    assert service.indexer.environment == {}
+
+
 # --------------------------------------------------------------- run and stop
 
 
@@ -347,6 +425,7 @@ def test_run_serves_the_webui_until_stopped(
     assert messages(caplog)[-1] == STOPPED
     assert [thread.name for thread in service.threads] == [
         "scheduler",
+        "indexer",
         "stats",
         "web",
         "telegram",
@@ -366,6 +445,7 @@ def test_only_the_bot(make_service: MakeService) -> None:
 
     assert [thread.name for thread in service.threads] == [
         "scheduler",
+        "indexer",  # the bot triggers photo changes too
         "telegram",
         "network",
     ]

@@ -1,5 +1,5 @@
 import dataclasses
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -15,6 +15,7 @@ from epiframe.photos.index import PhotoIndex
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection
 from epiframe.sources import drive
+from epiframe.sources import drive as drive_module
 from epiframe.sources.drive import (
     API_URL,
     DRIVE_SOURCE,
@@ -22,6 +23,7 @@ from epiframe.sources.drive import (
     FOLDER_TYPE,
     FULL_SCAN_KEY,
     PAGE_TOKEN_KEY,
+    RELIST_KEY,
     SCOPES,
     SETTINGS_KEY,
     Change,
@@ -30,6 +32,7 @@ from epiframe.sources.drive import (
     DriveError,
     DriveFile,
     DriveSource,
+    SyncResult,
     folder_id,
     folder_ids,
 )
@@ -654,7 +657,7 @@ def test_sync_keeps_photos_and_shown_flags(
     assert index.random_photo(Selection()) != index.last_shown()
 
 
-def test_sync_failure_keeps_the_index(
+def test_failed_relisting_keeps_the_index_and_the_changes(
     fake: FakeDrive, source: DriveSource, index: PhotoIndex
 ) -> None:
     source.sync(index, NOW)
@@ -666,8 +669,9 @@ def test_sync_failure_keeps_the_index(
     with pytest.raises(requests.ConnectionError):
         source.sync(index, NOW + timedelta(hours=1))
 
-    assert ids(index) == ["a", "b", "x", "z"]
-    assert index.source_state(DRIVE_SOURCE) == state
+    # the change before the new folder is kept; the listing is still due
+    assert ids(index) == ["a", "b", "x", "z", "c"]
+    assert index.source_state(DRIVE_SOURCE) == state | {RELIST_KEY: "1"}
 
 
 def test_sync_folder_not_shared(
@@ -698,3 +702,64 @@ def test_download_unknown_type_uses_the_name(
     download = source.download(Photo("a", DRIVE_SOURCE, NOW), str(tmp_path), "orig")
 
     assert download == drive.Download(tmp_path / "orig.jpg", "")
+
+
+# ------------------------------------------------------- staged full listing
+
+
+def test_listing_is_staged_in_chunks(
+    fake: FakeDrive,
+    source: DriveSource,
+    index: PhotoIndex,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(drive_module, "CHUNK_PHOTOS", 2)
+    staged: list[int] = []
+    stage = index.stage
+
+    def counting(source: str, photos: Iterable[Photo]) -> None:
+        photos = list(photos)
+        staged.append(len(photos))
+        stage(source, photos)
+
+    monkeypatch.setattr(index, "stage", counting)
+
+    source.sync(index, NOW)  # without progress
+
+    assert staged == [2, 2, 0]
+    assert ids(index) == ["a", "b", "x", "z"]
+
+
+def test_stopped_listing_changes_nothing(
+    fake: FakeDrive, source: DriveSource, index: PhotoIndex
+) -> None:
+    source.sync(index, NOW)
+    state = index.source_state(DRIVE_SOURCE)
+    fake.add(photo("c"))
+    index.stage(DRIVE_SOURCE, [Photo("old", DRIVE_SOURCE, NOW)])  # a stopped listing
+    fake.failure = requests.ConnectionError("offline")
+
+    with pytest.raises(requests.ConnectionError):
+        source.sync(index, NOW + timedelta(days=8))  # the weekly listing
+
+    assert ids(index) == ["a", "b", "x", "z"]
+    assert index.source_state(DRIVE_SOURCE) == state
+    fake.failure = None
+    source.sync(index, NOW + timedelta(days=8))
+    assert ids(index) == ["a", "b", "x", "z", "c"]  # the stale "old" is not added
+
+
+def test_deferred_listing_after_a_tree_change(
+    fake: FakeDrive, source: DriveSource, index: PhotoIndex
+) -> None:
+    source.sync(index, NOW)
+    fake.add(folder("new"))
+    later = NOW + timedelta(hours=1)
+
+    result = source.sync(index, later, full_scans=False)
+
+    assert result == SyncResult(0, 4, full=True, deferred=True)
+    assert source.full_scan_pending(index.source_state(DRIVE_SOURCE), later)
+    assert source.sync(index, later, full_scans=False).deferred  # until listed
+    source.sync(index, later)
+    assert not source.full_scan_pending(index.source_state(DRIVE_SOURCE), later)

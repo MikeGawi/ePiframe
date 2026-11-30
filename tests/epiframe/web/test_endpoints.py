@@ -10,7 +10,15 @@ from PIL import Image
 
 from epiframe.core import system
 from epiframe.core.system import Memory, Usage
+from epiframe.photos.index import PhotoIndex
 from epiframe.service.frame import Frame, Trigger
+from epiframe.sources.local import (
+    FOLDER_KEY,
+    LOCAL_SOURCE,
+    PASS_KEY,
+    SEEN_KEY,
+    SETTINGS_KEY,
+)
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
 from epiframe.web.endpoints import ImageQuery, image_file
@@ -144,7 +152,31 @@ def test_get_status(client: FlaskClient, frame: Frame, check: Checker) -> None:
         "update": frame.next_update_text(),
         "uptime": "up 1 day",
         "version": VERSION,
+        "indexing": "",
     }
+
+
+def test_status_shows_the_background_indexing(
+    client: FlaskClient, frame: Frame
+) -> None:
+    with PhotoIndex(frame.config.get("photo_db_file")) as index:
+        index.set_source_state(
+            LOCAL_SOURCE,
+            {
+                PASS_KEY: "x",
+                SETTINGS_KEY: "x",  # an earlier full scan with these settings
+                SEEN_KEY + "a": "",
+                FOLDER_KEY + "a": "1",
+                FOLDER_KEY + "b": "2",
+            },
+        )
+
+    status = client.get("/api/get_status").json
+    page = client.get("/_status").text
+
+    assert status is not None
+    assert status["indexing"] == "Local: 1 of about 2 folders"
+    assert '<dd class="indexing">Local: 1 of about 2 folders</dd>' in page
 
 
 def test_get_stats(make_web: MakeWeb, tmp_path: Path, check: Checker) -> None:
