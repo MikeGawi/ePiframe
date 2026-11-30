@@ -28,9 +28,7 @@ def flashes(client: FlaskClient) -> list[str]:
         ("/", "Drop a photo here"),
         ("/tools", "Restart Service"),
         ("/logs", "get_log"),
-        ("/stats", '<option value="load1,load5,load15" selected>Load</option>'),
-        ("/stats", '<option value="year">Year</option>'),
-        ("/stats", "/api/get_stats"),
+        ("/stats", 'data-url="/api/get_stats"'),
     ],
 )
 def test_pages(client: FlaskClient, url: str, text: str) -> None:
@@ -49,6 +47,31 @@ def test_tools_buttons(client: FlaskClient) -> None:
     assert "hx-confirm=\"Are you sure you want to run 'Reboot'?\"" in page
     assert 'data-done="Power Off: requested."' in page
     assert "jquery" not in page
+
+
+def test_stats_choices(client: FlaskClient) -> None:
+    page = client.get("/stats").text
+
+    # the first group and period are chosen; a group sends its metrics
+    assert (
+        'name="metrics" id="metrics-1" value="load1,load5,load15" autocomplete="off"'
+        " checked>" in page
+    )
+    assert 'value="memory_total,memory_used,swap_total,swap_used"' in page
+    assert 'name="period" id="period-1" value="day" autocomplete="off" checked>' in page
+    assert ">24 h</label>" in page
+    assert 'id="period-4" value="year" autocomplete="off">' in page
+    assert ">Year</label>" in page
+
+
+def test_stats_chart(client: FlaskClient) -> None:
+    page = client.get("/stats").text
+
+    assert "js/uPlot.iife.min.js" in page
+    assert "css/uPlot.min.css" in page
+    assert page.index("uPlot.iife.min.js") < page.index("js/stats.js")
+    assert "jquery" not in page
+    assert "flot" not in page
 
 
 def test_unknown_page(client: FlaskClient) -> None:

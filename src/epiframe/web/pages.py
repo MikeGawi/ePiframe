@@ -37,6 +37,13 @@ NO_PLUGINS = (
 GET_POST = ("GET", "POST")
 POWER_OFF = "poweroff"  # the action of the Power Off button
 DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
+# the names of the periods on the stats page
+PERIOD_LABELS = {
+    Period.DAY: "24 h",
+    Period.WEEK: "Week",
+    Period.MONTH: "Month",
+    Period.YEAR: "Year",
+}
 
 # ------------------------------------------------------------------ login/logout
 
@@ -88,8 +95,10 @@ def logs() -> Any:
 
 @login_required
 def stats() -> Any:
+    # the value of a choice: its metrics, as the endpoint takes them
+    groups = {",".join(metrics): name for name, metrics in GROUPS.items()}
     return render_template(
-        "stats.html", version=VERSION, groups=GROUPS, periods=list(Period)
+        "stats.html", version=VERSION, groups=groups, periods=PERIOD_LABELS
     )
 
 

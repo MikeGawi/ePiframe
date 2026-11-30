@@ -1,84 +1,55 @@
-{% extends "layout.html" %}
+{% extends "base.html" %}
 {% from "_macros.html" import loader %}
 {% block title %}Statistics{% endblock %}
 {% block head %}
-  {{ super() }}
+	{{ super() }}
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/uPlot.min.css') }}"/>
 {% endblock %}
+
+{% macro choices(name, label, options) -%}
+<div class="d-flex flex-wrap gap-1" role="group" aria-label="{{ label }}">
+	{% for value, text in options %}
+	<input type="radio" class="btn-check" name="{{ name }}" id="{{ name }}-{{ loop.index }}" value="{{ value }}" autocomplete="off"{{ ' checked' if loop.first }}>
+	<label class="btn btn-sm btn-outline-primary" for="{{ name }}-{{ loop.index }}">{{ text }}</label>
+	{% endfor %}
+</div>
+{%- endmacro %}
+
 {% block content %}
-	<div class="col-auto flex-fill px-0 py-2 align-items-center overflow-auto">
-		<div class="row align-middle mx-2 px-0 py-2">
-			<div class="col-auto">
-				Data:
-			</div>
-			<div class="col-auto flex-fill px-1">
-				<select class="form-select form-select-sm" onInput='act()' id='dropdown'>
-				{% for name, metrics in groups.items() %}
-					<option value="{{ metrics|join(',') }}"{% if loop.first %} selected{% endif %}>{{ name }}</option>
-				{% endfor %}
-				</select>
-			</div>
-			<div class="col-auto px-1">
-				<select class="form-select form-select-sm" onInput='act()' id='period'>
-				{% for period in periods %}
-					<option value="{{ period }}"{% if loop.first %} selected{% endif %}>{{ period|capitalize }}</option>
-				{% endfor %}
-				</select>
-			</div>
+<div class="stats px-3 py-3 d-flex flex-column gap-3">
+	<form class="d-flex flex-wrap align-items-center gap-2" id="stats-filters">
+		{{ choices("metrics", "Data", groups.items()) }}
+		<div class="ms-md-auto">{{ choices("period", "Period", periods.items()) }}</div>
+	</form>
+	<section class="stats-card border rounded p-2 p-sm-3" aria-labelledby="stats-title">
+		<h2 class="h6 mb-2" id="stats-title"></h2>
+		<div class="stats-chart" id="stats-chart" data-url="{{ url_for('get_stats') }}"></div>
+		<div class="stats-message text-center text-body-secondary py-5" id="stats-loading">
+			{{ loader(64, "Loading the statistics…") }}
 		</div>
-		<div class="row align-middle mx-2 px-0 py-2">
-			<div class="col col-auto flex-fill"></div>
-			<div id="graph" class="col col-auto" style="font-size:10px;width:600px;height:300px"></div>
-			<div class="col col-auto flex-fill"></div>
-		</div>
-		<div class="row align-middle mx-2 px-0 py-2">
-			<div class="col col-auto flex-fill"></div>
-			<div id="legend" class="col col-auto"></div>
-			<div class="col col-auto flex-fill"></div>
-		</div>
-		<div class="text-center py-3" id="load-img">{{ loader(64, "Loading the statistics…") }}</div>
+		<p class="stats-message text-center text-body-secondary py-5 mb-0" id="stats-empty" hidden>
+			No statistics for this period yet. The service records them every 10 seconds.
+		</p>
+		<p class="stats-message text-center text-danger py-5 mb-0" id="stats-error" hidden></p>
+	</section>
+	<div class="table-responsive" id="stats-summary" hidden>
+		<table class="table table-sm align-middle mb-0 stats-table">
+			<caption class="visually-hidden">The values of the chart</caption>
+			<thead>
+				<tr>
+					<th scope="col">Metric</th>
+					<th scope="col" class="text-end">Last</th>
+					<th scope="col" class="text-end">Min</th>
+					<th scope="col" class="text-end">Average</th>
+					<th scope="col" class="text-end">Max</th>
+				</tr>
+			</thead>
+			<tbody class="font-monospace"></tbody>
+		</table>
 	</div>
-
-    <script type="text/javascript" src="{{ url_for('static', filename='js/flot/jquery.flot.min.js') }}"></script>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/flot/jquery.flot.tooltip.min.js') }}"></script>
-	<script>
-		var colors = ["#FBD148", "#F9975D", "#C85C5C", "#5584AC"];
-
-		// Flot 0.7 shows time axes in UTC: shift the times to the browser's zone
-		function local(seconds) {
-			var milliseconds = seconds * 1000;
-			return milliseconds - new Date(milliseconds).getTimezoneOffset() * 60000;
-		}
-
-		function draw(data) {
-			var lines = data.metrics.map(function(metric, index) {
-				var unit = metric.unit ? " [" + metric.unit + "]" : "";
-				return {
-					label: metric.label + unit,
-					color: colors[index % colors.length],
-					data: metric.values.map(function(value, point) {
-						return [local(data.time[point]), value];
-					})
-				};
-			});
-			$.plot($("#graph"), lines, {
-				xaxis: {mode: "time", timeformat: data.period == "day" ? "%H:%M" : "%d.%m"},
-				grid: {hoverable: true},
-				legend: {container: $("#legend")},
-				tooltip: true,
-				tooltipOpts: {content: "<b>%s</b><br/>%y.2"}
-			});
-			$('#load-img').hide();
-		}
-
-		function act() {
-			$('#load-img').show();
-			$("#graph").html("");
-			$.getJSON("{{ url_for('get_stats') }}", {
-				metrics: $("#dropdown").val(),
-				period: $("#period").val()
-			}, draw);
-		}
-
-		act();
-	</script>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/stats.js') }}"></script>
 {% endblock %}

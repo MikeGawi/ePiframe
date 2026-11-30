@@ -39,6 +39,11 @@
 	--epf-accent-hover: #115e59;
 	--epf-menu-active-bg: #ffffff;
 	--epf-shadow: 0 1px 3px rgba(16, 24, 40, .1);
+	/* chart series, in this order (checked for colour blindness on the light surface) */
+	--epf-chart-1: #0d9488;
+	--epf-chart-2: #f47230;
+	--epf-chart-3: #257de0;
+	--epf-chart-4: #f2a600;
 }
 [data-bs-theme="dark"] {
 	--bs-body-bg: #171b1f;
@@ -60,6 +65,10 @@
 	--epf-accent-hover: #5eead4;
 	--epf-menu-active-bg: rgba(45, 212, 191, .12);
 	--epf-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+	--epf-chart-1: #00a888;
+	--epf-chart-2: #e76624;
+	--epf-chart-3: #338ced;
+	--epf-chart-4: #d28e05;
 }
 :root {
 	--bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -71,6 +80,7 @@
 h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 
 .btn { --bs-btn-padding-y: .5rem; --bs-btn-padding-x: 1rem; }
+.btn-sm { --bs-btn-padding-y: .25rem; --bs-btn-padding-x: .625rem; }
 .btn-primary {
 	--bs-btn-bg: var(--epf-accent); --bs-btn-border-color: var(--epf-accent); --bs-btn-color: var(--epf-on-accent);
 	--bs-btn-hover-bg: var(--epf-accent-hover); --bs-btn-hover-border-color: var(--epf-accent-hover);
@@ -202,6 +212,35 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 	background: var(--bs-tertiary-bg);
 }
 .log-view:empty::before { content: "No logs to show!"; color: var(--bs-secondary-color); }
+
+/* tabs of the settings and plugins pages (1.x navbars): underlined, the active one in the accent */
+.page-tabs { padding: 0 .75rem; border-bottom: 1px solid var(--bs-border-color); }
+.page-tabs .navbar-nav { column-gap: 1.25rem; }
+.page-tabs .navbar-nav .nav-link {
+	padding: .7rem 0 calc(.7rem - 2px);
+	border-bottom: 2px solid transparent;
+	color: var(--bs-secondary-color);
+	font-weight: 500;
+}
+.page-tabs .navbar-nav .nav-link:hover { color: var(--bs-body-color); }
+.page-tabs .navbar-nav .nav-link.active { color: var(--epf-accent); border-bottom-color: var(--epf-accent); }
+.page-tabs .navbar-toggler { margin: .5rem 0; }
+.page-tabs-main { background: var(--bs-tertiary-bg); }  /* the plugins, above the tabs of one plugin */
+.page-tabs-main .navbar-nav .nav-link { font-weight: 600; }
+
+/* stats page: uPlot in the colours of the theme (its own CSS is for a white page) */
+.stats-chart .uplot { width: 100%; font-family: var(--bs-body-font-family); }
+.stats-chart .u-legend { font-size: .8125rem; color: var(--bs-body-color); }
+.stats-chart .u-legend .u-value { font-family: var(--bs-font-monospace); font-variant-numeric: tabular-nums; }
+.stats-chart .u-legend th { font-weight: 500; }
+.stats-chart .u-legend .u-marker { border-radius: 2px; }
+.stats-chart .u-hz .u-cursor-x { border-right: 1px solid var(--bs-secondary-color); }
+.stats-chart .u-hz .u-cursor-y { border-bottom: 1px dashed var(--bs-border-color); }
+.stats-chart .u-select { background: rgba(var(--bs-primary-rgb), .12); }
+.stats-key { display: inline-block; width: .9rem; height: .2rem; border-radius: 1px; vertical-align: middle; }
+.stats-table { font-size: .8125rem; max-width: 48rem; }
+.stats-table tbody th { font-family: var(--bs-body-font-family); white-space: nowrap; }
+.stats-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* login page */
 .login form { max-width: 330px; }
