@@ -74,7 +74,7 @@ def test_default_hooks_do_nothing(folder: Path, tmp_path: Path) -> None:
     plugin.preprocess_photo(photo)
     plugin.postprocess_photo(photo)
     assert plugin.extend_api(None) == []  # type: ignore[arg-type]
-    assert plugin.add_website(None, None, None) == []
+    assert plugin.add_website(None) == []  # type: ignore[arg-type]
     assert plugin.add_action(None) == []  # type: ignore[arg-type]
     plugin.service_thread(None, threading.Event())  # type: ignore[arg-type]
 

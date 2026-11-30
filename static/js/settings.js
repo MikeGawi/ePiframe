@@ -1,7 +1,7 @@
 // ePiframe WebUI: the settings forms (templates/_settings_form.html).
-// Entries that depend on another one are disabled while they aren't used, the
-// buttons with data-confirm ask first, a changed form is marked as not saved
-// and leaving the page with its changes asks first.
+// Entries that depend on another one are disabled while they aren't used, a
+// changed form is marked as not saved and leaving the page with its changes
+// asks first.
 "use strict";
 
 (function () {
@@ -51,14 +51,8 @@
 				unsaved.hidden = false;
 			}
 		});
-		form.addEventListener("submit", function (event) {
-			const message = event.submitter && event.submitter.dataset.confirm;
-			if (message && !window.confirm(message)) {
-				event.preventDefault();
-				return;
-			}
-			submitting = true;
-		});
+		// (a refused data-confirm stops the event before it comes here: epiframe.js)
+		form.addEventListener("submit", function () { submitting = true; });
 		// Enter in a field saves (the browser would press the first button: a reset)
 		form.addEventListener("keydown", function (event) {
 			if (event.key === "Enter" && event.target.matches("input:not([type=checkbox])")) {

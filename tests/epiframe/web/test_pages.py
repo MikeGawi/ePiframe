@@ -1,7 +1,9 @@
+from collections.abc import Iterator
 from http import HTTPStatus
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from flask.testing import FlaskClient
@@ -12,6 +14,7 @@ from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
 from epiframe.web.forms import label
+from epiframe.web.pages import moved
 from tests.epiframe.web.conftest import PASSWORD, MakeWeb
 
 
@@ -324,91 +327,167 @@ def test_import_without_file(client: FlaskClient) -> None:
 # ------------------------------------------------------------------------- plugins
 
 
-def test_no_plugins(client: FlaskClient) -> None:
-    assert (
-        "There are no <b>ePiframe</b> plugins installed!" in client.get("/plugins").text
-    )
+def test_no_plugins(client: FlaskClient, frame: Frame) -> None:
+    page = client.get("/plugins").text
+
+    assert "No plugins installed" in page
+    assert "https://github.com/MikeGawi/ePiframe_plugin" in page
+    assert str(frame.plugins.directory) in page  # where to copy a plugin
+    assert "sudo ./install.sh --plugins" in page
+    assert "js/jquery" not in page
 
 
 @pytest.fixture
-def plugin_client(make_web: MakeWeb) -> FlaskClient:
-    return make_web(plugins=True).app.test_client()
-
-
-def test_plugin_pages(make_web: MakeWeb) -> None:
+def plugin_web(make_web: MakeWeb) -> Iterator[WebUI]:
     web = make_web(plugins=True)
-    client = web.app.test_client()
-    for plugin in web.frame.plugins.plugins:
+    manager = web.frame.plugins
+    original = manager.read_order()  # tests/plugins/order.cfg
+    yield web
+    manager.save_order(original)
+
+
+@pytest.fixture
+def plugin_client(plugin_web: WebUI) -> FlaskClient:
+    return plugin_web.app.test_client()
+
+
+def test_plugin_pages(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    for plugin in plugin_web.frame.plugins.plugins:
         for section in plugin.config.get_sections():
-            page = client.get(f"/plugins?plugin={plugin.name}&variable={section}")
+            page = plugin_client.get(f"/plugins/{plugin.folder}/{section}")
             assert page.status_code == HTTPStatus.OK
             for name in plugin.config.get_section_properties(section):
                 assert label(plugin.config, name) in page.text
 
 
-def test_first_plugin_by_default(plugin_client: FlaskClient) -> None:
-    page = plugin_client.get("/plugins").text
+def test_first_plugin_by_default(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    first = plugin_web.frame.plugins.plugins[0]
 
-    assert "Plugin1" in page
-    assert "Is Enabled" in page
+    response = plugin_client.get("/plugins")
+
+    assert response.location == f"/plugins/{first.folder}"
+    page = plugin_client.get(response.location).text
+    assert "Is Enabled" in page  # its first section
+
+
+def test_plugin_page(plugin_client: FlaskClient) -> None:
+    page = plugin_client.get("/plugins/plugin1").text
+
+    assert "jquery" not in page
+    assert '<h2 class="h5 mb-0">Plugin1</h2>' in page
+    assert "Test Plugin1" in page  # description
+    assert "<dd>Author Name</dd>" in page
+    assert "Plugin site URL and documentation" in page
+    assert "Additional info, license, etc." in page
+    assert 'href="/plugins/plugin1" aria-current="page"' in page
+    assert 'href="/plugins/order"' in page
+    assert 'id="settings-form"' in page
+
+
+def test_plugin_site_link(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    plugin = next(p for p in plugin_web.frame.plugins.plugins if p.folder == "plugin1")
+    with patch.object(type(plugin), "site", "https://example.org/plugin1"):
+        page = plugin_client.get("/plugins/plugin1").text
+
+    assert '<a href="https://example.org/plugin1" target="_blank"' in page
 
 
 def test_unknown_plugin(plugin_client: FlaskClient) -> None:
-    response = plugin_client.get("/plugins?plugin=Nothing")
-
+    assert plugin_client.get("/plugins/nothing").status_code == HTTPStatus.NOT_FOUND
+    response = plugin_client.get("/plugins/plugin1/Nothing")
     assert response.status_code == HTTPStatus.NOT_FOUND
 
 
 def test_post_plugin_settings(plugin_client: FlaskClient) -> None:
-    response = plugin_client.post("/plugins?plugin=Plugin1&variable=General")
+    response = plugin_client.post("/plugins/plugin1")
 
-    assert response.location == "/plugins?plugin=Plugin1&variable=General"
+    assert response.location == "/plugins/plugin1/General"
 
 
-def test_plugin_settings_form(make_web: MakeWeb) -> None:
-    web = make_web(plugins=True)
-    client = web.app.test_client()
-    page = client.get("/plugins?plugin=Plugin1&variable=General").text
-
-    assert 'id="settings-form"' in page  # the form of the settings page
-    assert "js/settings.js" in page
-    url = "/plugins?plugin=Plugin1&variable=General"
-    plugin = next(p for p in web.frame.plugins.plugins if p.name == "Plugin1")
+def test_plugin_settings_form(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    url = "/plugins/plugin1/General"
+    plugin = next(p for p in plugin_web.frame.plugins.plugins if p.folder == "plugin1")
     before = plugin.config.path.read_text()  # a file of the repository
 
-    client.post(url, data={})  # is_enabled not sent: unchecked (not saved)
+    plugin_client.post(url, data={})  # is_enabled not sent: unchecked (not saved)
     assert plugin.config.get("is_enabled") == "0"
-    client.post(url, data={"action": "cancel"})
+    assert "Some changes are not saved yet" in plugin_client.get(url).text
+    plugin_client.post(url, data={"action": "cancel"})
 
     assert plugin.config.get("is_enabled") == "1"
     assert plugin.config.path.read_text() == before
 
 
-def test_plugin_order_form_has_the_token(plugin_client: FlaskClient) -> None:
-    page = plugin_client.get("/plugins?plugin=Execution Order").text
+def test_plugin_order_page(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    order = plugin_web.frame.plugins.read_order()
+
+    page = plugin_client.get("/plugins/order").text
 
     assert 'name="csrf_token" value="' in page
+    entry = '<div class="small text-body-secondary font-monospace text-truncate">'
+    assert f"{entry}{order[0]}</div>" in page
+    assert 'name="move" value="0:up"\n\t\t\t\t\t\ttitle="Move up"' in page
+    assert page.count(' disabled><i class="bi bi-arrow-') == 2  # first up, last down
+    assert "Sortable" not in page
 
 
-def test_plugin_order(make_web: MakeWeb) -> None:
-    web = make_web(plugins=True)
-    client = web.app.test_client()
-    manager = web.frame.plugins
-    original = manager.read_order()
-    try:
-        page = client.get("/plugins?plugin=Execution Order")
-        saved = client.post(
-            "/plugins?plugin=Execution Order",
-            data={"SAVE": "SAVE", "list_order": "plugin2,plugin1"},
-        )
-        order = manager.read_order()
-        client.post("/plugins?plugin=Execution Order", data={"DEFAULTS": "DEFAULTS"})
-        defaults = manager.read_order()
-        client.post("/plugins?plugin=Execution Order", data={})
-    finally:
-        manager.save_order(original)
+def test_plugin_order_moves(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    manager = plugin_web.frame.plugins
+    first, second, *rest = manager.read_order()
 
-    assert "Drag and drop list items" in page.text
-    assert saved.location == "/plugins?plugin=Execution+Order"
-    assert order[:2] == ["plugin2", "plugin1"]
-    assert defaults == sorted(defaults)
+    response = plugin_client.post("/plugins/order", data={"move": "1:up"})
+
+    assert response.location == "/plugins/order"
+    assert manager.read_order() == [second, first, *rest]
+    plugin_client.post("/plugins/order", data={"move": "0:down"})
+    assert manager.read_order() == [first, second, *rest]
+
+
+def test_plugin_order_defaults(plugin_web: WebUI, plugin_client: FlaskClient) -> None:
+    manager = plugin_web.frame.plugins
+    manager.save_order(list(reversed(manager.read_order())))
+
+    plugin_client.post("/plugins/order", data={"action": "defaults"})
+
+    assert manager.read_order() == sorted(manager.read_order())
+
+
+def test_plugin_order_post_without_a_button(
+    plugin_web: WebUI, plugin_client: FlaskClient
+) -> None:
+    manager = plugin_web.frame.plugins
+    before = manager.read_order()
+
+    response = plugin_client.post("/plugins/order", data={})
+
+    assert response.location == "/plugins/order"
+    assert manager.read_order() == before
+
+
+def test_plugin_not_loaded_in_the_order(
+    plugin_web: WebUI, plugin_client: FlaskClient
+) -> None:
+    manager = plugin_web.frame.plugins
+    manager.save_order([*manager.read_order(), "tests.plugins.broken"])
+
+    page = plugin_client.get("/plugins/order").text
+
+    assert "not loaded" in page
+    assert "tests.plugins.broken" in page
+
+
+@pytest.mark.parametrize(
+    ("move", "expected"),
+    [
+        ("0:down", ["b", "a", "c"]),
+        ("2:up", ["a", "c", "b"]),
+        ("0:up", ["a", "b", "c"]),  # already first
+        ("2:down", ["a", "b", "c"]),
+        ("9:up", ["a", "b", "c"]),
+        ("x:up", ["a", "b", "c"]),
+        ("1:left", ["a", "b", "c"]),
+        ("1", ["a", "b", "c"]),
+    ],
+)
+def test_moved(move: str, expected: list[str]) -> None:
+    assert moved(["a", "b", "c"], move) == expected

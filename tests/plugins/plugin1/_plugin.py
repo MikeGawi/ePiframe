@@ -7,7 +7,9 @@ from epiframe.photos.model import Photo
 from epiframe.plugins.base import PhotoFile
 from epiframe.plugins.base import Plugin as PluginBase
 from epiframe.web.api import api
-from epiframe.web.extensions import Action, MenuEntry, Route
+from flask import Blueprint
+
+from epiframe.web.extensions import Action, MenuEntry, Route, Website
 
 
 @dataclass(frozen=True)
@@ -60,18 +62,12 @@ class Plugin(PluginBase):
             Route("/not_api/<text>", self.get_text),  # skipped
         ]
 
-    def add_website(
-        self,
-        web_manager,
-        users_manager,
-        backend,
-    ):
-        menus = [
-            MenuEntry("Server", "127.0.0.1", "server-menu", "bi bi-server")
-        ]  # can be more than one
-        web_manager.add_menu_entries(menus)
+    def add_website(self, frame):
         print("add_website")
-        return []
+        page = Blueprint("plugin1_page", __name__)
+        page.add_url_rule("/plugin1", view_func=lambda: "plugin1 page")
+        menu = [MenuEntry("Server", "/plugin1", "server-menu", "bi bi-server")]
+        return [Website(page, menu)]
 
     def add_action(self, frame):
         print("add_action")

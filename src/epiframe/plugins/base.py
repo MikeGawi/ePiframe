@@ -12,11 +12,10 @@ overrides:
 - :meth:`Plugin.source_photos` / :meth:`Plugin.fetch_photo` — a photo source;
 - :meth:`Plugin.preprocess_photo` / :meth:`Plugin.postprocess_photo` — editing
   the photo before / after the conversion for the display;
-- :meth:`Plugin.extend_api` / :meth:`Plugin.add_action` — REST API endpoints and
-  WebUI tool buttons;
+- :meth:`Plugin.extend_api` / :meth:`Plugin.add_action` /
+  :meth:`Plugin.add_website` — REST API endpoints, WebUI tool buttons and WebUI
+  pages with menu entries;
 - :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
-
-``add_website`` keeps its 1.x shape until the new UI (Phase 5).
 """
 
 import logging
@@ -24,13 +23,13 @@ import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
 from epiframe.photos.model import Photo
 from epiframe.processing.imagemagick import ImageMagick
-from epiframe.web.extensions import Action, Route
+from epiframe.web.extensions import Action, Route, Website
 
 if TYPE_CHECKING:
     from epiframe.service.frame import Frame
@@ -192,13 +191,13 @@ class Plugin:
         """WebUI tool buttons, also run by ``/api/action=<id>``."""
         return []
 
-    # ------------------------------------------------ 1.x shape until Phase 5
+    def add_website(self, frame: "Frame") -> list[Website]:
+        """WebUI pages: ``Website(blueprint, menu=[MenuEntry(...)])``.
 
-    def add_website(self, web_manager: Any, users: Any, backend: Any) -> list[Any]:
-        """Flask blueprints of new WebUI pages; redesigned in Phase 5.
-
-        ``web_manager`` is the ``epiframe.web.app.WebUI`` (``add_menu_entries``
-        with ``epiframe.web.extensions.MenuEntry``).
+        The blueprint's routes are full paths (e.g. ``"/episync"``); the WebUI
+        asks for the login on them, as on its own pages. 1.x form
+        ``add_website(web_manager, users, backend)``: return the blueprints from
+        this hook instead and the menu entries in ``Website.menu``.
         """
         return []
 

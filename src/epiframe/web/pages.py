@@ -1,7 +1,8 @@
-"""The WebUI pages (1.x templates until the new UI of Phase 5)."""
+"""The WebUI pages (server-rendered on templates/base.html)."""
 
 import os
 import tempfile
+from dataclasses import dataclass
 from typing import Any
 
 from flask import (
@@ -22,6 +23,7 @@ from wtforms import ValidationError
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.manager import PluginManager
 from epiframe.stats.metrics import GROUPS
 from epiframe.stats.store import Period
 from epiframe.users.store import UserError
@@ -31,12 +33,7 @@ from epiframe.web.context import context
 from epiframe.web.endpoints import save_upload
 from epiframe.web.forms import apply_form, reset_needed, settings_form
 
-ORDER = "Execution Order"  # the plugin order "page" of the plugins page
-NO_PLUGINS = (
-    "<ul><li>There are no <b>ePiframe</b> plugins installed! </li><li>Go to <a "
-    'href="https://github.com/MikeGawi/ePiframe_plugin" target="_blank">'
-    "ePiframe_plugin</a> site to find something for You!</li></ul>"
-)
+PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
 GET_POST = ("GET", "POST")
 POWER_OFF = "poweroff"  # the action of the Power Off button
 DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
@@ -201,76 +198,105 @@ def import_settings() -> Any:
 # --------------------------------------------------------------------- plugins
 
 
-def _plugin_names(plugins: list[Plugin]) -> list[str]:
-    return [plugin.name for plugin in plugins] + [ORDER]
+@dataclass(frozen=True)
+class OrderEntry:
+    """A line of the execution order: ``plugins.<folder>`` and its plugin
+    (``None``: the plugin couldn't be loaded)."""
+
+    entry: str
+    plugin: Plugin | None
 
 
-def _plugin(plugins: list[Plugin], name: str | None) -> Plugin:
-    if not name:
-        return plugins[0]
+def _loaded() -> list[Plugin]:
+    frame = context().frame
+    frame.refresh()
+    return frame.plugins.plugins
+
+
+def _plugin(plugins: list[Plugin], folder: str) -> Plugin:
     for plugin in plugins:
-        if plugin.name == name:
+        if plugin.folder == folder:
             return plugin
     abort(404)
 
 
-def _order_page(plugins: list[Plugin]) -> Any:
-    manager = context().frame.plugins
-    order = manager.read_order()
-    if request.method == "POST":
-        check_csrf()
-        if request.form.get("SAVE") == "SAVE":
-            manager.save_order(request.form.get("list_order", "").split(","))
-        elif request.form.get("DEFAULTS") == "DEFAULTS":
-            manager.save_order(sorted(order))
-        return redirect(url_for("plugins", plugin=ORDER))
-    return render_template(
-        "plugins.html",
-        info="",
-        order=order,
-        plugin_name=ORDER,
-        sett_name="",
-        plugins=_plugin_names(plugins),
-        form=None,
-        navlabels="",
-        reset_needed=False,
-        version=VERSION,
-    )
-
-
-def _plugin_page(plugins: list[Plugin]) -> Any:
-    plugin = _plugin(plugins, request.args.get("plugin"))
-    config = plugin.config
-    section = request.args.get("variable") or config.get_sections()[0]
-    names = config.get_section_properties(section)
-    if request.method == "POST":
-        check_csrf()
-        apply_form(config, names, request.form)
-        return redirect(url_for("plugins", plugin=plugin.name, variable=section))
-    return render_template(
-        "plugins.html",
-        info="",
-        order="",
-        plugin_name=plugin.name,
-        sett_name=section,
-        plugins=_plugin_names(plugins),
-        form=settings_form(config, names),
-        navlabels=config.get_sections(),
-        reset_needed=reset_needed(config, names),
-        version=VERSION,
-    )
+def moved(order: list[str], move: str) -> list[str]:
+    """``order`` with the entry ``<index>:up`` / ``<index>:down`` moved one place
+    (unchanged for anything else)."""
+    index, _, direction = move.partition(":")
+    step = {"up": -1, "down": 1}.get(direction)
+    if not index.isdigit() or step is None:
+        return order
+    first, second = int(index), int(index) + step
+    if not (0 <= first < len(order) and 0 <= second < len(order)):
+        return order
+    result = list(order)
+    result[first], result[second] = result[second], result[first]
+    return result
 
 
 @login_required
 def plugins() -> Any:
-    frame = context().frame
-    frame.refresh()
-    loaded = frame.plugins.plugins
+    loaded = _loaded()
     if not loaded:
-        return render_template("plugins.html", info=NO_PLUGINS)
-    if request.args.get("plugin") == ORDER:
-        return _order_page(loaded)
-    return _plugin_page(loaded)
+        return render_template(
+            "plugins.html",
+            plugins=[],
+            directory=context().frame.plugins.directory,
+            site=PLUGINS_SITE,
+        )
+    return redirect(url_for("plugin_settings", folder=loaded[0].folder))
+
+
+@login_required
+def plugin_settings(folder: str, section: str | None = None) -> Any:
+    loaded = _loaded()
+    plugin = _plugin(loaded, folder)
+    config = plugin.config
+    sections = config.get_sections()
+    section = section or sections[0]
+    if section not in sections:
+        abort(404)
+    names = config.get_section_properties(section)
+    if request.method == "POST":
+        check_csrf()
+        apply_form(config, names, request.form)
+        return redirect(url_for("plugin_settings", folder=folder, section=section))
+    return render_template(
+        "plugins.html",
+        plugins=loaded,
+        plugin=plugin,
+        section=section,
+        sections=sections,
+        form=settings_form(config, names),
+        reset_needed=reset_needed(config, names),
+        unsaved=config.unsaved,
+    )
+
+
+def _change_order(manager: PluginManager, order: list[str]) -> None:
+    """A move button (``move``) or "Reset order" (``action=defaults``)."""
+    if move := request.form.get("move"):
+        manager.save_order(moved(order, move))
+    elif request.form.get("action") == "defaults":
+        manager.save_order(sorted(order))
+
+
+@login_required
+def plugin_order() -> Any:
+    loaded = _loaded()
+    manager = context().frame.plugins
+    order = manager.read_order()
+    if request.method == "POST":
+        check_csrf()
+        _change_order(manager, order)
+        return redirect(url_for("plugin_order"))
+    by_entry = {f"{manager.package}.{plugin.folder}": plugin for plugin in loaded}
+    return render_template(
+        "plugins.html",
+        plugins=loaded,
+        order=[OrderEntry(entry, by_entry.get(entry)) for entry in order],
+    )
 
 
 def register(app: Flask) -> None:
@@ -284,7 +310,10 @@ def register(app: Flask) -> None:
         ("/stats", stats, ("GET",)),
         ("/settings", settings_home, ("GET",)),
         ("/settings/<section>", settings, GET_POST),
-        ("/plugins", plugins, GET_POST),
+        ("/plugins", plugins, ("GET",)),
+        ("/plugins/order", plugin_order, GET_POST),
+        ("/plugins/<folder>", plugin_settings, GET_POST),
+        ("/plugins/<folder>/<section>", plugin_settings, GET_POST),
         ("/export", export, ("GET",)),
         ("/import", import_settings, ("POST",)),
         ("/_upload_photo", upload_photo_page, ("POST",)),
