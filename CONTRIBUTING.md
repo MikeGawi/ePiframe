@@ -58,3 +58,8 @@ clean machine.
 - One topic per pull request; describe what changed and why, and how you tested it (on which hardware for display
   changes).
 - Update the documentation (`README.md`, `INSTALL.md`, `docs/`) when the behaviour or the configuration changes.
+
+## Releases
+
+Before each release the maintainer goes through the [release checklist](docs/RELEASE_CHECKLIST.md) on real
+Raspberry Pi hardware (CI can't test the displays).
