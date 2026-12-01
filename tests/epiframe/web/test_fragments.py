@@ -149,7 +149,7 @@ def test_new_pages_without_jquery(client: FlaskClient) -> None:
 
 
 def test_old_pages_with_jquery(client: FlaskClient) -> None:
-    page = client.get("/stats").text  # still layout.html
+    page = client.get("/plugins").text  # still layout.html
 
     assert page.index("jquery") < page.index('id="content"')
     assert "htmx.min.js" in page
@@ -165,6 +165,16 @@ def test_menu_colours_only_from_base(client: FlaskClient, url: str) -> None:
     # 1.x scripts made the active entry white (white on the 2.0 white entry)
     assert "link-light" not in page
     assert 'aria-current="page"' in page
+
+
+@pytest.mark.parametrize("name", ["settings.html", "plugins.html"])
+def test_tabs_in_the_look_of_2_0(name: str) -> None:
+    template = (REPOSITORY / "templates" / name).read_text()
+
+    # the grey 1.x navbars are tabs styled by epiframe.css
+    assert "page-tabs" in template
+    assert "navbar-dark" not in template
+    assert "bg-gradient" not in template
 
 
 # ---------------------------------------------------------------------- look
@@ -211,11 +221,33 @@ def test_loader_is_the_logo() -> None:
 def test_loader_on_pages(client: FlaskClient) -> None:
     assert 'class="loader "' in client.get("/").text  # until the photos come
     stats = client.get("/stats").text
-    assert 'id="load-img"' in stats
+    assert 'id="stats-loading"' in stats
+    assert 'class="loader "' in stats  # shown/hidden with its box by stats.js
     assert "loader.gif" not in stats
     drive = client.get("/drive").text
     assert 'class="loader htmx-indicator" id="drive-busy"' in drive
     assert 'hx-indicator="#drive-busy"' in drive
+
+
+def test_uplot_vendored(client: FlaskClient) -> None:
+    script = (REPOSITORY / "static" / "js" / "uPlot.iife.min.js").read_text()
+    licence = (REPOSITORY / "static" / "js" / "uPlot-LICENSE.txt").read_text()
+
+    assert script.startswith("/*! https://github.com/leeoniya/uPlot (v1.6.32) */")
+    assert licence.startswith("The MIT License (MIT)")
+    assert client.get("/static/css/uPlot.min.css").status_code == HTTPStatus.OK
+    assert not (REPOSITORY / "static" / "js" / "flot").exists()
+
+
+def test_chart_colours_in_both_themes(client: FlaskClient) -> None:
+    css = client.get("/static/css/epiframe.css").text
+    light, dark = css.split('[data-bs-theme="dark"] {', 1)
+
+    for number in range(1, 5):
+        assert f"--epf-chart-{number}:" in light
+        assert f"--epf-chart-{number}:" in dark.split("}", 1)[0]
+    script = client.get("/static/js/stats.js").text
+    assert '"--epf-chart-" + (index + 1)' in script
 
 
 # ------------------------------------------------------------------------ log
