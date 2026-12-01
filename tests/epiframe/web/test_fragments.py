@@ -143,7 +143,8 @@ def test_messages(client: FlaskClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["/", "/logs", "/stats", "/settings/Sources", "/tools", "/plugins"]
+    "url",
+    ["/", "/logs", "/stats", "/settings/Sources", "/tools", "/plugins", "/api-docs"],
 )
 def test_pages_without_jquery(client: FlaskClient, url: str) -> None:
     page = client.get(url).text
@@ -166,7 +167,7 @@ def test_ePiframe_pages_extend_base() -> None:
         assert '{% extends "layout.html" %}' not in template.read_text(), template.name
 
 
-PAGES = ["/", "/logs", "/stats", "/settings", "/tools", "/plugins"]
+PAGES = ["/", "/logs", "/stats", "/settings", "/tools", "/plugins", "/api-docs"]
 
 
 @pytest.mark.parametrize("url", PAGES)
@@ -238,6 +239,17 @@ def test_uplot_vendored(client: FlaskClient) -> None:
     assert licence.startswith("The MIT License (MIT)")
     assert client.get("/static/css/uPlot.min.css").status_code == HTTPStatus.OK
     assert not (REPOSITORY / "static" / "js" / "flot").exists()
+
+
+def test_rapidoc_vendored(client: FlaskClient) -> None:
+    script = (REPOSITORY / "static" / "js" / "rapidoc-min.js").read_text()
+    licence = (REPOSITORY / "static" / "js" / "rapidoc-LICENSE.txt").read_text()
+
+    assert script.startswith("/*! RapiDoc 9.3.8 | Author - Mrinmoy Majumdar")
+    assert licence.startswith("MIT License")
+    # the licences of what the file bundles (its header points to it)
+    assert (REPOSITORY / "static" / "js" / "rapidoc-min.js.LICENSE.txt").is_file()
+    assert client.get("/static/js/rapidoc-min.js").status_code == HTTPStatus.OK
 
 
 def test_chart_colours_in_both_themes(client: FlaskClient) -> None:

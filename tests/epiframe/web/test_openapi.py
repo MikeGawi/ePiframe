@@ -232,6 +232,21 @@ def test_served_document(plugin_web: WebUI) -> None:
     assert response.json == document(plugin_web.app, VERSION)
 
 
+def test_document_is_public(make_web: MakeWeb) -> None:
+    client = make_web(login=True).app.test_client()  # without the session or a key
+
+    response = client.get("/api/openapi.json")
+
+    assert response.status_code == HTTPStatus.OK
+    paths = (response.json or {})["paths"]
+    operation = paths["/api/openapi.json"]["get"]
+    assert operation["security"] == []
+    assert "401" not in operation["responses"]
+    status = paths["/api/get_status"]["get"]
+    assert "security" not in status  # the global API key requirement
+    assert client.get("/api/get_status").status_code == HTTPStatus.UNAUTHORIZED
+
+
 def test_answer_without_content() -> None:
     @api("Nothing")
     def nothing() -> None:

@@ -34,6 +34,12 @@
 		</ul>
 		<hr/>
 		<ul class="nav nav-pills flex-column">
+			{% set api_active = request.path == url_for('api_docs') %}
+			<li class="nav-item">
+				<a href="{{ url_for('api_docs') }}" class="nav-link api-menu{{ ' active' if api_active else ' link-body-emphasis' }}"{{ ' aria-current="page"' | safe if api_active }} title="API">
+					<i class="bi bi-braces"></i><span class="d-none d-md-inline ms-2">API</span>
+				</a>
+			</li>
 			<li class="nav-item">
 				<a href="https://github.com/MikeGawi/ePiframe" target="_blank" rel="noopener" class="nav-link link-body-emphasis" title="ePiframe on GitHub">
 					<i class="bi bi-github"></i><span class="d-none d-md-inline ms-2">GitHub</span>

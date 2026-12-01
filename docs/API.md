@@ -28,7 +28,12 @@ Wrong parameters return HTTP status 400, unknown commands 404 and wrong methods 
 | ```/api/openapi.json``` | GET | None |
 
 Returns the [OpenAPI](https://spec.openapis.org/oas/v3.1.0) 3.1 description of all commands (also those added by plugins),
-generated from the ePiframe code. It can be opened in any OpenAPI viewer or used to generate clients.
+generated from the ePiframe code. It can be opened in any OpenAPI viewer or used to generate clients. It needs no API key
+(it describes the API, the same for every frame).
+
+The WebUI shows it at ```/api-docs``` (the *API* entry of the menu, with the API key of the user filled in for trying
+the commands) and on its own, without the menu and the login, at ```/api-docs/public``` (the API key is entered there;
+filled in for a logged-in user).
 
 ## Get Image
 

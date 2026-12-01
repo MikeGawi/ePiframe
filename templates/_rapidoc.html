@@ -1,0 +1,25 @@
+{#- RapiDoc showing the OpenAPI document of the frame, for the API docs pages
+    (api_docs.html in the WebUI, api_docs_public.html on its own). Coloured,
+    and given the API key of a logged-in user, by static/js/api-docs.js. -#}
+{% from "_macros.html" import logo %}
+
+{% macro rapidoc(spec, open_api, classes="", with_logo=False) -%}
+<rapi-doc id="api-doc" class="api-doc {{ classes }}" spec-url="{{ spec }}"
+	render-style="focused" show-header="false" show-info="true" info-description-headings-in-navbar="false"
+	allow-spec-url-load="false" allow-spec-file-load="false" allow-server-selection="false" update-route="false"
+	allow-authentication="{{ 'false' if open_api else 'true' }}" fetch-credentials="same-origin" persist-auth="false"
+	schema-style="table" show-method-in-nav-bar="as-colored-block"
+	theme="{{ 'dark' if dark_theme else 'light' }}" font-size="default"
+	data-api-key-scheme="api_key"{% if current_user.is_authenticated %} data-api-key="{{ current_user.api_key }}"{% endif %}>
+	{% if with_logo %}
+	<a slot="nav-logo" class="api-doc-logo text-decoration-none d-flex align-items-center gap-2" href="/" title="ePiframe">
+		<span class="text-primary">{{ logo(36, 26) }}</span><span class="brand">e<span class="pi">Pi</span>frame</span><span class="text-body-secondary">API</span>
+	</a>
+	{% endif %}
+</rapi-doc>
+{%- endmacro %}
+
+{% macro rapidoc_scripts() -%}
+<script src="{{ url_for('static', filename='js/api-docs.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rapidoc-min.js') }}"></script>
+{%- endmacro %}

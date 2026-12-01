@@ -102,6 +102,11 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 }
 .form-check-input:checked { background-color: var(--epf-accent); border-color: var(--epf-accent); }
 .form-check-input:focus { border-color: var(--epf-accent); }
+/* Bootstrap's compiled focus border is blue */
+.form-control:focus, .form-select:focus, .form-check-input:focus, .btn:focus-visible {
+	border-color: var(--epf-accent);
+	box-shadow: 0 0 0 .25rem var(--bs-focus-ring-color);
+}
 
 .min-w-0 { min-width: 0; }
 
@@ -292,6 +297,14 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .stats-table { font-size: .8125rem; max-width: 48rem; }
 .stats-table tbody th { font-family: var(--bs-body-font-family); white-space: nowrap; }
 .stats-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* API docs pages: RapiDoc fills the window (below the status bar in the WebUI) */
+.api-doc { display: block; overflow: hidden; }
+.api-doc-in-page { height: calc(100vh - 10rem); min-height: 30rem; }
+.api-doc-full { height: 100vh; }
+.api-key-box .input-group { width: 22rem; max-width: 100%; }
+.api-doc-logo { padding: 1rem 1rem .25rem; color: var(--bs-body-color); }
+.api-doc-logo .brand { font-size: 1.35rem; }
 
 /* login page */
 .login form { max-width: 330px; }
