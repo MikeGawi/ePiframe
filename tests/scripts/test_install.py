@@ -631,6 +631,125 @@ def test_backup_and_restore_config(bash: Bash, checkout: Path) -> None:
     assert (checkout / "config.cfg").read_text() == "[new]\n"
 
 
+STOPPED_HINT = "its service is stopped"
+# update_code without root and systemd
+UPDATE = "function stop_service { echo stopped; };"
+
+
+@pytest.mark.parametrize("ref", ["v2.1.0", ""])
+def test_update_failing_after_the_stop_shows_how_to_go_on(
+    bash: Bash, checkout: Path, tmp_path: Path, ref: str
+) -> None:
+    result = bash(
+        f"{AS_USER} {UPDATE} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        f" REF={ref}; function checkout_target {{ return 1; }}; update_code"
+    )
+
+    assert result.returncode == 1
+    assert "stopped\n" in result.stdout
+    assert "Switching to v2.1.0 failed" in result.stderr
+    assert STOPPED_HINT in result.stderr
+    # the checkout stayed at v2.0.0: the hint names the target of the update
+    assert (
+        f"sudo {checkout}/install.sh --update --path {checkout} --branch v2.1.0\n"
+        in result.stderr
+    )
+    assert f"{checkout}/backup/" in result.stderr
+    assert "sudo systemctl start ePiframe.service" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("script", "returncode"),
+    [
+        # nothing to do, the service was not stopped
+        ("REF=v2.0.0; update_code < /dev/null", 0),
+        # a changed checkout stops the update before the service
+        ("REF=v2.1.0; echo changed > version; update_code", 1),
+    ],
+)
+def test_update_ending_before_the_stop_shows_no_hint(
+    bash: Bash, checkout: Path, tmp_path: Path, script: str, returncode: int
+) -> None:
+    result = bash(
+        f"{AS_USER} {UPDATE} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        f" cd {checkout}; {script}"
+    )
+
+    assert result.returncode == returncode
+    assert "stopped" not in result.stdout
+    assert STOPPED_HINT not in result.stderr
+
+
+def test_successful_update_code_keeps_the_hint_armed(
+    bash: Bash, checkout: Path, tmp_path: Path
+) -> None:
+    # the service starts in --resume-update (after exec, which runs no EXIT trap)
+    result = bash(
+        f"{AS_USER} {UPDATE} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        " REF=v2; update_code; trap -p EXIT; disarm_stopped_service_hint"
+    )
+
+    assert result.returncode == 0
+    assert "stopped\n" in result.stdout
+    assert "trap -- 'show_stopped_service_hint' EXIT" in result.stdout
+    assert STOPPED_HINT not in result.stderr
+
+
+# run_resume_update without root, apt and the installation steps
+RESUME = (
+    "function check_user { :; }; function check_install_dir { :; };"
+    " function install_system_packages { :; }; function install_frame { :; };"
+)
+
+
+@pytest.mark.parametrize(("start", "hint"), [("true", False), ("false", True)])
+def test_resume_update_hint_until_the_service_starts(
+    bash: Bash, checkout: Path, tmp_path: Path, start: str, hint: bool
+) -> None:
+    git("-C", checkout, "checkout", "-q", "v2")
+
+    result = bash(
+        f"{AS_USER} {RESUME} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        f" function systemctl {{ {start}; }}; run_resume_update"
+    )
+
+    assert result.returncode == (1 if hint else 0)
+    assert (STOPPED_HINT in result.stderr) is hint
+    if hint:
+        assert "Starting ePiframe.service failed" in result.stderr
+        assert f"--path {checkout} --branch v2\n" in result.stderr
+
+
+def test_resume_update_hint_after_a_failing_step(
+    bash: Bash, checkout: Path, tmp_path: Path
+) -> None:
+    result = bash(
+        f"{AS_USER} {RESUME} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        " function install_frame { step 'Installing uv' false; }; run_resume_update"
+    )
+
+    assert result.returncode == 1
+    assert "Installing uv failed" in result.stderr
+    assert STOPPED_HINT in result.stderr
+
+
+def test_current_ref(bash: Bash, checkout: Path) -> None:
+    script = f"{AS_USER} INSTALL_DIR={checkout}; current_ref"
+
+    assert bash(script).stdout == "v2.0.0\n"
+    git("-C", checkout, "checkout", "-q", "v2")
+    assert bash(script).stdout == "v2\n"
+    git("-C", checkout, "checkout", "-q", "v2.0.0^")
+    assert bash(script).stdout == "v2.0.0-alpha.3\n"
+    (checkout / "x").write_text("x")
+    git("-C", checkout, "add", "-A")
+    git("-C", checkout, "commit", "-qm", "x")
+    assert (
+        bash(script).stdout
+        == git("-C", checkout, "rev-parse", "--short", "HEAD") + "\n"
+    )
+
+
 def test_fetch_library(bash: Bash, tmp_path: Path) -> None:
     vendor = tmp_path / "vendor"
     (vendor / "python" / "lib" / "driver").mkdir(parents=True)
