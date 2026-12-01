@@ -15,6 +15,9 @@ endpoints included):
 * **`/api/openapi.json`** - the [OpenAPI](https://spec.openapis.org/oas/v3.1.0) 3.1 document, for OpenAPI viewers
   and client generators. It needs no API key.
 
+Every [release](https://github.com/MikeGawi/ePiframe/releases) has the document of its version attached as
+`openapi.json` (without plugin endpoints), e.g. for writing a client without a frame at hand.
+
 ## Authentication
 
 Without [WebUI users](../INSTALL.md#webui-users) the API is open to everybody on the network. With at least one
