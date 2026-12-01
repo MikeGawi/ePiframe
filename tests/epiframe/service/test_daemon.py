@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, call, create_autospec
 import pytest
 import requests
 
-from epiframe.bot.telegram import TelegramBot
+from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
 from epiframe.config import paths
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.display.controller import DisplayController
@@ -608,6 +608,12 @@ def test_stuck_thread_is_reported(
     warning = caplog.records[-2].getMessage()
     assert warning.startswith("Threads still running when stopping: ")
     assert warning.endswith("plugin clock")
+
+
+def test_bot_stops_within_the_stop_timeout() -> None:
+    # the bot stops after its running getUpdates request: the library waits
+    # for its answer POLL_TIMEOUT seconds (+ CONNECTION_TIMEOUT for a slow one)
+    assert POLL_TIMEOUT + CONNECTION_TIMEOUT <= daemon.STOP_TIMEOUT
 
 
 # --------------------------------------------------------------------- command

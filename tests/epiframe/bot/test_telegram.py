@@ -15,7 +15,9 @@ from epiframe.bot import telegram
 from epiframe.bot.commands import COMMANDS, help_text
 from epiframe.bot.telegram import (
     API_URL,
+    CONNECTION_TIMEOUT,
     HIDDEN,
+    POLL_TIMEOUT,
     TelegramBot,
     TelegramChat,
     allowed_chats,
@@ -226,7 +228,9 @@ def test_start(api: MagicMock, bot: TelegramBot) -> None:
         (command.name, command.description) for command in COMMANDS
     ]
     assert all(isinstance(command, BotCommand) for command in commands)
-    api.infinity_polling.assert_called_once_with()
+    api.infinity_polling.assert_called_once_with(
+        timeout=CONNECTION_TIMEOUT, long_polling_timeout=POLL_TIMEOUT
+    )
 
 
 def test_start_commands_not_registered(
@@ -238,7 +242,9 @@ def test_start_commands_not_registered(
 
     assert f"can't register the commands: url /bot{HIDDEN}/" in caplog.text
     assert TOKEN not in caplog.text
-    api.infinity_polling.assert_called_once_with()
+    api.infinity_polling.assert_called_once_with(
+        timeout=CONNECTION_TIMEOUT, long_polling_timeout=POLL_TIMEOUT
+    )
 
 
 def test_stop(api: MagicMock, bot: TelegramBot) -> None:
