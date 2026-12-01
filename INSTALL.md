@@ -179,7 +179,7 @@ Photos are recognized by their type (or extension, for RAW files) and sorted/fil
 
 ## Weather Stamp
 
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/weather.gif" width="400">
+<img align="right" src="docs/assets/weather.webp" width="400">
 
 ePiframe can show  weather stamp (icon + temperature) in defined frame corner, color and size. The weather information is taken from [OpenWeather](https://openweathermap.org/api) according to [Maps.ie](https://www.maps.ie/coordinates.html) coordinates. You need to set up some values in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file.
 
@@ -197,7 +197,7 @@ To get the needed values:
 
 ### Telegram Bot
 
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/tg.gif" width="200">
+<img align="right" src="docs/assets/tg.webp" width="200">
 
 ePiframe can optionally be controlled by a Telegram Bot and expose some basic commands to control the frame. Implementation uses [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI) and is a persistent thread running when ePiframe is online. You need to set up some values in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file.
 
