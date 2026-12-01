@@ -159,7 +159,8 @@ sudo systemctl enable ePiframe.service
 
 ### Upgrading from ePiframe 1.x
 
-ePiframe 2.0 can't update a 1.x installation in place (`install.sh --update` refuses a 1.x folder):
+ePiframe 2.0 can't update a 1.x installation in place (`install.sh --update` refuses a 1.x folder). The steps in
+short; the full guide is in [docs/MIGRATION.md](docs/MIGRATION.md):
 
 * Install ePiframe 2.0 into a new folder, or on a fresh card with Raspberry Pi OS Bookworm / Trixie (ePiframe 1.x
   ran on older systems, which ePiframe 2.0 doesn't support).
