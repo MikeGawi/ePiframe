@@ -1,4 +1,4 @@
-"""The ``epiframe`` command (also ``ePiframe.py`` and ``python -m epiframe``).
+"""The ``epiframe`` command (also ``python -m epiframe``).
 
 Without a command it changes the photo now. The service runs ``epiframe
 prepare`` for every change and shows the prepared photo itself. The other

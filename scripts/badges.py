@@ -32,8 +32,6 @@ ROOT = Path(__file__).resolve().parent.parent
 CC_PATHS = (
     "src",
     "scripts",
-    "ePiframe.py",
-    "ePiframe_service.py",
 )
 CC_COLORS = {
     "A": "brightgreen",

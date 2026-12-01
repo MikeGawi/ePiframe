@@ -1,4 +1,4 @@
-"""Smoke test of the real service (``ePiframe_service.py``) in an isolated frame."""
+"""Smoke test of the real service (``epiframe service``) in an isolated frame."""
 
 import json
 import signal
@@ -11,10 +11,14 @@ from pathlib import Path
 import requests
 from PIL import Image
 
-from tests.smoke.conftest import REPOSITORY, Frame, needs_imagemagick
+from tests.smoke.conftest import Frame, needs_imagemagick
 from tests.smoke.test_display import WAIT, fake_viewer
 from tests.smoke.test_display import wait_for as wait_for_file
 from tests.smoke.test_webui import free_port, wait_for
+
+# the service as systemd runs it (.venv/bin/epiframe service), without the
+# working directory on the import path
+SERVICE = [sys.executable, "-P", "-m", "epiframe", "service"]
 
 NEVER = ",".join(["-"] * 7)  # no working hours: only triggers change the photo
 
@@ -34,7 +38,7 @@ def test_service_changes_the_photo_on_request_and_stops(frame: Frame) -> None:
         control_display_power="0",  # not the machine's screen
     )
     service = subprocess.Popen(
-        [sys.executable, str(REPOSITORY / "ePiframe_service.py")],
+        SERVICE,
         cwd=frame.directory,
         env=frame.environment(),
         stdout=subprocess.PIPE,
@@ -63,7 +67,7 @@ def test_service_changes_the_photo_on_request_and_stops(frame: Frame) -> None:
 
 def test_service_help(frame: Frame) -> None:
     result = subprocess.run(
-        [sys.executable, str(REPOSITORY / "ePiframe_service.py"), "--help"],
+        [*SERVICE, "--help"],
         cwd=frame.directory,
         env=frame.environment(),
         capture_output=True,
@@ -112,7 +116,7 @@ def test_service_shows_the_error_icon(frame: Frame) -> None:
     )
     state = frame.directory / "display.json"
     service = subprocess.Popen(
-        [sys.executable, str(REPOSITORY / "ePiframe_service.py")],
+        SERVICE,
         cwd=frame.directory,
         env=frame.environment(),
         stdout=subprocess.PIPE,

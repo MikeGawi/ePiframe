@@ -1,4 +1,4 @@
-"""The ePiframe service (``epiframe service``, ``ePiframe_service.py``).
+"""The ePiframe service (``epiframe service``).
 
 It runs in the foreground (systemd ``Type=simple``, or a terminal for tests) and
 stops cleanly on SIGTERM or Ctrl+C. Its threads:

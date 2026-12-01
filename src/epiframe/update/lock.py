@@ -17,8 +17,8 @@ from epiframe.core.logs import get_logger
 from epiframe.core.pidfile import PROC_DIR, PidFile, process_command
 from epiframe.display.controller import display_lock
 
-# how an update is started: ePiframe.py, the epiframe console script, python -m epiframe
-UPDATE_NAMES = frozenset({"ePiframe.py", "epiframe"})
+# how an update is started: the epiframe console script or python -m epiframe
+UPDATE_NAMES = frozenset({"epiframe"})
 # commands that are not a photo change: never stopped (the service, and the
 # commands on files and the display, which may hold the PID file but don't hang
 # on a download; an update waits for the display lock instead)

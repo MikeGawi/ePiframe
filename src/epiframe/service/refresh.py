@@ -1,7 +1,7 @@
 """Runs an update (``epiframe prepare``, one photo change) for the service.
 
 It runs as ``python -P -m epiframe`` (``-P``: the working directory is not on
-the import path), so it doesn't depend on where ``ePiframe.py`` is. The update
+the import path), so it doesn't depend on the working directory. The update
 logs to stdout only (:data:`epiframe.core.logs.CONSOLE_ONLY_ENV`);
 its output, including tracebacks on stderr, is copied line by line to the
 service's log, so a single process writes (and rotates) the log file.
