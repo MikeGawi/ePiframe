@@ -1,0 +1,397 @@
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from epiframe.core.files import try_lock
+from epiframe.core.media_types import EXTENSIONS
+from epiframe.photos.index import PhotoIndex
+from epiframe.photos.model import Photo
+from epiframe.sources import drive as drive_module
+from epiframe.sources import local as local_module
+from epiframe.sources.drive import DRIVE_SOURCE, FOLDER_TYPE, DriveFile, DriveSource
+from epiframe.sources.local import (
+    FOLDER_KEY,
+    LOCAL_SOURCE,
+    PASS_KEY,
+    SEEN_KEY,
+    SETTINGS_KEY,
+)
+from epiframe.update import UpdateError
+from epiframe.update.sources import (
+    NO_SOURCES,
+    Sources,
+    _local_progress,
+    drive_source,
+    index_lock_file,
+    indexing_text,
+    run_indexing,
+)
+from tests.epiframe.update.conftest import MakeConfig, add_photo, make_plugin
+from tests.helpers.fake_drive import ROOT, FakeDrive, photo
+from tests.helpers.service_account import ACCOUNT, write_key
+
+FOLDER = "1AbC-dEf_123456789"
+CREATED = datetime(2024, 5, 1, 10)
+
+
+def fake_drive() -> FakeDrive:
+    drive = FakeDrive()
+    drive.files[ROOT] = DriveFile(ROOT, "Photos", FOLDER_TYPE)
+    return drive
+
+
+def unused_drive() -> DriveSource:
+    raise AssertionError("Drive is disabled")
+
+
+@pytest.fixture
+def index(tmp_path: Path) -> Iterator[PhotoIndex]:
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        yield index
+
+
+def ids(index: PhotoIndex, source: str) -> int:
+    return index.count_source(source)
+
+
+def test_no_sources(make_config: MakeConfig, plugins: MagicMock) -> None:
+    sources = Sources(make_config(use_local="0"), plugins, unused_drive)
+
+    with pytest.raises(UpdateError, match=NO_SOURCES):
+        sources.check()
+
+
+@pytest.mark.parametrize(
+    "entries", [{"use_local": "1"}, {"use_local": "0", "use_drive": "1"}]
+)
+def test_enabled_source(
+    make_config: MakeConfig, plugins: MagicMock, entries: dict[str, str]
+) -> None:
+    Sources(make_config(**entries), plugins, unused_drive).check()
+
+
+def test_plugin_source_is_enough(make_config: MakeConfig, plugins: MagicMock) -> None:
+    plugins.sources.return_value = [make_plugin(source_photos=[])]
+
+    Sources(make_config(use_local="0"), plugins, unused_drive).check()
+
+
+def test_local_source(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    add_photo(tmp_path / "photos", "2024/b.png")
+    sources = Sources(make_config(), plugins, unused_drive)
+
+    sources.sync(index)
+    sources.sync(index)
+
+    assert ids(index, LOCAL_SOURCE) == 2
+    assert "Success! 2 photos, 2 of 2 folders read (full scan)" in caplog.text
+    assert "Success! 2 photos, 0 of 2 folders read (incremental scan)" in caplog.text
+
+
+def test_disabled_source_is_removed(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    Sources(make_config(), plugins, unused_drive).sync(index)
+    plugins.sources.return_value = [make_plugin(source_photos=[])]
+
+    Sources(make_config(use_local="0"), plugins, unused_drive).sync(index)
+
+    assert index.count() == 0
+
+
+def test_drive_source(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    drive = fake_drive()
+    drive.add(photo("p1"))
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+
+    Sources(make_config(use_drive="1"), plugins, lambda: source).sync(index)
+
+    assert ids(index, DRIVE_SOURCE) == 1
+    assert f"Getting data from Google Drive source (as {ACCOUNT})..." in caplog.text
+    assert "Success! 1 photos (full listing)" in caplog.text
+
+
+def test_drive_changes(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex
+) -> None:
+    drive = fake_drive()
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+    sources = Sources(make_config(use_drive="1"), plugins, lambda: source)
+    sources.sync(index)
+    drive.add(photo("p1"))
+
+    sources.sync(index)
+
+    assert ids(index, DRIVE_SOURCE) == 1
+
+
+def test_drive_error_keeps_known_photos(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    index.add_photos([Photo("p1", DRIVE_SOURCE, CREATED)])
+
+    def offline() -> DriveSource:
+        raise OSError("no network")
+
+    Sources(make_config(use_local="0", use_drive="1"), plugins, offline).sync(index)
+
+    assert "Error getting data from Google Drive source: no network" in caplog.text
+    assert ids(index, DRIVE_SOURCE) == 1
+
+
+def test_plugin_source(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    plugin = make_plugin(source_photos=[Photo("x", "plugin:clock", CREATED)])
+    plugins.sources.return_value = [plugin]
+
+    Sources(make_config(use_local="0"), plugins, unused_drive).sync(index)
+
+    assert ids(index, "plugin:clock") == 1
+    assert "Getting data from plugin 'Clock' source..." in caplog.text
+
+
+def test_plugin_source_error(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex
+) -> None:
+    def broken() -> list[Photo]:
+        raise ValueError("broken")
+
+    plugins.sources.return_value = [make_plugin(source_photos=broken)]
+    sources = Sources(make_config(use_local="0"), plugins, unused_drive)
+
+    with pytest.raises(
+        UpdateError,
+        match=r"Error getting data from plugin 'Clock' source: ValueError\('broken'\)",
+    ):
+        sources.sync(index)
+
+
+def test_drive_source_of_config(make_config: MakeConfig, tmp_path: Path) -> None:
+    key = write_key(tmp_path / "drive_key.json")
+    config = make_config(
+        drive_key_file=str(key),
+        drive_folders=f"{FOLDER},https://drive.google.com/drive/folders/{FOLDER}x",
+        drive_subfolders="0",
+    )
+
+    source = drive_source(config)
+
+    assert source.drive.account == ACCOUNT
+    assert source.roots == (FOLDER, f"{FOLDER}x")
+    assert not source.recursive
+    assert source.extensions == {e.lower() for e in EXTENSIONS}
+
+
+# ------------------------------------------------------- background indexing
+
+
+def test_deferred_local_full_scan(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    sources = Sources(make_config(), plugins, unused_drive)
+
+    sources.sync(index, full_scans=False)
+    deferred, deferred_count = sources.deferred, ids(index, LOCAL_SOURCE)
+    sources.sync(index)  # not deferred: scans
+
+    assert (deferred, deferred_count) == (True, 0)
+    assert (sources.deferred, ids(index, LOCAL_SOURCE)) == (False, 1)
+    assert (
+        "Skipped the local source: its full scan is due and runs in the background"
+        " (0 photos indexed so far)" in caplog.text
+    )
+
+
+def test_deferred_drive_listing(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    drive = fake_drive()
+    drive.add(photo("p1"))
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+    sources = Sources(
+        make_config(use_local="0", use_drive="1"), plugins, lambda: source
+    )
+
+    sources.sync(index, full_scans=False)
+
+    assert sources.deferred
+    assert ids(index, DRIVE_SOURCE) == 0
+    assert "Skipped the Google Drive source: its full listing is due" in caplog.text
+
+
+def test_pending_sources(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    drive = fake_drive()
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+    sources = Sources(make_config(use_drive="1"), plugins, lambda: source)
+
+    assert sources.pending(index) == [LOCAL_SOURCE, DRIVE_SOURCE]
+    sources.index(index)
+    assert sources.pending(index) == []
+
+
+def test_pending_without_a_drive_key(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex
+) -> None:
+    def no_key() -> DriveSource:
+        raise OSError("no key")
+
+    sources = Sources(make_config(use_local="0", use_drive="1"), plugins, no_key)
+
+    assert sources.pending(index) == []  # the photo change reports it
+
+
+@pytest.fixture
+def small_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(local_module, "CHUNK_FOLDERS", 1)
+    monkeypatch.setattr(drive_module, "CHUNK_PHOTOS", 1)
+
+
+@pytest.mark.usefixtures("small_chunks")
+def test_index_logs_the_progress(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    add_photo(tmp_path / "photos", "2024/b.jpg")
+    drive = fake_drive()
+    drive.add(photo("p1"))
+    drive.add(photo("p2"))
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+    sources = Sources(make_config(use_drive="1"), plugins, lambda: source)
+
+    sources.index(index)
+    sources.index(index)
+
+    assert "Full scan of the local source..." in caplog.text
+    assert "Local source: 1 folders scanned" in caplog.text
+    assert "Success! 2 photos in 2 folders" in caplog.text
+    assert "Full listing of the Google Drive source..." in caplog.text
+    assert "Google Drive source: 2 photos listed" in caplog.text
+    assert "Success! 2 photos" in caplog.text
+    assert "The photo index is up to date" in caplog.text  # the second run
+
+
+def test_index_reports_drive_errors(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex
+) -> None:
+    drive = fake_drive()
+    drive.failure = OSError("offline")
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+    sources = Sources(
+        make_config(use_local="0", use_drive="1"), plugins, lambda: source
+    )
+
+    with pytest.raises(UpdateError, match="Error listing the Google Drive source: "):
+        sources.index(index)
+
+
+def test_run_indexing(
+    make_config: MakeConfig, plugins: MagicMock, tmp_path: Path
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    config = make_config()
+
+    run_indexing(config, plugins)
+
+    with PhotoIndex(config.get("photo_db_file")) as index:
+        assert ids(index, LOCAL_SOURCE) == 1
+
+
+def test_run_indexing_once_at_a_time(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    config = make_config()
+
+    with try_lock(index_lock_file(config)) as free:
+        assert free
+        run_indexing(config, plugins)
+
+    assert "Another process is updating the photo index" in caplog.text
+    assert not Path(config.get("photo_db_file")).exists()
+
+
+def test_indexing_text(tmp_path: Path) -> None:
+    database = tmp_path / "photos.db"
+    assert indexing_text(str(database)) == ""  # no index yet
+    with PhotoIndex(database) as index:
+        assert indexing_text(str(database)) == ""
+        index.set_source_state(LOCAL_SOURCE, {PASS_KEY: "x", SEEN_KEY + "a": ""})
+        assert indexing_text(str(database)) == "Local: 1 folders"  # first scan
+        index.set_source_state(LOCAL_SOURCE, {FOLDER_KEY + "a": "1"})
+        # written folders of a first (or other settings') scan are no estimate
+        assert indexing_text(str(database)) == "Local: 1 folders"
+        index.set_source_state(LOCAL_SOURCE, {SETTINGS_KEY: "x"})
+        index.stage(DRIVE_SOURCE, [Photo("p1", DRIVE_SOURCE, CREATED)])
+
+        assert indexing_text(str(database)) == (
+            "Local: 1 of about 1 folders, Drive: 1 photos listed"
+        )
+        index.set_source_state(LOCAL_SOURCE, {SEEN_KEY + "b": ""})  # new folder
+        assert indexing_text(str(database)).startswith("Local: 2 folders")
+
+
+@pytest.mark.parametrize(
+    ("done", "total", "text"),
+    [
+        (5, 10, "Local source: 5 of about 10 folders scanned"),
+        (5, None, "Local source: 5 folders scanned"),  # first scan
+        (11, 10, "Local source: 11 folders scanned"),  # more than last time
+    ],
+)
+def test_local_progress(
+    caplog: pytest.LogCaptureFixture, done: int, total: int | None, text: str
+) -> None:
+    _local_progress(done, total)
+
+    assert caplog.messages == [text]
+
+
+def test_indexing_text_of_an_old_index(tmp_path: Path) -> None:
+    database = tmp_path / "photos.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE photos (id TEXT)")  # no source_state
+
+    assert indexing_text(str(database)) == ""

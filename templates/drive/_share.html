@@ -1,0 +1,9 @@
+{#- The share step with the account of the stored key. -#}
+<p id="drive-share"{{ ' hx-swap-oob="true"' | safe if oob }}>
+	{% if state.key %}
+	{{ share.text.format(account=state.key.account) }}
+	{% else %}
+	{{ share.text.format(account="the service account (its e-mail is shown after the key upload)") }}
+	{% endif %}
+	<br/><a href="{{ share.link }}" target="_blank" rel="noopener">{{ share.link }} <i class="bi bi-box-arrow-up-right"></i></a>
+</p>

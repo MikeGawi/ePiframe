@@ -1,0 +1,361 @@
+"""The ePiframe service (``epiframe service``).
+
+It runs in the foreground (systemd ``Type=simple``, or a terminal for tests) and
+stops cleanly on SIGTERM or Ctrl+C. Its threads:
+
+- the photo scheduler (:mod:`epiframe.service.scheduler`), which runs
+  an update (``epiframe prepare``) for every photo change
+  (:mod:`epiframe.service.refresh`); the service shows the prepared photo
+  (:mod:`epiframe.display.controller`: the service owns the display, the update
+  process never touches it). Every display change runs in a short-lived process
+  (:mod:`epiframe.display.process`), so the service doesn't keep the GPIO lines
+  of the display between refreshes;
+- the WebUI / REST API server and the statistics recorder;
+- the Telegram bot;
+- the internet connection check for the offline status icon;
+- the background indexing: when a full scan of the local folder or a full
+  listing of Google Drive is due, it runs ``epiframe index`` at a low priority
+  (photo changes meanwhile use the photos indexed so far); the job has no time
+  limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
+  and resumes (local folder) or starts over (Drive) later;
+- the service threads of the plugins (``Plugin.service_thread``).
+
+The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
+error after a failed one (until a photo is shown), offline while the internet
+connection check fails.
+
+The WebUI, statistics and bot threads check the configuration every minute: they
+start once enabled, and a failed start (e.g. the port is taken) is tried again a
+minute later. ``epiframe service web`` / ``telegram`` runs only the WebUI or
+the bot (photo changes then only on request).
+
+1.x was a forking daemon with a fixed ``/tmp`` PID file that killed every other
+``ePiframe_service.py`` process on the machine when it started.
+"""
+
+import signal
+import sys
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from types import FrameType
+
+from epiframe.bot.telegram import TelegramBot
+from epiframe.config import paths
+from epiframe.config.property import ConfigError
+from epiframe.core.logs import get_logger, setup_logging
+from epiframe.core.network import check_internet
+from epiframe.display.icons import Icon
+from epiframe.display.process import DisplayProcess, PhotoDisplay
+from epiframe.photos.index import PhotoIndex
+from epiframe.plugins.base import Plugin
+from epiframe.service.frame import Frame, Trigger
+from epiframe.service.refresh import Refresher
+from epiframe.service.scheduler import PREFIX, PhotoScheduler
+from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
+from epiframe.stats.recorder import Recorder
+from epiframe.stats.store import MetricsStore
+from epiframe.update.sources import BACKGROUND_INDEX_ENV, Sources, drive_source
+from epiframe.web.app import WebUI
+
+RETRY = 60  # seconds between the checks / start attempts of the WebUI and the bot
+WEB_POLL = 0.5  # seconds: how fast the WebUI server notices the stop
+STOP_TIMEOUT = 10  # seconds to wait for the threads when stopping
+NETWORK_CHECK = 60  # seconds between the internet connection checks
+NETWORK_TIMEOUT = 10  # seconds
+# answers with an empty page (HTTP 204), made for connection checks
+NETWORK_URL = "https://connectivitycheck.gstatic.com/generate_204"
+INDEX_CHECK = 60  # seconds between the checks for a due full scan
+INDEX_RETRY = 600  # seconds after a failed background indexing
+INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
+INDEX_NICE = 19  # its priority: the lowest
+
+STARTED = PREFIX + "STARTED"
+STOPPED = PREFIX + "STOPPED"
+WEB_START = PREFIX + "Starting ePiframe WebUI server"
+BOT_START = PREFIX + "Starting Telegram Bot"
+OFFLINE = "No internet connection!"
+ONLINE = "The internet connection is back"
+
+log = get_logger("service")
+
+FrameFactory = Callable[..., Frame]
+
+
+@dataclass(frozen=True)
+class Parts:
+    """What the service runs."""
+
+    schedule: bool = True  # photo changes by the schedule
+    web: bool = True  # WebUI, REST API and statistics
+    telegram: bool = True
+
+
+PARTS = {
+    None: Parts(),
+    "web": Parts(schedule=False, telegram=False),
+    "telegram": Parts(schedule=False, web=False),
+}
+
+
+class Service:
+    """The service for the configuration in ``config_file``."""
+
+    def __init__(
+        self,
+        parts: Parts = PARTS[None],
+        config_file: str | Path | None = None,
+        *,
+        refresher: Refresher | None = None,
+        display: PhotoDisplay | None = None,
+        frame_factory: FrameFactory = Frame,
+    ) -> None:
+        self.parts = parts
+        self.stopping = threading.Event()
+        self.frame = frame_factory(
+            self.trigger, paths.CONFIG_FILE if config_file is None else config_file
+        )
+        # its photo changes leave full scans to the background indexing
+        self.refresher = refresher or Refresher(environment={BACKGROUND_INDEX_ENV: "1"})
+        self.indexer = Refresher(name="Background photo indexing")
+        self.display = display or DisplayProcess(lambda: self.frame.config)
+        self.scheduler = PhotoScheduler(
+            self.frame, self.start_update, scheduled=parts.schedule
+        )
+        self.threads: list[threading.Thread] = []
+        self.bot: TelegramBot | None = None
+        self.online: bool | None = None  # unknown until checked
+
+    def trigger(self, trigger: Trigger) -> None:
+        self.scheduler.trigger(trigger)
+
+    # ------------------------------------------------------------ photo change
+
+    def start_update(self, arguments: Sequence[str]) -> None:
+        """Run the update (``epiframe prepare``) with ``arguments`` and show the
+        photo; an update that hangs is stopped after the slide interval."""
+        self.icons(on=(Icon.BUSY,))
+        self.updated(self.refresher.run(arguments, self.frame.slide_interval))
+
+    def updated(self, code: int | None) -> None:
+        """Show the photo prepared by the update that ended with exit ``code``."""
+        if code != 0:
+            self.failed()  # not started, failed or stopped (logged)
+            return
+        photo = self.frame.current_file()
+        if photo is None:
+            log.error("Error sending photo to display: no converted photo!")
+            self.failed()
+            return
+        try:
+            self.display.show(photo)  # ends the busy icon and the error
+        except Exception as error:  # a vendor driver must not end the service
+            log.error(f"Error sending photo to display: {error}")
+            self.failed()
+
+    def failed(self) -> None:
+        self.icons(on=(Icon.ERROR,), off=(Icon.BUSY,))
+
+    def icons(self, on: Sequence[Icon] = (), off: Sequence[Icon] = ()) -> None:
+        """Turn status icons on and off (errors are only logged)."""
+        try:
+            self.display.change_icons(on, off)
+        except Exception as error:
+            log.error(f"Error showing the status icons: {error}")
+
+    # ----------------------------------------------------------- start / stop
+
+    def run(self) -> None:
+        """Start the threads and wait until :meth:`stop`."""
+        self.start()
+        self.stopping.wait()
+        self.shutdown()
+
+    def start(self) -> None:
+        log.info(STARTED)
+        self._spawn("scheduler", self.scheduler.run)
+        # also with the WebUI or the bot only: they trigger photo changes too
+        self._spawn("indexer", self.run_indexing)
+        if self.parts.web:
+            self._spawn("stats", self.record_stats)
+            self._spawn("web", lambda: self._repeat(self.serve_web, "WebUI"))
+        if self.parts.telegram:
+            self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
+        self._spawn("network", self.watch_network)
+        for plugin in self.frame.plugins.with_hook("service_thread"):
+            self._spawn(f"plugin {plugin.folder}", self._plugin_target(plugin))
+
+    def stop(self) -> None:
+        """Ask the service to stop (safe in a signal handler)."""
+        self.stopping.set()
+
+    def shutdown(self) -> None:
+        """Stop the threads; wait :data:`STOP_TIMEOUT` seconds at most."""
+        self.stopping.set()
+        self.scheduler.stop()
+        self.refresher.stop()  # the scheduler may wait for it
+        self.indexer.stop()
+        if self.bot is not None:
+            self.bot.stop()
+        running = self._join()
+        if running:
+            log.warning(f"Threads still running when stopping: {', '.join(running)}")
+        log.info(STOPPED)
+
+    def _join(self) -> list[str]:
+        """Wait for the threads; return the names of those still running."""
+        deadline = time.monotonic() + STOP_TIMEOUT
+        for thread in self.threads:
+            thread.join(max(deadline - time.monotonic(), 0))
+        return [thread.name for thread in self.threads if thread.is_alive()]
+
+    def _spawn(self, name: str, target: Callable[[], None]) -> None:
+        thread = threading.Thread(target=target, name=name, daemon=True)
+        self.threads.append(thread)
+        thread.start()
+
+    def _repeat(self, body: Callable[[], None], what: str) -> None:
+        """Run ``body`` every :data:`RETRY` seconds until the stop."""
+        while not self.stopping.is_set():
+            try:
+                body()
+            except Exception as error:
+                log.error(f"Error configuring {what}! {error}")
+            self.stopping.wait(RETRY)
+
+    # ---------------------------------------------------------------- threads
+
+    def serve_web(self) -> None:
+        """Serve the WebUI (if enabled) until the stop."""
+        self.frame.refresh()
+        if not self.frame.web_enabled:
+            return
+        log.info(WEB_START)
+        server = WebUI(self.frame).server()
+        server.timeout = WEB_POLL
+        try:
+            while not self.stopping.is_set():
+                server.handle_request()
+        finally:
+            server.server_close()
+
+    def run_bot(self) -> None:
+        """Run the Telegram bot (if enabled) until the stop."""
+        self.frame.refresh()
+        if not self.frame.telegram_enabled:
+            return
+        log.info(BOT_START)
+        self.bot = TelegramBot(self.frame)
+        if not self.stopping.is_set():
+            self.bot.start()
+
+    def watch_network(self) -> None:
+        """Check the internet connection every :data:`NETWORK_CHECK` seconds
+        (if the offline icon is enabled) until the stop."""
+        while not self.stopping.is_set():
+            try:
+                self.check_network()
+            except Exception as error:
+                log.error(f"Error checking the internet connection! {error}")
+            self.stopping.wait(NETWORK_CHECK)
+
+    def check_network(self) -> None:
+        """Turn the offline icon on or off when the connection changes."""
+        self.frame.refresh()
+        if not self.frame.config.getint(Icon.OFFLINE.setting):
+            self.online = None  # checked again once enabled
+            return
+        error = check_internet(NETWORK_URL, NETWORK_TIMEOUT)
+        if (error is None) == self.online:
+            return
+        self.online = error is None
+        if self.online:
+            log.info(ONLINE)
+            self.icons(off=(Icon.OFFLINE,))
+        else:
+            log.warning(f"{OFFLINE} {error}")
+            self.icons(on=(Icon.OFFLINE,))
+
+    def run_indexing(self) -> None:
+        """Run the background indexing when a full scan is due, until the stop."""
+        while not self.stopping.is_set():
+            try:
+                wait = self.index_photos()
+            except Exception as error:
+                log.error(f"Error checking the photo index! {error}")
+                wait = INDEX_RETRY
+            self.stopping.wait(wait)
+
+    def index_photos(self) -> float:
+        """Run ``epiframe index`` if a full scan is due; return the seconds to
+        the next check."""
+        self.frame.refresh()
+        config = self.frame.config
+        sources = Sources(config, self.frame.plugins, lambda: drive_source(config))
+        with PhotoIndex(config.get("photo_db_file")) as index:
+            pending = sources.pending(index)
+        if not pending:
+            return INDEX_CHECK
+        log.info(f"Background photo indexing of: {', '.join(pending)}")
+        code = self.indexer.run(["index"], idle=INDEX_IDLE, nice=INDEX_NICE)
+        return INDEX_CHECK if code == 0 else INDEX_RETRY
+
+    def record_stats(self) -> None:
+        """Take a statistics sample every :data:`SAMPLE_INTERVAL` seconds (if the
+        WebUI and the statistics are enabled); write the last ones at the stop."""
+        store = MetricsStore(self.frame.stats_file)
+        recorder = Recorder(store, Sampler(store.path.absolute().parent))
+        while not self.stopping.is_set():
+            self._safe_stats(lambda: self._sample(recorder))
+            self.stopping.wait(SAMPLE_INTERVAL)
+        self._safe_stats(recorder.flush)
+
+    def _sample(self, recorder: Recorder) -> None:
+        self.frame.refresh()
+        if self.frame.web_enabled and self.frame.stats_enabled:
+            recorder.record()
+
+    @staticmethod
+    def _safe_stats(action: Callable[[], None]) -> None:
+        try:
+            action()
+        except Exception as error:
+            log.error(f"Error getting statistics! {error}")
+
+    def _plugin_target(self, plugin: Plugin) -> Callable[[], None]:
+        def target() -> None:
+            try:
+                plugin.service_thread(self.frame, self.stopping)
+            except Exception as error:
+                log.error(f"Service thread of plugin {plugin.name} failed: {error!r}")
+
+        return target
+
+
+# --------------------------------------------------------------------- command
+
+
+def handle_signals(service: Service) -> None:
+    def stop(signal_number: int, frame: FrameType | None) -> None:
+        service.stop()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+
+def run(part: str | None = None) -> int:
+    """Run the service (all of it, or the ``"web"`` / ``"telegram"`` part) until
+    SIGTERM or Ctrl+C; return the exit code."""
+    setup_logging()  # the console until the log file is known
+    try:
+        service = Service(PARTS[part])
+    except ConfigError as error:
+        log.error(str(error))
+        return 1
+    # a terminal shows the log too; under systemd only the file gets it
+    setup_logging(service.frame.config.get("log_files"), console=sys.stdout.isatty())
+    handle_signals(service)
+    service.run()
+    return 0

@@ -1,0 +1,33 @@
+{#- The REST API documentation in the WebUI (login): the API key of the user,
+    filled in for "Try", and a link to the public page without the menu. -#}
+{% extends "base.html" %}
+{% from "_rapidoc.html" import rapidoc, rapidoc_scripts with context %}
+{% block title %}API{% endblock %}
+
+{% block content %}
+<div class="api-docs d-flex flex-column px-3 py-2 gap-2">
+	<div class="d-flex flex-wrap align-items-center gap-2 small">
+		<span class="text-body-secondary">The REST API of the frame, described by</span>
+		<a class="font-monospace" href="{{ spec }}" target="_blank">{{ spec }}</a>
+		<a class="text-nowrap" href="{{ url_for('api_docs_public') }}" target="_blank" id="public-docs"
+			title="The same documentation without the menu, also for people without a WebUI login">
+			<i class="bi bi-box-arrow-up-right me-1"></i>Public page</a>
+		<div class="ms-md-auto d-flex align-items-center gap-2 api-key-box">
+			{% if current_user.is_authenticated %}
+			<label class="text-body-secondary text-nowrap" for="api-key">Your API key</label>
+			<div class="input-group input-group-sm">
+				<input class="form-control font-monospace" type="password" id="api-key" value="{{ current_user.api_key }}" readonly
+					aria-describedby="api-key-help">
+				<button class="btn btn-outline-secondary" type="button" id="api-key-show" title="Show the key" aria-label="Show the key"><i class="bi bi-eye"></i></button>
+				<button class="btn btn-outline-secondary" type="button" id="api-key-copy" title="Copy the key" aria-label="Copy the key"><i class="bi bi-clipboard"></i></button>
+			</div>
+			<span class="visually-hidden" id="api-key-help">"Try" in the documentation below sends it.</span>
+			{% else %}
+			<span class="text-body-secondary"><i class="bi bi-unlock me-1"></i>No WebUI users: the API needs no key.</span>
+			{% endif %}
+		</div>
+	</div>
+	{{ rapidoc(spec, open_api, "api-doc-in-page border rounded") }}
+</div>
+{% endblock %}
+{% block scripts %}{{ rapidoc_scripts() }}{% endblock %}

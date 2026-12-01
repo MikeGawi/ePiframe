@@ -1,174 +1,115 @@
-{% extends "layout.html" %}
+{% extends "base.html" %}
+{% from "_settings_form.html" import settings_form %}
 {% block title %}Plugins{% endblock %}
-{% block head %}
-  {{ super() }}
-	<script src="{{ url_for('static', filename='js/Sortable.min.js') }}"></script>
-{% endblock %}
-{% block content %}
 
-{% if info %}
-	<div class="p-4 pb-4">
-		{{ info | safe }}
+{% block content %}
+<div class="plugins">
+{% if not plugins %}
+	<div class="plugins-empty px-3 py-4">
+		<h2 class="h4 mb-2"><i class="bi bi-plug me-2 text-primary"></i>No plugins installed</h2>
+		<p class="text-body-secondary">
+			Plugins add to what the frame does: new photo sources, information drawn on the photos,
+			buttons on the Tools page or whole new pages of this WebUI. Anybody can write one.
+		</p>
+		<h3 class="h6 mt-4">Installing a plugin</h3>
+		<ol class="mb-4">
+			<li>Find one in the <a href="{{ site }}" target="_blank" rel="noopener">list of ePiframe plugins</a>
+				(it has to support ePiframe 2.0).</li>
+			<li>Copy its folder into the plugins folder of the frame:
+				<code class="text-break">{{ directory }}</code></li>
+			<li>If it comes with a <code>requirements.txt</code>, install its Python packages:
+				<code>sudo ./install.sh --plugins</code> in the ePiframe folder
+				(installed from the package: <code>sudo dpkg-reconfigure epiframe</code>).</li>
+			<li>Restart the service (<a href="{{ url_for('tools') }}">Tools</a> → Restart Service) and set the
+				plugin up here.</li>
+		</ol>
+		<a class="btn btn-outline-primary" href="{{ site }}" target="_blank" rel="noopener">
+			<i class="bi bi-box-arrow-up-right me-1"></i>Plugins, documentation and a tutorial
+		</a>
 	</div>
 {% else %}
-  	<nav class="navbar navbar-expand-sm navbar-dark bg-dark bg-gradient">
-		<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavMain" aria-controls="navbarNavMain" aria-expanded="false" aria-label="Toggle navigation">
-			<span class="navbar-toggler-icon"></span>
-		</button>
-	  	<div class="collapse navbar-collapse" id="navbarNavMain">
-			<ul class="navbar-nav mr-auto">
-		  	{% for lab in plugins %}
-				<li class="nav-item">
-					<a class="nav-link small" href="plugins?plugin={{ lab }}">{{ lab }}</a>
-				</li>
-		  	{% endfor %}
-			</ul>
-	  	</div>
+	<nav class="section-tabs nav nav-underline flex-nowrap px-3" aria-label="Plugins">
+		{% for item in plugins %}
+		{% set current = plugin is defined and item.folder == plugin.folder %}
+		<a class="nav-link{{ ' active' if current }}" href="{{ url_for('plugin_settings', folder=item.folder) }}"{{ ' aria-current="page"' | safe if current }}>
+			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
+		</a>
+		{% endfor %}
+		<a class="nav-link ms-auto{{ ' active' if order is defined }}" href="{{ url_for('plugin_order') }}"{{ ' aria-current="page"' | safe if order is defined }}>
+			<i class="bi bi-sort-down me-1"></i>Execution order
+		</a>
 	</nav>
-{% if not order %}
-  	<nav class="navbar navbar-expand-sm navbar-dark bg-secondary bg-gradient">
-		<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-			<span class="navbar-toggler-icon"></span>
-		</button>
-
-	  	<div class="collapse navbar-collapse" id="navbarNav">
-			<ul class="navbar-nav mr-auto">
-		  	{% for lab in navlabels %}
-				<li class="nav-item">
-					<a class="nav-link small" href="plugins?plugin={{ plugin_name }}&variable={{ lab }}">{{ lab }}</a>
+	<div class="settings-body px-3 py-3">
+	{% if order is defined %}
+		<p class="text-body-secondary mb-3">
+			The plugins run in this order (e.g. the later one draws over the photo last). Saved at once.
+		</p>
+		<form method="POST" action="" class="plugin-order">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+			<ol class="list-group list-group-numbered mb-3">
+				{% for item in order %}
+				<li class="list-group-item d-flex align-items-center gap-2" id="entry-{{ loop.index0 }}">
+					<div class="flex-grow-1 min-w-0">
+						{% if item.plugin %}
+						<span class="fw-semibold">{{ item.plugin.name }}</span>
+						{% if not item.plugin.enabled %}<span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
+						{% else %}
+						<span class="badge rounded-pill bg-danger-subtle text-danger-emphasis" title="See the log">not loaded</span>
+						{% endif %}
+						<div class="small text-body-secondary font-monospace text-truncate">{{ item.entry }}</div>
+					</div>
+					<button class="btn btn-sm btn-outline-secondary" type="submit" name="move" value="{{ loop.index0 }}:up"
+						title="Move up" aria-label="Move {{ item.entry }} up"{{ ' disabled' if loop.first }}><i class="bi bi-arrow-up"></i></button>
+					<button class="btn btn-sm btn-outline-secondary" type="submit" name="move" value="{{ loop.index0 }}:down"
+						title="Move down" aria-label="Move {{ item.entry }} down"{{ ' disabled' if loop.last }}><i class="bi bi-arrow-down"></i></button>
 				</li>
-		  	{% endfor %}
-			</ul>
-	  	</div>
-	</nav>
-{% endif %}
-	<div class="p-2">
-		<form method="POST" action="" id="setform">
-			{% if not order %}
-			{{ form.hidden_tag() }}
-			{% for field in form if field.widget.input_type != 'hidden' %}
-				<div class="row g-2 p-1 align-items-center"> 
-					<div class="col-2 {{ field.render_kw['pad'] }} small d-none d-md-block"><strong> {{ field.label }} </strong></div>
-					<div class="col-2 {{ field.render_kw['pad'] }} small d-block d-md-none" style="min-width:100px"><strong> {{ field.label }} </strong></div>
-					<div class="col-auto px-0">
-					  <a href="#" data-bs-toggle="tooltip" title="{{ field.description }}" data-bs-placement="top"><i class="bi bi-question-circle"></i></a>
-					</div>
-					<div class="col-4 {{ field.render_kw['invalid'] }} {{ field.render_kw['fill'] }}"> {{ field }} </div>
-					<div class="col-auto ms-auto">
-						<button name='-<[{{ field.name }}]>-' class="btn-outline-secondary btn-sm btn {{ field.render_kw['classdep'] }}" depval="{{ field.render_kw['depval'] }}" {{ field.render_kw['disabled'] }}>Reset</button>
-					</div>
-				{% if field.errors %}
-					<div class="offset-md-2 invalid-feedback"> {{ field.errors }} </div>
-				{% endif %}
-				</div>
-			{% endfor %}
-			{% if reset_needed %}
-				<div class="row g-2 p-1">
-					<div class="col-auto"><div class="text-left px-0 text-danger" style="font-size:12px"><strong>Service restart needed after changing these settings!</strong></div></div>
-				</div>
-			{% endif %}
-				<div class="row g-2 p-1">
-				<div class="col-auto"><button class="btn btn-primary" name='SAVE' id='SAVE' value='SAVE'>Save</button></div>			
-				<div class="col-auto"><button class="btn btn-secondary" name='CANCEL' id='CANCEL' value='CANCEL'>Cancel</button></div>
-				<div class="col-auto flex-fill"></div>
-				<div class="col-auto"><button class="btn btn-outline-secondary" id='DEFAULTS' name='DEFAULTS' value='DEFAULTS'>Reset All To Defaults</button></div>
-			</div>
-			{% else %}
-				<div class="p-2">Drag and drop list items to change plugins execution order:</div>
-				<input type="hidden" id="list_order" name="list_order" value="" />
-				<div id="orderList" class="px-3 py-2 small list-group">
-				{% for line in order %}
-					<div class="list-group-item row p-2"><i class="bi bi-arrow-down-up mx-1"></i>{{line}}</div>
 				{% endfor %}
-				</div>
-				<div class="row g-2 p-1">
-				<div class="col-auto"><button class="btn btn-primary" name='SAVE' id='SAVE' value='SAVE'>Save</button></div>			
-				<div class="col-auto"><button class="btn btn-secondary" name='CANCEL' id='CANCEL' value='CANCEL'>Cancel</button></div>
-				<div class="col-auto flex-fill"></div>
-				<div class="col-auto"><button class="btn btn-outline-secondary" id='DEFAULTS' name='DEFAULTS' value='DEFAULTS'>Reset Order</button></div>
-			</div>
-			{% endif %}		
+			</ol>
+			<button class="btn btn-outline-danger" type="submit" name="action" value="defaults"
+				data-confirm="Sort the plugins by their folder names?">Reset order</button>
 		</form>
+	{% else %}
+		<section class="plugin-info mb-3" aria-label="About the plugin">
+			<div class="d-flex flex-wrap align-items-baseline gap-2">
+				<h2 class="h5 mb-0">{{ plugin.name }}</h2>
+				{% if plugin.enabled %}
+				<span class="badge rounded-pill bg-success-subtle text-success-emphasis">enabled</span>
+				{% else %}
+				<span class="badge rounded-pill text-bg-secondary">off</span>
+				{% endif %}
+				<span class="small text-body-secondary font-monospace">{{ plugin.folder }}</span>
+			</div>
+			{% if plugin.description %}<p class="mt-2 mb-1">{{ plugin.description }}</p>{% endif %}
+			<dl class="plugin-meta small mb-0">
+				{% if plugin.author %}<div><dt>Author</dt><dd>{{ plugin.author }}</dd></div>{% endif %}
+				{% if plugin.site %}
+				<div><dt>Site</dt><dd>
+					{% if plugin.site.startswith(("https://", "http://")) %}
+					<a href="{{ plugin.site }}" target="_blank" rel="noopener">{{ plugin.site }}</a>
+					{% else %}{{ plugin.site }}{% endif %}
+				</dd></div>
+				{% endif %}
+				{% if plugin.info %}<div><dt>Info</dt><dd class="plugin-text">{{ plugin.info }}</dd></div>{% endif %}
+			</dl>
+		</section>
+		{% if sections | length > 1 %}
+		<nav class="section-tabs section-tabs-sub nav nav-underline flex-nowrap mb-2" aria-label="Sections">
+			{% for name in sections %}
+			<a class="nav-link{{ ' active' if name == section }}" href="{{ url_for('plugin_settings', folder=plugin.folder, section=name) }}"{{ ' aria-current="page"' | safe if name == section }}>{{ name }}</a>
+			{% endfor %}
+		</nav>
+		{% endif %}
+		{% if unsaved %}
+		<div class="alert alert-info d-flex align-items-center gap-2 py-2" role="status">
+			<i class="bi bi-info-circle"></i><span>Some changes are not saved yet: <strong>Save</strong> keeps them, <strong>Discard changes</strong> drops them.</span>
+		</div>
+		{% endif %}
+		{{ settings_form(form, reset_needed, unsaved) }}
+	{% endif %}
 	</div>
-
-	{% with messages = get_flashed_messages() %}
-	  {% if messages %}
-		<script>
-		  var messages = {{ messages | safe }};
-		  for (var i=0; i<messages.length; i++) {
-			alert(messages[i]);
-		  }
-		</script>
-	  {% endif %}
-	{% endwith %}
 {% endif %}
-	<script>
-		$(function () {
-		  $(".navbar-nav .nav-link").each(function () {
-			if ($(this).attr("href") == "plugins?plugin={{ plugin_name }}" || $(this).attr("href") == "plugins?plugin={{ plugin_name }}&variable={{ sett_name }}")	 {
-			  $(this).closest("a").addClass("active");
-			  $(this).closest("a").parent().parent().addClass("active");
-			}
-		  });
-		});
-
-		$(".plugins-menu").addClass("link-light");
-		
-		if(document.getElementById("orderList")){
-			Sortable.create(orderList, { animation:150, ghostClass:"list-group-item-primary" });
-		}
-	</script>
-	<script>
-		 $('#DEFAULTS').on('click', function () {
-			if (confirm('Are you sure you want to reset all to default values?')) {        
-				return true;
-			} else {
-				return false;		
-			}
-		});
-		
-		 $('#SAVE').on('click', function () {
-			if (confirm('Are you sure you want to save all changes?')) {
-				if(document.getElementById("orderList")){
-					var array = Array();
-					$(".list-group-item").each(function () {
-						array.push($(this).text());
-					});
-					$('#list_order').val(array.join(","));
-				}
-				
-				return true;
-			} else {
-				return false;		
-			}
-		});
-		
-		 $('#CANCEL').on('click', function () {
-			if (confirm('Are you sure you want to cancel all changes?')) {        
-				return true;
-			} else {
-				return false;		
-			}
-		});
-		
-		$('document').ready(function(){
-			$('[data-bs-toggle=tooltip]').tooltip();
-		});
-		
-		$('.checkbox').change(function() {
-		  var valu = '1';
-		  if (!$(this).is(':checked')) {
-			  valu = '0';
-		  }
-			
-		  $('.'+this.getAttribute('name')+'[depval="'+valu+'"]').removeAttr('disabled');
-		  $('.'+this.getAttribute('name')+'[depval!="'+valu+'"]').attr('disabled', '');
-		});
-		
-		$('.form-select').change(function() {
-		  var selectedOption = $(this).children("option:selected").text();
-		  $('.'+this.getAttribute('name')+'[depval="'+selectedOption+'"]').removeAttr('disabled');
-		  $('.'+this.getAttribute('name')+'[depval!="'+selectedOption+'"]').attr('disabled', '');
-		});
-	</script>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
 {% endblock %}

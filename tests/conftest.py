@@ -1,23 +1,13 @@
 import glob
 import os
 import shutil
-from unittest import mock
-from unittest.mock import patch, PropertyMock
+
 import pytest
 import requests_mock
-from misc.constants import Constants
-from modules import timermanager, intervalmanager, configmanager
-from modules.backendmanager import BackendManager
-from modules.pluginsmanager import PluginsManager
-from modules.webuimanager import WebUIManager
-from tests.helpers.config import Config
+
+from epiframe.config import paths
 from tests.helpers.helpers import remove_file
-from tests.test_backendmanager import (
-    event_mock,
-    MockedIntervalManager,
-    MockedTimerManager,
-)
-from tests.test_pluginsmanager import order_file
+from tests.helpers.plugins import ORDER_FILE
 
 
 @pytest.fixture(scope="module")
@@ -26,79 +16,24 @@ def requests_mocker():
         yield mocker
 
 
-@pytest.fixture()
-@patch("misc.constants.Constants.CONFIG_FILE", Constants.CONFIG_FILE_DEFAULT)
-@patch("misc.constants.Constants.USERS_DB_FILE", "test_users.db")
-def app_no_login():
-    with patch.object(timermanager, "TimerManager", MockedTimerManager), patch.object(
-        intervalmanager, "IntervalManager", MockedIntervalManager
-    ), mock.patch.object(
-        PluginsManager,
-        "_PluginsManager__PLUGINS_DIR",
-        return_value="tests/plugins/",
-        new_callable=PropertyMock,
-    ), mock.patch.object(
-        PluginsManager,
-        "_PluginsManager__ORDER_FILE",
-        return_value=order_file,
-        new_callable=PropertyMock,
-    ):
-        backend = BackendManager(event_mock, "")
-        web_manager = WebUIManager(backend)
-    app = web_manager.app
-    app.config.update(
-        {
-            "LOGIN_DISABLED": True,
-            "TESTING": True,
-        }
+@pytest.fixture(scope="session")
+def display_folder(tmp_path_factory):
+    return tmp_path_factory.mktemp("display")
+
+
+@pytest.fixture(autouse=True)
+def display_files(display_folder, monkeypatch):
+    """Tests that show photos use display files of their own (not ``misc/``).
+
+    Per test: ``test_paths.py`` reloads ``paths`` (back to the real values).
+    """
+    monkeypatch.setattr(
+        paths, "DISPLAY_LOCK_FILE", str(display_folder / "display.lock")
     )
-    return app
-
-
-@pytest.fixture()
-@patch("misc.constants.Constants.USERS_DB_FILE", "test_users.db")
-def app_no_config():
-    with patch.object(timermanager, "TimerManager", MockedTimerManager), patch.object(
-        intervalmanager, "IntervalManager", MockedIntervalManager
-    ), patch.object(configmanager, "ConfigManager", Config):
-        backend = BackendManager(event_mock, ".")
-        web_manager = WebUIManager(backend)
-    app = web_manager.app
-    app.config.update(
-        {
-            "LOGIN_DISABLED": True,
-            "TESTING": True,
-        }
+    monkeypatch.setattr(
+        paths, "DISPLAY_STATE_FILE", str(display_folder / "display.json")
     )
-    return app
-
-
-@pytest.fixture()
-@patch("misc.constants.Constants.CONFIG_FILE", Constants.CONFIG_FILE_DEFAULT)
-@patch("misc.constants.Constants.USERS_DB_FILE", "test_users.db")
-def app():
-    with patch.object(timermanager, "TimerManager", MockedTimerManager), patch.object(
-        intervalmanager, "IntervalManager", MockedIntervalManager
-    ):
-        backend = BackendManager(event_mock, ".")
-        web_manager = WebUIManager(backend)
-    app = web_manager.app
-    app.config.update(
-        {
-            "TESTING": True,
-        }
-    )
-    return app
-
-
-@pytest.fixture()
-def client(app):
-    return app.test_client()
-
-
-@pytest.fixture()
-def client_no_login(app_no_login):
-    return app_no_login.test_client()
+    return display_folder
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -112,7 +47,7 @@ def cleanup(request):
             shutil.rmtree("PATH")
         remove_file("log.test")
         remove_file("test_users.db")
-        remove_file(order_file)
+        remove_file(ORDER_FILE)
 
     request.addfinalizer(clean)
 
@@ -130,8 +65,6 @@ def get_first(items):
         if item.name
         in [
             "test_fixture_request_mocker",
-            "test_fixture_client",
-            "test_fixture_client_no_login",
         ]
     ]
     return first

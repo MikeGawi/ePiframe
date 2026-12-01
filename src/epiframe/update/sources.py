@@ -1,0 +1,282 @@
+"""Brings the photo index up to date with the enabled sources.
+
+Full scans of the local folder and full listings of Google Drive take minutes
+for big libraries on a Raspberry Pi Zero. The service's photo change
+(``epiframe prepare`` with ``BACKGROUND_INDEX_ENV`` set) leaves them to the
+background indexing (``epiframe index``, run by the service at a low priority
+when one is due) and uses the photos indexed so far; other runs (``epiframe``,
+``epiframe test``, ``prepare`` by hand) do them themselves unless the
+background indexing is running (``index_lock_file``).
+"""
+
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from datetime import datetime
+from functools import cache
+from pathlib import Path
+
+from epiframe.config.property import ValueSource
+from epiframe.core.files import try_lock
+from epiframe.core.logs import get_logger
+from epiframe.core.media_types import EXTENSIONS
+from epiframe.photos.index import PhotoIndex
+from epiframe.plugins.base import Plugin
+from epiframe.plugins.manager import PluginManager
+from epiframe.sources.drive import DRIVE_SOURCE, DriveClient, DriveSource, folder_ids
+from epiframe.sources.local import (
+    FOLDER_KEY,
+    LOCAL_SOURCE,
+    PASS_KEY,
+    SEEN_KEY,
+    SETTINGS_KEY,
+    LocalSource,
+)
+from epiframe.update import UpdateError
+
+NO_SOURCES = "No photo sources picked! Check the configuration!"
+LOCK_SUFFIX = ".lock"  # next to the photo index: held by full scans
+# set by the service for its photo changes: its background indexing does the
+# full scans (``epiframe prepare`` run by hand does them itself)
+BACKGROUND_INDEX_ENV = "EPIFRAME_BACKGROUND_INDEX"
+
+
+def index_lock_file(config: ValueSource) -> str:
+    """The lock file of full scans (one process at a time does them)."""
+    return config.get("photo_db_file") + LOCK_SUFFIX
+
+
+log = get_logger("update")
+
+
+def drive_source(config: ValueSource) -> DriveSource:
+    """The Google Drive source of the configuration."""
+    return DriveSource(
+        DriveClient.from_key_file(config.get("drive_key_file")),
+        folder_ids(config.get("drive_folders")),
+        bool(config.getint("drive_subfolders")),
+        EXTENSIONS,
+    )
+
+
+class Sources:
+    """The photo sources of ``config``: local folder, Google Drive, plugins.
+
+    ``drive`` returns the Google Drive source (created once, it is also used to
+    download the photo). After :meth:`sync`, ``deferred`` tells whether a full
+    scan was left to the background indexing.
+    """
+
+    def __init__(
+        self,
+        config: ValueSource,
+        plugins: PluginManager,
+        drive: Callable[[], DriveSource],
+    ) -> None:
+        self.config = config
+        self.plugins = plugins
+        self.drive = drive
+        self.deferred = False
+
+    @property
+    def use_local(self) -> bool:
+        return bool(self.config.getint("use_local"))
+
+    @property
+    def use_drive(self) -> bool:
+        return bool(self.config.getint("use_drive"))
+
+    def check(self) -> None:
+        """Raise ``UpdateError`` if no source is enabled."""
+        if not (self.use_local or self.use_drive or self.plugins.sources()):
+            raise UpdateError(NO_SOURCES)
+
+    def sync(self, index: PhotoIndex, *, full_scans: bool = True) -> None:
+        """Update ``index``; photos of disabled sources are removed from it.
+
+        ``full_scans=False``: due full scans are left to the background indexing.
+        """
+        self.deferred = False
+        sources = []
+        if self.use_local:
+            self._sync_local(index, full_scans)
+            sources.append(LOCAL_SOURCE)
+        if self.use_drive:
+            self._sync_drive(index, full_scans)
+            sources.append(DRIVE_SOURCE)
+        for plugin in self.plugins.sources():
+            self._sync_plugin(index, plugin)
+            sources.append(plugin.source)
+        index.keep_sources(sources)
+
+    def local(self) -> LocalSource:
+        return LocalSource(
+            self.config.get("local_path"),
+            bool(self.config.getint("local_subfolders")),
+            EXTENSIONS,
+        )
+
+    def _sync_local(self, index: PhotoIndex, full_scans: bool) -> None:
+        log.info("Getting data from local source...")
+        result = self.local().sync(index, full_scans=full_scans)
+        if result.deferred:
+            self._deferred("local source: its full scan", result.photos)
+            return
+        scan = "full scan" if result.full else "incremental scan"
+        log.info(
+            f"Success! {result.photos} photos, {result.scanned} of {result.folders} "
+            f"folders read ({scan})"
+        )
+
+    def _deferred(self, what: str, photos: int) -> None:
+        self.deferred = True
+        log.info(
+            f"Skipped the {what} is due and runs in the background"
+            f" ({photos} photos indexed so far)"
+        )
+
+    def _sync_drive(self, index: PhotoIndex, full_scans: bool) -> None:
+        try:
+            source = self.drive()
+            log.info(
+                f"Getting data from Google Drive source (as {source.drive.account})..."
+            )
+            result = source.sync(index, full_scans=full_scans)
+        except Exception as error:
+            # e.g. no network: the photos found before are still shown
+            log.error(f"Error getting data from Google Drive source: {error}")
+            return
+        if result.deferred:
+            self._deferred("Google Drive source: its full listing", result.photos)
+            return
+        scan = "full listing" if result.full else f"{result.changes} changes"
+        log.info(f"Success! {result.photos} photos ({scan})")
+
+    @staticmethod
+    def _sync_plugin(index: PhotoIndex, plugin: Plugin) -> None:
+        log.info(f"Getting data from plugin '{plugin.name}' source...")
+        try:
+            index.replace_source(plugin.source, plugin.source_photos())
+        except Exception as error:
+            raise UpdateError(
+                f"Error getting data from plugin '{plugin.name}' source: {error!r}"
+            ) from error
+        log.info("Success!")
+
+    # ------------------------------------------------------- background indexing
+
+    def pending(self, index: PhotoIndex, now: datetime | None = None) -> list[str]:
+        """The sources whose full scan (listing) is due or running."""
+        now = now or datetime.now()
+        checks = (
+            (LOCAL_SOURCE, self.use_local, self._local_pending),
+            (DRIVE_SOURCE, self.use_drive, self._drive_pending),
+        )
+        return [name for name, used, due in checks if used and due(index, now)]
+
+    def _local_pending(self, index: PhotoIndex, now: datetime) -> bool:
+        return self.local().full_scan_pending(index.source_state(LOCAL_SOURCE), now)
+
+    def _drive_pending(self, index: PhotoIndex, now: datetime) -> bool:
+        try:
+            source = self.drive()
+        except Exception:  # no key yet: the photo change reports it
+            return False
+        return source.full_scan_pending(index.source_state(DRIVE_SOURCE), now)
+
+    def index(self, index: PhotoIndex) -> None:
+        """Do the due full scans (``epiframe index``); raise ``UpdateError``."""
+        pending = self.pending(index)
+        if not pending:
+            log.info("The photo index is up to date")
+        if LOCAL_SOURCE in pending:
+            log.info("Full scan of the local source...")
+            result = self.local().sync(index, progress=_local_progress)
+            log.info(f"Success! {result.photos} photos in {result.folders} folders")
+        if DRIVE_SOURCE in pending:
+            log.info("Full listing of the Google Drive source...")
+            try:
+                drive = self.drive().sync(index, progress=_drive_progress)
+            except Exception as error:
+                raise UpdateError(
+                    f"Error listing the Google Drive source: {error}"
+                ) from error
+            log.info(f"Success! {drive.photos} photos")
+
+
+def run_indexing(config: ValueSource, plugins: PluginManager) -> None:
+    """``epiframe index``: do the due full scans unless another process does."""
+    with try_lock(index_lock_file(config)) as free:
+        if not free:
+            log.info("Another process is updating the photo index")
+            return
+        sources = Sources(config, plugins, cache(lambda: drive_source(config)))
+        with PhotoIndex(config.get("photo_db_file")) as index:
+            sources.index(index)
+
+
+# progress of the background indexing, read without PhotoIndex (which writes the
+# schema when it opens the database): a running local full scan, a Drive listing
+PROGRESS_QUERY = (
+    "SELECT"
+    " (SELECT count(*) FROM source_state WHERE source = :local AND key = :pass),"
+    " (SELECT count(*) FROM source_state WHERE source = :local AND key LIKE :seen),"
+    " (SELECT count(*) FROM source_state WHERE source = :local AND key LIKE :folder"
+    # an estimate only after a full scan with the settings of the running one
+    "  AND EXISTS (SELECT 1 FROM source_state AS done JOIN source_state AS pass"
+    "   ON pass.source = done.source AND pass.key = :pass AND pass.value = done.value"
+    "   WHERE done.source = :local AND done.key = :settings)),"
+    " (SELECT count(*) FROM listing WHERE source = :drive)"
+)
+
+
+def indexing_text(database: str) -> str:
+    """What the background indexing does now (``""``: nothing), e.g. ``Local:
+    120 of about 3000 folders``. Read-only: the status bar asks every 10 s."""
+    progress = _read_progress(database)
+    return _progress_text(*progress) if progress else ""
+
+
+def _read_progress(database: str) -> tuple[int, int, int, int] | None:
+    """A running local full scan, its seen and known folders, the photos of a
+    Drive listing; ``None`` without a (readable) index."""
+    if not Path(database).is_file():
+        return None
+    try:
+        uri = f"{Path(database).absolute().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as connection:
+            row: tuple[int, int, int, int] = connection.execute(
+                PROGRESS_QUERY,
+                {
+                    "local": LOCAL_SOURCE,
+                    "pass": PASS_KEY,
+                    "settings": SETTINGS_KEY,
+                    "seen": SEEN_KEY + "%",
+                    "folder": FOLDER_KEY + "%",
+                    "drive": DRIVE_SOURCE,
+                },
+            ).fetchone()
+    except sqlite3.Error:  # e.g. an index of an older version, being written
+        return None
+    return row
+
+
+def _progress_text(running: int, seen: int, folders: int, listed: int) -> str:
+    parts = []
+    if running:
+        estimate = f" of about {folders}" if folders and folders >= seen else ""
+        parts.append(f"Local: {seen}{estimate} folders")
+    if listed:
+        parts.append(f"Drive: {listed} photos listed")
+    return ", ".join(parts)
+
+
+def _local_progress(done: int, total: int | None) -> None:
+    """Log the progress of a full scan (also what the service's watchdog of the
+    background indexing waits for)."""
+    estimate = f" of about {total}" if total and total >= done else ""
+    log.info(f"Local source: {done}{estimate} folders scanned")
+
+
+def _drive_progress(listed: int) -> None:
+    log.info(f"Google Drive source: {listed} photos listed")

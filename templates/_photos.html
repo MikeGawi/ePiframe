@@ -1,0 +1,18 @@
+{#- The photos of the home page. htmx asks /_photos again every 10 s with the
+    shown versions and replaces this part only when a photo has changed. -#}
+<div class="photos d-flex flex-wrap justify-content-center gap-4"
+	hx-get="{{ url_for('photos', original=photos.original, converted=photos.converted) }}"
+	hx-trigger="every 10s" hx-swap="outerHTML">
+	{% for title, original, version in (("Original", 1, photos.original), ("Displayed", 0, photos.converted)) %}
+	<figure class="photo text-center mb-0">
+		<figcaption class="fw-semibold mb-1">{{ title }}</figcaption>
+		{% if version %}
+		<a href="{{ url_for('get_image', original=original, t=version) }}" target="_blank" title="Click to view the {{ title | lower }} photo">
+			<img src="{{ url_for('get_image', original=original, thumb=1, t=version) }}" alt="{{ title }} photo" class="img-thumbnail"/>
+		</a>
+		{% else %}
+		<div class="img-thumbnail no-photo d-flex align-items-center justify-content-center text-body-secondary">No photo!</div>
+		{% endif %}
+	</figure>
+	{% endfor %}
+</div>

@@ -3,463 +3,502 @@
 ## Table of Contents
 <!--ts-->
    * [Installation](#installation)
-      * [Automatic](#automatic)
-      * [Manual](#manual)
-      * [Next steps](#next-steps)
-	  	* [Local Source](#local-source)
-			* [Cloud sync](#cloud-sync)		
-			* [Other sources](#other-sources)		
-			* [Pre-process photos](#pre-process-photos)		
-	  	* [Google Photos](#google-photos)
-			* [Activate from ePiframe device](#activate-from-epiframe-device)
-			* [Activate from other device](#activate-from-other-device)
-      	* [Weather Stamp](#weather-stamp)
-      	* [Telegram Bot](#telegram-bot)
-      	* [Web User Interface](#web-user-interface)
-			* [WebUI Users](#webui-users)
-			* [API](#api)
-      	* [Plugins](#plugins)
-			* [Plugins execution order](#plugins-execution-order)
+      * [Prepare the Raspberry Pi](#prepare-the-raspberry-pi)
+      * [Install with install.sh](#install-with-installsh)
+      * [Install the DEB package](#install-the-deb-package)
+      * [Manual installation](#manual-installation)
+      * [Upgrading from ePiframe 1.x](#upgrading-from-epiframe-1x)
+   * [Next steps](#next-steps)
+   * [Photo sources](#photo-sources)
+      * [Local Source](#local-source)
+      * [Google Drive Source](#google-drive-source)
+   * [Weather Stamp](#weather-stamp)
+   * [Telegram Bot](#telegram-bot)
+   * [Web User Interface](#web-user-interface)
+      * [WebUI Users](#webui-users)
+      * [API](#api)
+   * [Plugins](#plugins)
    * [Update](#update)
-      * [Update Automatically](#update-automatically)
-      * [Update Manually](#update-manually)
    * [Uninstalling](#uninstalling)
-      * [Automatic](#automatic-1)
-      * [Manual](#manual-1)
-      * [Next steps](#next-steps-1)
    * [Configuration](#configuration)
-      * [Display](#display)   
-        * [Waveshare](#waveshare)   
-        * [Pimoroni](#pimoroni)   
-        * [HDMI](#hdmi)   
+      * [Display](#display)
    * [Command line](#command-line)
-   * [Debugging](#debugging)
    * [Service control](#service-control)
+   * [Debugging](#debugging)
+      * [Known issues](#known-issues)
 <!--te-->
 
 ## Installation
 
-* [Install Raspberry Pi OS](https://www.raspberrypi.com/documentation/computers/getting-started.html) formerly known as Raspbian. Lite version is supported
-* [Setup network connection](https://www.raspberrypi.com/documentation/computers/configuration.html#setting-up-a-headless-raspberry-pi)
-* [Enable SSH](https://www.raspberrypi.com/documentation/computers/remote-access.html#enabling-the-server) - Note: *For headless setup...*
-* [Assemble Raspberry Pi and power it](https://projects.raspberrypi.org/en/projects/raspberry-pi-setting-up)
-* [Find Raspberry Pi IP address](https://www.raspberrypi.com/documentation/computers/remote-access.html)
-* [Log in with SSH](https://www.raspberrypi.com/documentation/computers/remote-access.html#secure-shell-from-linux-or-mac-os)
-* [Configure Raspberry Pi](https://www.raspberrypi.com/documentation/computers/configuration.html)
-* [Update Raspberry Pi](https://www.raspberrypi.com/documentation/computers/os.html)
+ePiframe runs on Raspberry Pi OS **Bookworm** or **Trixie** (32-bit or 64-bit, Lite is enough) with Python 3.11
+or newer. There are two ways to install it:
 
-### Automatic
+* **[install.sh](#install-with-installsh)** (recommended) - a git checkout of the latest release in your home
+  folder, run as your user; easy to update, to add plugins to and to look into.
+* **[DEB package](#install-the-deb-package)** - the files in the standard system places, run as its own
+  `epiframe` user.
 
-Use *install.sh* script:
+Both need the internet during the installation (system packages, the Python packages and the display libraries
+are downloaded). On a Raspberry Pi Zero the installation takes 10-20 minutes.
+
+### Prepare the Raspberry Pi
+
+* [Install Raspberry Pi OS](https://www.raspberrypi.com/documentation/computers/getting-started.html) with the
+  official [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (2.x). In its settings set the hostname,
+  your user, the Wi-Fi network and enable SSH, so the Raspberry Pi can run headless.
+* [Assemble the Raspberry Pi and power it](https://projects.raspberrypi.org/en/projects/raspberry-pi-setting-up),
+  [find its IP address](https://www.raspberrypi.com/documentation/computers/remote-access.html) and
+  [log in with SSH](https://www.raspberrypi.com/documentation/computers/remote-access.html#secure-shell-from-linux-or-mac-os).
+* [Update the system](https://www.raspberrypi.com/documentation/computers/os.html): `sudo apt update && sudo apt full-upgrade`.
+
+### Install with install.sh
+
+Logged in as the user who will own the frame:
 ```
-wget https://raw.githubusercontent.com/MikeGawi/ePiframe/master/install.sh -O install_now.sh
-chmod +x install_now.sh
-./install_now.sh
-rm install_now.sh
+wget https://raw.githubusercontent.com/MikeGawi/ePiframe/master/install.sh
+sudo bash install.sh
+rm install.sh
 ```
-Move to [next steps](#next-steps)
 
-### Manual
+The script:
+* installs the system packages (ImageMagick, dcraw, WebP tools, fbi, git, ...),
+* clones the latest ePiframe release into `~/ePiframe`,
+* creates its Python environment with [uv](https://docs.astral.sh/uv/) (in `~/ePiframe/.venv`, the system Python
+  is not changed; prebuilt packages from [piwheels](https://www.piwheels.org/) on 32-bit Raspberry Pi OS),
+* downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
+* enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
+  reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
+* installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
+  [Google Drive](#google-drive-source) setup and shows the next steps.
+
+Options (`sudo ./install.sh --help` in the ePiframe folder):
+
+| Option | |
+|---|---|
+| `--update` | [update](#update) the installation |
+| `--uninstall` | [remove](#uninstalling) the service (the ePiframe folder stays) |
+| `--plugins` | install the Python packages of the [plugins](#plugins) |
+| `--next-steps` | show the steps after the installation |
+| `--path DIR` | installation folder (default: `~/ePiframe`) |
+| `--user NAME` | user who owns the files and runs the service (default: the user who ran `sudo`) |
+| `--branch REF` | release tag or branch to install (default: the latest release) |
+| `--yes` | don't ask, take the default answers |
+| `--no-hardware` | not a Raspberry Pi (e.g. a PC for plugin development): skip the Raspberry Pi checks, SPI/I2C and the GPIO packages |
+
+The installation log is in `/tmp/epiframe-install.*.log` (kept when something fails).
+
+Move to [next steps](#next-steps).
+
+### Install the DEB package
+
+Download the package for your system from the [releases page](https://github.com/MikeGawi/ePiframe/releases):
+`armhf` for 32-bit Raspberry Pi OS (also the Raspberry Pi Zero), `arm64` for 64-bit Raspberry Pi OS. Then:
+```
+sudo apt install ./epiframe_<version>_<architecture>.deb
+```
+
+The package uses the standard system places and runs as its own `epiframe` user:
+
+| | |
+|---|---|
+| `/opt/epiframe` | the code, the display libraries and the Python environment (created while the package is configured) |
+| `/etc/epiframe` | `config.cfg` |
+| `/var/lib/epiframe` | photos, logs, the photo and statistics databases, users, `plugins/` |
+
+The `epiframe` command runs as the `epiframe` user (through `sudo` for other users), in `/var/lib/epiframe`:
+relative paths in the configuration and file arguments of the commands are relative to it.
+
+Move to [next steps](#next-steps).
+
+**_NOTE_** - `install.sh` and the DEB package don't mix: remove one installation before installing the other
+(the package warns about a service left by `install.sh`). After `install.sh --uninstall` run `hash -r` (or log in
+again): the shell remembers the removed `/usr/local/bin/epiframe` instead of the package's `/usr/bin/epiframe`.
+
+### Manual installation
 
 <details>
 <summary>Click to expand</summary>
 
-* Install APTs:
-```
-sudo apt-get install imagemagick webp rrdtool dcraw libatlas-base-dev python3 python3-pip RPi.GPIO fbi
-```
-* Install PIPs:
-```
-sudo -H pip3 install -r requirements.txt
-```
-* Download ePiframe ZIP file (or use [git](https://github.com/MikeGawi/ePiframe)) and extract it to *path*:
-```
-cd <path>
-wget -q https://github.com/MikeGawi/ePiframe/archive/master.zip -O ePiframe.zip
-unzip -q ePiframe.zip
-cp -r ePiframe-master/* .
-rm -r ePiframe-master/ ePiframe.zip
-chmod +x *.py
-```
-* Download Waveshare ZIP file (or use [git](https://github.com/waveshare/e-Paper)) and extract all RasPi Waveshare display libraries to *lib* inside *path*:
-```
-cd <path>
-wget -q https://github.com/waveshare/e-Paper/archive/master.zip -O waveshare.zip
-unzip -q waveshare.zip
-cp -r e-Paper-master/RaspberryPi_JetsonNano/python/lib .
-rm -r e-Paper-master/ waveshare.zip
-sudo chown -R pi ..
-```
-* Download Pimoroni ZIP file (or use [git](https://github.com/pimoroni/inky)) and extract all RasPi Pimoroni display libraries to *lib* inside *path*:
-```
-cd <path>
-wget -q https://codeload.github.com/pimoroni/inky/zip/refs/heads/main -O pimoroni.zip
-unzip -q pimoroni.zip
-cp -r inky-main/library/inky/ lib/
-rm -r inky-main/ pimoroni.zip
-sudo chown -R pi ..
-```
-* Enable SPI support:
-```
-sudo raspi-config
-```
-Go to *Advanced Options -> SPI* and choose *Yes* for both questions then select *Finish* to exit *raspi-config*
+`install.sh` is the reference for these steps (it is a readable bash script).
 
-Reboot ePiframe device to start enabled SPI support.
-
-* Install ePiframe service
-  * replace paths
-	```
-	sed 's/EPIEPIEPI/'$(pwd | sed 's_/_\\/_g')'\//g' misc/ePiframe.service.org > ePiframe.service
-	```
-  * enable service
-	```
-	sudo systemctl enable `pwd`/ePiframe.service
-	```
-
-Move to [next steps](#next-steps)
+* Install the system packages:
+```
+sudo apt install git ca-certificates curl imagemagick webp dcraw fbi python3
+# on a Raspberry Pi
+sudo apt install liblgpio1
+# on 64-bit Raspberry Pi OS (packages built from source)
+sudo apt install gcc python3-dev swig liblgpio-dev
+```
+* Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+* Get ePiframe (use the latest release tag, see the [releases page](https://github.com/MikeGawi/ePiframe/releases))
+  and create its Python environment:
+```
+git clone --branch <release tag> https://github.com/MikeGawi/ePiframe.git ~/ePiframe
+cd ~/ePiframe
+uv sync --locked --no-dev --python /usr/bin/python3
+```
+  On 32-bit Raspberry Pi OS the packages come prebuilt from piwheels; install the system libraries they need:
+  `sudo apt install $(.venv/bin/python scripts/piwheels_apt.py)`.
+* Copy the display libraries into `lib/` (`WAVESHARE_COMMIT` and `INKY_COMMIT` in `install.sh` are the tested versions):
+  `RaspberryPi_JetsonNano/python/lib/waveshare_epd` of [Waveshare e-Paper](https://github.com/waveshareteam/e-Paper)
+  to `lib/waveshare_epd`, and `inky` of [Pimoroni Inky](https://github.com/pimoroni/inky) to `lib/inky`.
+* Enable SPI (and I2C for Pimoroni Inky) with `sudo raspi-config` (*Interface Options*) and add your user to the
+  `spi`, `gpio`, `i2c`, `video` and `tty` groups: `sudo usermod -a -G spi,gpio,i2c,video,tty $USER`.
+* Install the service: fill in your user and the ePiframe folder in `misc/ePiframe.service.org`, save it as
+  `/etc/systemd/system/ePiframe.service` and enable it:
+```
+sed -e "s|@USER@|$USER|g" -e "s|@DIR@|$HOME/ePiframe|g" misc/ePiframe.service.org | sudo tee /etc/systemd/system/ePiframe.service
+sudo systemctl daemon-reload
+sudo systemctl enable ePiframe.service
+```
+* Copy `src/epiframe/config/config.default` to `config.cfg` in the ePiframe folder and use
+  `~/ePiframe/.venv/bin/epiframe` (run it in the ePiframe folder) as the `epiframe` command.
+* Reboot, the restart button of the WebUI and HDMI displays need the rules of `sudoers_rules` in `install.sh`
+  in `/etc/sudoers.d/`.
 
 </details>
 
+### Upgrading from ePiframe 1.x
+
+ePiframe 2.0 can't update a 1.x installation in place (`install.sh --update` refuses a 1.x folder). The steps in
+short; the full guide is in [docs/MIGRATION.md](docs/MIGRATION.md):
+
+* Install ePiframe 2.0 into a new folder, or on a fresh card with Raspberry Pi OS Bookworm / Trixie (ePiframe 1.x
+  ran on older systems, which ePiframe 2.0 doesn't support).
+* Copy the 1.x `config.cfg` and `misc/users.db`:
+  * `install.sh`: to the same places in the new folder (`~/ePiframe/config.cfg`, `~/ePiframe/misc/users.db`);
+  * DEB package: `config.cfg` into `/etc/epiframe`, `users.db` into `/var/lib/epiframe` (owner `epiframe`).
+
+  Both are upgraded automatically: missing options get their defaults, the Google Photos options are dropped, old
+  users get API keys. Check the paths in `config.cfg` (e.g. absolute `/home/pi/ePiframe/...` paths) and run
+  `epiframe check-config`.
+* Google Photos is not supported anymore: use the [Local Source](#local-source), the
+  [Google Drive Source](#google-drive-source) or a plugin.
+* Plugins need their versions for the Plugin API v2.
+* The Telegram bot answers only the chats in `[Telegram bot]->chat_id`; in 1.x an empty list allowed everybody.
+* Command line options became [commands](#command-line): `./ePiframe.py --test` is now `epiframe test`.
+
 ## Next steps
 
-* Connect display to Raspberry Pi
-* [Activate](#google-photos) ePiframe token and credentials for using Google Photos API and/or use local source option
-* Configure ePiframe with [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file inside installation path
-* Check configuration with ```./ePiframe.py --check-config```
-* Do a test with ```./ePiframe.py --test``` without sending photo to display
-* Do a test with ```./ePiframe.py --test-display``` to test display
-* Reboot ePiframe device to automatically run frame
+* Connect the display (and reboot if the installer enabled SPI/I2C).
+* Put photos into the [local folder](#local-source) (`photos` in the ePiframe folder by default; DEB package:
+  `/var/lib/epiframe/photos`) or set up [Google Drive](#google-drive-source) with `epiframe setup-drive`.
+* Configure ePiframe in `config.cfg` (`~/ePiframe/config.cfg`, DEB package: `/etc/epiframe/config.cfg`): the
+  photo source and the [display](#display) at least. Every option is described in the file; the
+  [WebUI](#web-user-interface) settings pages show the same help.
+* Check the configuration: `epiframe check-config`.
+* Test it without the display: `epiframe test` (gets and converts a photo), then with the display:
+  `epiframe test-display`.
+* Start the frame: `sudo systemctl start ePiframe` (it starts on boot too).
 * Enjoy your ePiframe!
 
-## Local Source
+## Photo sources
 
-ePiframe can pull photos from a local folder (or subfolders recursively) specified in the configuration. This option is good for offline devices and when folder is synced with external sources. 
+Several sources can be enabled at once; the photos of all of them are filtered and ordered together. Photos are
+indexed in a database (`photos.db`), so big libraries (hundreds of thousands of photos) work even on a Raspberry
+Pi Zero: the full scans run in the background at a low priority and the frame shows the photos indexed so far
+(see `epiframe index` in [Command line](#command-line)).
 
-**_NOTE_** - Local Source can be the only one or one of the photo sources enabled along with other possible options.
+### Local Source
 
-The script will check the configured location looking for images according to extensions (case-insensitive). It will also collect the modification time used for photo sorting and filtering.
+ePiframe can pull photos from a local folder (and its subfolders) set in `[Sources]->local_path`. This option is
+good for offline devices and when the folder is synced with external sources.
 
-### Cloud sync
+Photos are recognized by their extension (case-insensitive, all formats including RAW; videos are skipped) and
+sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
+a full scan runs once a day.
 
-As proposed by [@spn91](https://github.com/spn91) the Local Source folder can be used to synchronize with nearly every cloud storage using external software [Rclone](https://rclone.org/)
+#### Cloud sync
 
-### Other sources
+As proposed by [@spn91](https://github.com/spn91) the local folder can be synchronized with nearly every cloud
+storage using [Rclone](https://rclone.org/).
 
-It is possible to download photos to a local storage (and use them by ePiframe) from several image hosting sites using 3rd party software:
+#### Other sources
+
+Photos from several image hosting sites can be downloaded to the local folder with 3rd party software:
 
 * [gallery-dl](https://github.com/mikf/gallery-dl) - a command-line program to download image galleries and collections from DeviantArt, Flickr, Instagram, Pinterest and many more
 * [iCloud Photos Downloader](https://github.com/icloud-photos-downloader/icloud_photos_downloader) - a command-line tool to download all your iCloud photos
 
-### Pre-process photos
+#### Pre-process photos
 
-If you want photos to be pre-processed and ready for display in the frame (to save resources during conversion or to convert them earlier, on another device), this is possible using the `--convert` option command in [ePiframe commands](#command-line) and disabling conversion in [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) by switching the `convert` flag off.
+Photos can be converted for the display in advance (to save the Raspberry Pi's time or to convert them on
+another computer) with the `epiframe convert` [command](#command-line); then switch `[Image]->convert` off.
 
-## Google Photos
+### Google Drive Source
 
-ePiframe needs to have credentials and *access token* to access Google Photos of Google account in an unsupervised way when Google Photos source is enabled in the configuration. For this You need to activate Google Photos API for the account used by ePiframe and configure application in Google Cloud Console.
+ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos is kept on the frame; a photo is downloaded when it is about to be shown.
 
-**_NOTE_** - Google Photos can be the only one or one of the photo sources enabled along with other possible options.
+**_NOTE_** - When the frame is offline, photos found before are still listed, but only local ones can be shown.
 
-Usually You will be asked to do that after [automatic installation](#automatic) and there are two ways to do that: with the ePiframe Activation Tool website with visual guide or in the console but if not already done, here are the steps needed on Google Cloud Console:
+The easiest way is the setup tool, which shows the steps below with direct links, stores the key file (readable only by its owner), checks that every folder can be read (explaining what is wrong if not) and saves the configuration:
 
-<details>
-<summary>Click to expand</summary>
-
-* Create new or use an existing Google account for **ePiframe** and log in. 
-* Go to [Google Cloud Console](https://console.cloud.google.com/).
-* Click on *Select a project*.
-* Click on *NEW PROJECT* 
-* Put *ePiframe* in the *Project name* field and click *CREATE* You have created **ePiframe** project! 
-* Now select *ePiframe* project by clicking on it 
-* Click *APIs & Services* in the panel on the left hand side and pick *Library* 
-* Search for *Photos* and then click *Photos Library API* 
-* Click on *ENABLE*. Now You have given Your **ePiframe** project support to Google Photos API 
-* Go to *Credentials* in the panel on the left hand side under *APIs & Services* and click *CONFIGURE CONSENT SCREEN* 
-* Choose *External* and click *CREATE* 
-* Put *ePiframe* in the *App name* field, type Google email used for Your **ePiframe** where necessary, scroll down and click on *SAVE AND CONTINUE* three times until You get to **Summary**. 
-* Click *BACK TO DASHBOARD*. Your application consent screen is ready! 
-* Click on *PUBLISH APP* in *Oauth consent screen* section under *APIs & Services* to publish Your application 
-* Click on *+CREATE CREDENTIALS* and choose *OAuth client ID* 
-* Pick *Desktop app* as *Application type* and put *ePiframe* in the *Name* field. Click *CREATE* 
-* You have created OAuth client for Your **ePiframe**! Click on *DOWNLOAD JSON* to download JSON formatted credentials file 
-* You can always get it from the *Credentials* dashboard by clicking download icon in *Actions* column of Your desired Client ID 
-
-Now go to next steps for ePiframe activation.
-
-</details>
-
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/actweb.png" width="200">
-
-#### Activate from ePiframe device
-
-If not already done during [automatic installation](#automatic) start the ePiframe Activation Tool with `./install.sh --activate` command in the main path and follow the instructions.
-
-You can choose if You want to activate on website with visual guide or in the console.
-
-#### Activate from other device
-
-It is possible to activate the access to Google Photos API for ePiframe on any other device with Python 3.
-
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/actcon.png" width="200">	
-	
-You need to have these prerequisites installed:
 ```
-sudo -H pip3 install -I --upgrade google-api-python-client google-auth-httplib2 google-auth-oauthlib
+epiframe setup-drive          # in the console (give the path of the key file, or paste the whole file)
+epiframe setup-drive --web    # in a browser on another computer (a one-time link is printed)
 ```
-	
-Then:
-* ```wget https://raw.githubusercontent.com/MikeGawi/ePiframe/master/activate.py && chmod +x activate.py && ./activate.py```
-* Only console mode is possible as there are too many dependencies needed for website mode
-* Script will produce *token.pickle* and *credentials.json* files
-* Copy these files to ePiframe device inside installation path (using [*rsync*](https://ss64.com/bash/rsync.html) or [*scp*](https://ss64.com/bash/scp.html))
 
-### Weather Stamp
+The WebUI has the same setup on its *Drive* page (*Settings → Sources → Set up Google Drive*).
 
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/weather.gif" width="400">
+Manual setup:
 
-ePiframe can show  weather stamp (icon + temperature) in defined frame corner, color and size. The weather information is taken from [OpenWeather](https://openweathermap.org/api) according to [Maps.ie](https://www.maps.ie/coordinates.html) coordinates. You need to set up some values in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file.
+1. In the [Google Cloud console](https://console.cloud.google.com/) create a project (or use an existing one) and enable the **Google Drive API** for it.
+2. In *IAM & Admin → Service Accounts* create a service account (no roles needed), open it, go to *Keys → Add key → Create new key → JSON* and download the key file.
+3. Copy the key file to the frame, e.g. as `drive_key.json` in the ePiframe folder (DEB package: `/var/lib/epiframe`, readable by the `epiframe` user). Keep it private: anyone with this file can read the folders shared with the service account.
+4. In Google Drive share each photo folder with the service account e-mail (`...@<project>.iam.gserviceaccount.com`, it is in the key file as `client_email`) with *Viewer* access.
+5. In `config.cfg` set `use_drive=1`, `drive_folders` to the folder link (or ID; several folders separated with commas) and `drive_key_file` to the key file path, then run `epiframe check-config`.
+
+Photos are recognized by their type (or extension, for RAW files) and sorted/filtered by the time they were taken (EXIF), or by their modification time when it is unknown. Changes in Drive are picked up incrementally (Drive Changes API), so a large library is not listed again on every refresh. The [interval multiplication](#configuration) hot word can be put in the file description in Drive (*File information → Details → Description*).
+
+**_NOTE_** - Google Photos doesn't sync to Google Drive anymore, so upload the photos straight to the shared Drive folder.
+
+## Weather Stamp
+
+<img align="right" src="docs/assets/weather.webp" width="400">
+
+ePiframe can show a weather stamp (icon + temperature) in a chosen corner, color and size. The weather information is taken from [OpenWeather](https://openweathermap.org/api) for the given coordinates.
 
 To get the needed values:
-* Create an account in [Open Weather Map API](https://home.openweathermap.org/users/sign_up)
-* Sign in to OpenWeather account
-* Go to _Profile->My API Keys_, copy the generated API key and put it in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file under ```[Weather]->apikey``` value
-* Now go to [Maps.ie](https://www.maps.ie/coordinates.html)
-* Find desired GPS coordinates for the weather information by location, ZIP code or simply click it on the map
-* Copy Longtitude and Lattitude values and put them in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file under ```[Weather]->lon``` and ```[Weather]->lat``` values
-* Enable ```[Weather]->show_weather=1``` flag in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file and set other weather stamp parameters like size, position and color
-* Now the weather stamp will appear on the photo after next frame update
+* Create an account in [OpenWeather](https://home.openweathermap.org/users/sign_up) and sign in
+* Go to _Profile → My API Keys_ and copy the generated API key to `[Weather]->apikey`
+* Find the coordinates of the place, e.g. on [Maps.ie](https://www.maps.ie/coordinates.html), and put them in `[Weather]->lat` and `[Weather]->lon`
+* Enable `[Weather]->show_weather=1` and set the other weather stamp options (size, position and color)
+* The weather stamp appears on the photo after the next photo change
 
-**_NOTE_** - To troubleshoot OpenWeather API key issues and connectivity check the [tools/testWeatherAPI.py](https://github.com/MikeGawi/ePiframe/blob/master/tools/testWeatherAPI.py) tool.
+**_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
 
-### Telegram Bot
+## Telegram Bot
 
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/tg.gif" width="200">
+<img align="right" src="docs/assets/tg.webp" width="200">
 
-ePiframe can optionally be controlled by a Telegram Bot and expose some basic commands to control the frame. Implementation uses [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI) and is a persistent thread running when ePiframe is online. You need to set up some values in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file.
+ePiframe can be controlled by a Telegram bot ([pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI)), which runs in the ePiframe service.
 
-To get the needed values:
+To set it up:
 * Create a [Telegram](https://telegram.org/) account on any device
-* Talk to [Bot Father](https://telegram.me/BotFather) - father of all bots
-* Create a new bot with ```/newbot``` command, set name ```ePiframeBot``` and username ```ePiframeBot``` (add some numbers at the end to make it unique or use other username)
-* BotFather will present _HTTP API token_, copy it and put in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file under ```[Telegram bot]->token```
-* You can set other bot options with _BotFather_ (i.e. description, image, if bot can be in group, etc.) but set up the possible commands by ```/mybots``` command, choose the _ePiframeBot_, then click _Edit Bot->Edit Commands_ and paste:
-	```
-	start - Show help
-	help - Show help
-	ping - Ping frame
-	echo - Say # text
-	status - Show frame status
-	reboot - Reboot frame
-	when - Show next update time
-	next - Trigger frame update
-	current - Show current photo
-	original - Show current original photo
-	longer - Display current photo # times longer	
-	```
-	Now the commands will be visible in the Telegram App as a list.
-* Enable ```[Telegram bot]->use_telebot=1``` flag in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file
-* [Restart](#service-control) ePiframe service and from now on sending commands to ePiframe bot (search in Telegram App for username set in _BotFather_) will control the frame
+* Talk to [BotFather](https://telegram.me/BotFather) - father of all bots
+* Create a new bot with the `/newbot` command, e.g. name `ePiframeBot` and username `ePiframeBot` (add some numbers at the end to make it unique or use another username)
+* BotFather presents the _HTTP API token_; you can set other bot options there too (description, image, groups, ...). The list of commands is registered by ePiframe itself when the bot starts and appears in the Telegram app menu
+* Run `epiframe test-telegram` and enter the token: it checks the token and the connection. Then search in the Telegram app for the bot's username and write anything to it (from each chat that should control the frame, e.g. a private chat and a group). The bot answers with the id of the chat. Stop the test with Ctrl+C and let it save the token and the chat ids (it also enables the bot)
+* Or do it by hand: put the token in `[Telegram bot]->token`, enable `[Telegram bot]->use_telebot=1` and put the chat ids in `[Telegram bot]->chat_id` (comma separated). Without chat ids the running bot answers every chat with its id
+* [Restart](#service-control) the ePiframe service; from now on the commands sent from the allowed chats control the frame
 
-**_NOTE_** - To troubleshoot Telegram bot token key issues and connectivity check the [tools/testTelegramBot.py](https://github.com/MikeGawi/ePiframe/blob/master/tools/testTelegramBot.py) tool.
+The bot understands these commands:
+```
+start - Show help
+help - Show help
+ping - Ping frame
+echo - Say # text
+status - Show frame status
+reboot - Reboot frame
+when - Show next update time
+next - Trigger frame update
+current - Show current photo
+original - Show current original photo
+longer - Display current photo # times longer
+```
+A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
 
-**_❗ IMPORTANT ❗_** - You can limit number of users/groups that can control the ePiframe bot (all bots are public and accessible by others!) by setting ```[Telegram bot]->chat_id``` list in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) - that will allow only the defined chat ids to control bot. To get chat id use the tool above.
+**_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 
-### Web User Interface
+**_❗ IMPORTANT ❗_** - All bots are public and anybody can find them, so only the chats listed in `[Telegram bot]->chat_id` can control the frame. With an empty list nobody can (the bot only answers with the chat id); this is a change from ePiframe 1.x, where an empty list allowed everybody.
 
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/web.gif" width="400">
+## Web User Interface
 
-ePiframe can optionally be controlled by a web user interface under defined network port. Implementation uses [Flask](https://flask.palletsprojects.com/) and is a persistent thread running when ePiframe is online. You need to set up some values in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file.
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="docs/assets/web-dark.webp">
+	<img align="right" src="docs/assets/web-light.webp" width="400" alt="ePiframe WebUI: home, logs, stats, settings, tools, plugins and API pages">
+</picture>
+
+ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htmx](https://htmx.org/)), which runs in the ePiframe service:
+
+* **Home** - the current photo (original and as displayed), upload a photo to show it, *Show Next Photo*
+* **Logs** - the log, following new lines, download
+* **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
+* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
+* **Tools** - next photo, restart the service, reboot, power off
+* **Plugins** - the plugins' settings and execution order, and their own pages
+* **API** - the REST API documentation (see [API](#api))
+* The status bar shows the state of the frame, the next photo change and the system values; light and dark theme (`[Web interface]->dark_theme`)
 
 To configure:
-* Enable ```[Web interface]->use_web=1``` flag in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file
-* Set IP address in ```[Web interface]->web_host``` option in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file. Set ```0.0.0.0``` for hosting on all possible public IP addresses.
-* Set port in ```[Web interface]->web_port``` option in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file. Set port value between 1-65535 that You want to have WebUI hosted under. Sometimes it is needed to [have this port open in the Firewall](https://pimylifeup.com/raspberry-pi-ufw/).
-* [Restart](#service-control) ePiframe service and from now on under given IP address and port (*http://[ip]:[port]/*), You'll be able to control the frame.
+* Enable `[Web interface]->use_web=1`
+* Set the address in `[Web interface]->web_host` (`0.0.0.0` for all addresses of the frame) and the port in `[Web interface]->web_port` (80 by default: the service may use ports below 1024). Sometimes the port needs to be [open in the firewall](https://pimylifeup.com/raspberry-pi-ufw/).
+* [Restart](#service-control) the ePiframe service, then open *http://[address of the frame]:[port]/* in a browser
 
-**_NOTE_** - To troubleshoot WebUI IP, port issues and connectivity check the [tools/testWebUI.py](https://github.com/MikeGawi/ePiframe/blob/master/tools/testWebUI.py) tool.
+**_NOTE_** - `epiframe test-web` checks the address and the port (valid, free, allowed), offers to save them and enable the WebUI, and then serves the real WebUI until Ctrl+C - to troubleshoot the address, the port and the connectivity before the service runs it. Stop the ePiframe service first when the WebUI is already enabled (the port is taken by it). Outside the service a port below 1024 needs root.
 
-**_NOTE_** - Keep in mind that any port number below 5000 needs root privilleges to be possible to assign.
+### WebUI Users
 
-#### WebUI Users
+The WebUI can be protected with user names and passwords: create users (one or more) with `epiframe users`.
 
-It is possible to secure Web User Interface of ePiframe with usernames and passwords. You need to create a user (multiple possible) with ```./ePiframe.py --users``` [command](#command-line).
+**_NOTE_** - With at least one user the WebUI asks to log in, and the API needs a key. Deleting all users opens both for everyone again.
 
-**_NOTE_** - Keep in mind that even one account added to the ePiframe users will block the Web Interface until successfull authentication. Deleting all users will unblock it for everyone.
+### API
 
-#### API
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
-It is possible to control ePiframe from a simple API and even secure it with authentication keys. It is not needed to have the key but in case You need to secure API calls create a user (multiple possible) with ```./ePiframe.py --users``` [command](#command-line). Every user has an API key generated automatically which You then get in the same command tool.
+* *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
+* `/api-docs/public` - the same documentation without logging in
+* `/api/openapi.json` - the [OpenAPI](https://www.openapis.org/) document, e.g. for client generators
 
-**_NOTE_** - Keep in mind that even one account added to the ePiframe users will block the Web Interface until successfull authentication or API key authentication. Deleting all users will unblock it for everyone.
+[ePiframe API](docs/API.md) describes the authentication and has examples.
 
-**_NOTE_** - The users database created in previous ePiframe versions doesn't need to be updated, recreated or modified as it will be updated automatically to the newest version and with no data lost. Old users will have their keys generated automatically.
+## Plugins
 
-[ePiframe API](https://github.com/MikeGawi/ePiframe/blob/master/docs/API.md)
+ePiframe supports plugins that anybody can write: new photo sources, photo processing, API endpoints, buttons and pages in the WebUI, background threads. See [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for the documentation, a tutorial, examples and the list of available plugins.
 
-### Plugins
+To install a plugin:
+1. Copy (or `git clone`) its folder into the plugins folder: `~/ePiframe/plugins` (DEB package: `/var/lib/epiframe/plugins`, as the `epiframe` user: `sudo -u epiframe git clone ...`). The folder name may contain letters, digits and `_` only.
+2. If it has a `requirements.txt`, install its Python packages: `sudo ~/ePiframe/install.sh --plugins` (DEB package: `sudo dpkg-reconfigure epiframe`). Never use `sudo pip3 install`: ePiframe doesn't see the system Python packages.
+3. [Restart](#service-control) the ePiframe service and set the plugin up on the *Plugins* page of the WebUI (or in its `config.cfg`).
 
-ePiframe supports custom plugins that can be created by anyone and can enhance *ALL* ePiframe functions (or even more). Check [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for more information, documentation, examples, tutorial and available plugins list.
+**_NOTE_** - ePiframe 2.0 uses the Plugin API v2: plugins written for ePiframe 1.x must be updated (a plugin that can't be loaded is skipped with an error in the log, the frame keeps working).
 
-#### Plugins execution order
-
-Some plugins, especially the ones that do visual changes to the photo, can overlap each other, e.g. a frame can be drawn on the information displayed on the photo. To avoid that it is possible to manually change the plugins execution order in the *plugins* folder *order.cfg* file, that will be populated after the first ePiframe run with new plugins. You can manually change the lines to adapt the order for the configuration or do that in *Plugins-Execution Order* menu in ePiframe WebUI.
+**_NOTE_** - Plugins that change the photo can overlap each other (e.g. a frame drawn over the information on the photo). Their execution order is kept in `plugins/order.cfg` and can be changed on the *Plugins* page of the WebUI (*Execution order*).
 
 ## Update
-### Update Automatically
 
-Since [ePiframe v0.9.6 beta](https://github.com/MikeGawi/ePiframe/releases/tag/v0.9.6-beta) [#10](https://github.com/MikeGawi/ePiframe/issues/10)
-
-Use *install.sh* script:
+**install.sh** - in the ePiframe folder:
 ```
-cd [Your ePiframe path]
-wget https://raw.githubusercontent.com/MikeGawi/ePiframe/master/install.sh -O install_update.sh
-chmod +x install_update.sh
-./install_update.sh --update
-rm install_update.sh
+sudo ./install.sh --update
 ```
+It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. `--branch REF` switches to another release tag or branch, e.g. `--branch master` for the newest development version.
 
-**_NOTE_** - Since [ePiframe v0.9.6 beta](https://github.com/MikeGawi/ePiframe/releases/tag/v0.9.6-beta) [#8](https://github.com/MikeGawi/ePiframe/issues/8) ePiframe has a [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file backward compatibility. That means that any existing configuration file can be used in the newer version of ePiframe and non-existing configuration properties will be set to default values.
+**_NOTE_** - The update stops when files of the ePiframe code were changed (it would overwrite them): save them elsewhere and undo the changes. When the update fails after stopping the service, it shows how to continue.
 
-### Update Manually
+**DEB package** - download the new package and install it the same way: `sudo apt install ./epiframe_<version>_<architecture>.deb`.
 
-<details>
-<summary>Click to expand</summary>
-	
-* Save Your [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file in other location.
-* Save Your *credentials.json* file in other location. It may be under different name specified in the ```[Credentials]->cred_file``` entry in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file.
-* Save Your *token.pickle* file in other location. It may be under different name specified in the ```[Credentials]->pickle_file``` entry in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file.
-* Save Your *misc/users.db* file in other location.
-
-</details>
-
-[Uninstall](#uninstalling), [install](#installation) ePiframe again and copy back all files from previous steps.
-
-**_NOTE_** - Since [ePiframe v0.9.6 beta](https://github.com/MikeGawi/ePiframe/releases/tag/v0.9.6-beta) [#8](https://github.com/MikeGawi/ePiframe/issues/8) ePiframe has a [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) configuration file backward compatibility. That means that any existing configuration file can be used in the newer version of ePiframe and non-existing configuration properties will be set to default values.
+**_NOTE_** - The configuration is backward compatible: an older `config.cfg` works with a newer ePiframe, new options get their default values.
 
 ## Uninstalling
-### Automatic
 
-Use *install.sh* script:
+**install.sh** - in the ePiframe folder:
 ```
-cd [Your ePiframe path]
-./install.sh --uninstall
+sudo ./install.sh --uninstall
 ```
-Move to [next steps](#next-steps-1)
+It stops and removes the service, the `epiframe` command and the sudoers rule. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
 
-### Manual
+**DEB package** - `sudo apt remove epiframe` keeps the configuration and the data (`/etc/epiframe`, `/var/lib/epiframe`); `sudo apt purge epiframe` removes them too.
 
-<details>
-<summary>Click to expand</summary>
-
-```
-sudo systemctl stop ePiframe.service
-sudo systemctl disable ePiframe.service
-```
-Move to [next steps](#next-steps-1)
-
-</details>
-
-### Next steps
-
-* Whole ePiframe code is in the directory where it was installed so delete it if not needed
-* All dependecies installed for ePiframe are [here](#manual)
+**_NOTE_** - An HDMI screen keeps showing the last photo (the image viewer stays): reboot, or stop it with `sudo pkill fbi`.
 
 ## Configuration
 
-* Configure ePiframe with [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file inside installation path. Just one file and with lots of descriptions. The service restart is needed only for all service related features (i.e. WebUI, Telegram Bot, etc.) and it's indicated in the config file, the other settings are loaded per run/refresh
-* **__ALWAYS__** check configuration with ```./ePiframe.py --check-config```
+* ePiframe is configured in one file, `config.cfg` (`~/ePiframe/config.cfg`, DEB package: `/etc/epiframe/config.cfg`), with a description of every option ([the defaults](src/epiframe/config/config.default)). The same options with the same help are on the *Settings* pages of the WebUI.
+* Most settings are read for each photo change; the options that need a service restart (e.g. the WebUI, the Telegram bot) say so.
+* Switches take `1` (on) or `0` (off); `on`/`off`, `yes`/`no` and `true`/`false` are understood too (any case) and saved as `1`/`0`.
+* **__ALWAYS__** check the configuration with `epiframe check-config`.
 
-**_NOTE_** - Interval multiplication option which can prolong the photo display time, uses *hot word* (i.e. *hotword #*, where # is interval multiplicator value) in the **photo description** field. You can change this attribute only for your own photos or for all *only* when you're an owner of the album. It's description in the photo information panel not photo comment. Comments are inacessible from Google Photos level (unfortunately) as [are stored in different database](https://support.google.com/photos/thread/3272278?hl=en) 😟
-
-**_NOTE_** - Interval multiplication is also possible for photos from local source. The comment (i.e. *hotword #*, where # is interval multiplicator value) can be added with ImageMagick tool by ```convert <photo_name> -set comment <comment> <photo_name>``` and checked with ```convert <photo_name> -format "%c" info:```
+**_NOTE_** - The interval multiplication option can prolong the display time of a photo: put the *hot word* and a number (e.g. `Frame 3`, `[Display]->interval_mult_hotword`) in the photo comment (Google Drive: the file description). The comment can be added with ImageMagick: `convert <photo> -set comment "Frame 3" <photo>`, and checked with `convert <photo> -format "%c" info:`.
 
 ### Display
 
-Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but now it supports Pimoroni inky e-paper any HDMI (there are also e-Paper HDMI displays) or Composite screens. [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) is used for that, and it works with Desktop or CLI (console) OS versions. 
+Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but now it supports Pimoroni Inky e-Paper displays and any HDMI (there are also e-Paper HDMI displays) or Composite screen.
 
 #### Waveshare
 
-* Enable SPI (display_type) in configuration and set screen width and height
-* Set e-Paper type to Waveshare (epaper_type) and color schema (epaper_color), e.g. BW, 7 colors, BW+Yellow, etc.
-* Set Waveshare display package name (display) from [Waveshare codes](https://github.com/waveshare/e-Paper) that was previously tested (and worked), e.g. epd7in5_V2, epd5in65f, epd5in83bc, etc.
-* Test ePiframe from SSH with ```sudo ./ePiframe.py```
-* If all good then ePiframe service will work now with the display
+* Set `display_type` to SPI and the screen width and height (`[Image]->image_width`, `image_height`)
+* Set `epaper_type` to Waveshare and the color schema (`epaper_color`), e.g. BW, 7 colors, BW+Yellow, etc.
+* Set the Waveshare display module (`display`) from the [Waveshare library](https://github.com/waveshareteam/e-Paper), e.g. epd7in5_V2, epd5in65f, epd5in83bc, etc.
+* Waveshare panels whose driver has the 4-gray mode (e.g. `epd7in5_V2` sold after 2023-10-24, `epd4in2_V2`, `epd2in9_V3`, `epd5in83_V2`) can show photos in black, white and two grays: set `epaper_color` to `4 grays` (the photo is dithered to four grays with the `convert_option` preset). The fast refresh and the partial refresh are not used in this mode: the status icons come with the next photo only.
+* Test it with `epiframe test-display`
 
 #### Pimoroni
 
-* Enable SPI (display_type) in configuration and set screen width and height
-* Set e-Paper type to Pimoroni (epaper_type) and color schema (epaper_color), e.g. BW, 7 colors, BW+Yellow, etc.
-* Set Pimoroni display package name (display) from [Pimoroni codes](https://github.com/pimoroni/inky) that was previously tested (and worked), e.g. phat, what, inky_uc8159, inky_ssd1683, etc.
-* Test ePiframe from SSH with ```sudo ./ePiframe.py```
-* If all good then ePiframe service will work now with the display
+* Set `display_type` to SPI and the screen width and height
+* Set `epaper_type` to Pimoroni and the color schema (`epaper_color`), e.g. BW, 7 colors, BW+Yellow, etc.
+* Set the Pimoroni display module (`display`) from the [Pimoroni library](https://github.com/pimoroni/inky), e.g. phat, what, inky_uc8159, inky_ssd1683, etc.
+* Test it with `epiframe test-display`
 
 #### HDMI
 
-* Enable HDMI (display_type) in configuration and set screen width and height
-* Set up if photo should be converted to grayscale and/or limit the color pallete with colors number setting
-* Check manually if the image appears with ```sudo fbi -vt <virtual terminal> -a <photo name>``` (Escape leaves imageviewer), where _virtual terminal_ is the number >= 0 (1 by default) that represents the terminal to be used. Usually the default setting should work but on some OS other values should be checked.  
-* Set up TTY option in configuration to the working virtual terminal number
-* Test ePiframe from SSH with ```sudo ./ePiframe.py```
-* If all good then ePiframe service will work now with the display
+* Set `display_type` to HDMI and the screen width and height
+* Set up if the photo should be converted to grayscale and/or limit the color palette with the colors number setting
+* The photo is shown with the [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) on a virtual terminal (`tty`, 1 by default); it works with the desktop and the Lite (console) system. Check it manually with `sudo fbi -vt <virtual terminal> -a <photo>` (Escape leaves the viewer) and set the working virtual terminal number in `tty`
+* `control_display_power` switches the screen off in the off hours
+* Test it with `epiframe test-display`
 
 ## Command line
 
-Main ePiframe script *ePiframe.py* is written in Python and can work from CLI, the ePiframe service daemon *ePiframe_service.py* just runs it without any arguments. But here are additional available commands helpful for tests and debugging:
+ePiframe is controlled with the `epiframe` command. Without a command it changes the photo now. The other commands help with the setup, tests and debugging (`epiframe <command> --help` describes a command):
 
-Syntax: ```ePiframe.py [option]```
-* ```--check-config``` - checks configuration file syntax
-* ```--test``` - tests whole chain: credentials, pickle file and downloads photo **but without** sending it to the display. Used to test configuration, photo filtering, etc
-* ```--test-display [file]``` - displays the photo ```file``` on attached display with current ePiframe configuration. If no file is provided the ```photo_convert_filename``` from the configuration is used. __Only__ converted photos should be put on display! Use ```--test-convert``` for that
-* ```--test-convert [file]``` - converts the photo ```file``` to configured ```photo_convert_filename``` with current ePiframe configuration. If no file is provided the ```photo_download_name``` from the configuration is used
-* ```--convert [source file] [target file or location]``` - converts the photo ```source file``` to target file or under specified location with current ePiframe configuration. Just convert, no thumbnails, no pre file. Used just to convert file to ePiframe quality. 
-* ```--no-skip``` - like ```--test``` but is not skipping to another photo, not marking photo as showed, etc.
-* ```--users``` - manage users for the WebUI: add, change passwords, delete, etc.
-* ```--help``` - show help
+* (no command) - changes the photo now: gets, converts and shows the next photo
+* `check-config` - checks the configuration file (and the configuration of the plugins)
+* `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
+* `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
+* `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
+* `redisplay` - converts and shows the original photo again
+* `prepare [--again]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot). The service runs it for every photo change and then shows the photo itself
+* `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
+* `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
+* `users` - manage users for the WebUI and the API: add, change passwords, show API keys, delete, etc.
+* `setup-drive [--web]` - set up the [Google Drive Source](#google-drive-source): shows the steps, stores the service account key, checks the access to the folders and saves the configuration; with `--web` the same in a browser on another computer (the key file is uploaded there; a temporary server with a one-time link printed in the console, it stops after saving or in 15 minutes)
+* `test-telegram` - test the [Telegram Bot](#telegram-bot) token and connection; the bot answers every chat that writes to it with the chat id; offers to save the token and the chat ids
+* `test-weather` - test the [Weather Stamp](#weather-stamp) OpenWeather API key and coordinates; offers to save them
+* `test-web` - check the [WebUI](#web-user-interface) address and port, offer to save them, then serve the WebUI until Ctrl+C
+* `service [web|telegram]` - run the [service](#service-control) in the terminal
+* `--help` - show help, `--version` - show the version
 
-**_NOTE_** - To not interfere with working ePiframe thread it's better to [stop](#service-control) the service before using commands.
+The command runs in the ePiframe folder (DEB package: `/var/lib/epiframe`) as the user of the frame, so relative paths in `config.cfg` work from anywhere; file arguments are relative to the current folder.
 
-## Debugging
+**_NOTE_** - ePiframe 1.x options (`--test`, `--check-config`, ...) are commands now: `epiframe test`, `epiframe check-config`, ...
 
-When ePiframe is not refreshing, it's a tragedy indeed. Check your wiring with display, check power supply, check internet connection and try to reboot the device. If that doesn't help:
-* Check logs for service and ePiframe script that are stored in configured ```log_files``` location
-* [Check configuration](#configuration)
-* Do a test with ```./ePiframe.py --test``` without sending photo to display and get detailed log on what is happening
-* Make sure that configured photo filtering is not narrowing too much, i.e. only one or no photos at all are filtered (test that in the step above)
-* Check ePiframe service status: ```sudo systemctl status ePiframe.service``` and [restart](#service-control) if not running
-* Sometimes changing a color preset can fix black screen problem as some photos react strange to image processing
-
-If problem still occurs, please create an issue here.
-
-**_NOTE_** - I've experienced some display issues like shadowing or distorted images when used bad or too weak power supplies so make sure you provide stable 5V/3A.
+**_NOTE_** - The display is never driven by two programs at once: a command that shows a photo waits until the service finishes its refresh (and the other way round).
 
 ## Service control
 
-ePiframe comes with a system service that is fully autonomic, automatic and cls-recovering. It can be left completely unsupervised, but it is possible to control it if needed, the same way as every service in Linux:
+ePiframe comes with a system service that starts on boot and recovers by itself. It can be left completely unsupervised, but it is possible to control it if needed, the same way as every service in Linux:
 ```
-#stop
-sudo systemctl stop ePiframe.service
-#start
-sudo systemctl start ePiframe.service
-#restart
-sudo systemctl restart ePiframe.service
+sudo systemctl stop ePiframe       # stop
+sudo systemctl start ePiframe      # start
+sudo systemctl restart ePiframe    # restart (also the Restart Service button of the WebUI)
+systemctl status ePiframe          # is it running?
 ```
 
-It is possible to start (for test purposes) only WebUI or TelegramBot thread from the service:
+The service runs `epiframe service` in the foreground and stops cleanly on SIGTERM (the last statistics are saved, the WebUI and the bot are stopped). It writes its log and the log of every photo change into the configured `log_files` (one process writes and rotates the file). The service owns the display: every photo change runs `epiframe prepare` as a separate process, which only gets and converts the photo, and the service then shows it (with the fast refresh if `fast_refresh` is enabled and the panel supports it; every `full_refresh_every`-th photo then gets the standard full refresh to clear the ghosting). Photo changes run one at a time: a request (e.g. *Next Photo* in the WebUI or the bot) that comes during a change waits and runs right after it. A photo change that hangs is stopped after the `slide_interval`, and a display refresh that hangs after 8 minutes (its stack is written to the log); the display is never left in the middle of a refresh. Full scans of big photo libraries are not part of a photo change: the service runs them as `epiframe index` in the background (see [command line](#command-line)); that job has no time limit but is stopped when it logs no progress for 10 minutes, and tried again later.
+
+The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
+
+It is possible to run the whole service, or (for test purposes) only the WebUI or the Telegram bot, in a terminal; it shows the log there too and stops with Ctrl+C:
 ```
-cd <Your ePiframe path>
-#stop first if running
-sudo systemctl stop ePiframe.service
-#WebUI
-./ePiframe_service.py start web
-#or TelegramBot
-./ePiframe_service.py start telegram
+sudo systemctl stop ePiframe    # stop it first if it is running
+epiframe service                # the whole service
+epiframe service web            # the WebUI only
+epiframe service telegram       # the Telegram bot only
 ```
 
-**_❗ IMPORTANT ❗_** - These services must be enabled in the configuration file!
+**_❗ IMPORTANT ❗_** - These services must be enabled in the configuration file! When they are enabled later, the running service starts them within a minute.
 
-**_NOTE_** - Service deamon is surpressing all output and errors by default. To disable that function use ```--debug``` flag at the end.
+**_NOTE_** - With only the WebUI or the bot, the photo changes only on request (e.g. *Next Photo*), not by the schedule.
 
-**_NOTE_** - Service will not show any errors if the configuration is wrong or the thread cannot be started. Check [debugging section](#debugging).
+**_NOTE_** - In a terminal a WebUI port below 1024 needs root (`sudo epiframe service web` runs it as the user of the frame, so use another port for the test or the service).
 
-**_NOTE_** - Keep in mind that any port number below 5000 needs root privilleges to be possible to assign (use ```sudo ./ePiframe_service.py ...```)
+## Debugging
+
+When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the display, the power supply and the internet connection, and try to reboot the device. If that doesn't help:
+* Check the log: *Logs* in the WebUI, or the file in `log_files` (`~/ePiframe/logs/ePiframe.log`, DEB package: `/var/lib/epiframe/logs/ePiframe.log`, readable with `sudo`). Errors of the service itself: `journalctl -u ePiframe`
+* [Check the configuration](#configuration)
+* Do a test with `epiframe test` without sending the photo to the display and read the detailed log of what is happening
+* Make sure that the photo filtering doesn't narrow too much, i.e. only one or no photos at all are left (test that in the step above)
+* Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
+* Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
+
+If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) with the log.
+
+**_NOTE_** - Display issues like shadowing or distorted images often come from bad or too weak power supplies, so make sure you provide a stable 5V/3A.
+
+### Known issues
+
+* **apt fails with "Failed to fetch" during the installation** - a package mirror refuses connections for a while (often over IPv6). Run the installer again later, or let apt use IPv4 only: `echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99force-ipv4`, or choose another mirror in `/etc/apt/sources.list`.
+* **Raspberry Pi Zero W loses Wi-Fi on Trixie** (WPA2 authentication timeouts) - the `firmware-nonfree ...+rpt3` update uses the wrong firmware for the Zero W. Point it to the Cypress firmware and keep the package from updating:
+  ```
+  sudo ln -sf ../cypress/cyfmac43430-sdio.bin "/lib/firmware/brcm/brcmfmac43430-sdio.raspberrypi,model-zero-w.bin"
+  sudo apt-mark hold firmware-brcm80211
+  sudo reboot
+  ```
+* **No picture on an HDMI screen connected after boot** - the Raspberry Pi doesn't enable a screen it didn't see at boot. Force the output in `/boot/firmware/cmdline.txt`, e.g. add `video=HDMI-A-1:1920x1080@60D` to the line, and reboot.
+* **Raspberry Pi Imager without the user and Wi-Fi settings** - an old Imager (e.g. 1.8.5 from the Ubuntu repository) doesn't write them for Trixie: use the official Imager 2.x.
+* **DEB package stops working after a system upgrade to a new Python version** - recreate its Python environment: `sudo dpkg-reconfigure epiframe`.
+* **`-bash: /usr/local/bin/epiframe: No such file or directory`** after replacing an `install.sh` installation with the DEB package - the shell remembers the old path: run `hash -r` or log in again.
+* **`epiframe test-display` stays at "Sending to display..."** with a Waveshare display - the driver waits for the panel, which doesn't answer: check the wiring, the `display` entry (the panel model) and that SPI is enabled, then stop the command with Ctrl+C. The service stops a display refresh that hangs after 8 minutes.
+* **"Downloading uv failed"** during the installation - GitHub didn't deliver the file (the download is tried again a few times): run the installer again later (DEB package: `sudo dpkg --configure -a` finishes the interrupted configuration).

@@ -1,0 +1,576 @@
+"""SQLite index of the photos of all sources (replaces the 1.x pandas list).
+
+The index lives on disk, so memory use doesn't grow with the library (hundreds
+of thousands of photos on a Raspberry Pi Zero). Each refresh synchronizes the
+sources into it; choosing the next photo is a query.
+
+The natural order of the photos is the order in which they were first found
+(the ``rowid``): new photos are appended, existing ones keep their place.
+
+The ``state`` table remembers the last shown photo, so the next run continues
+after it (sequential mode) or doesn't repeat it (random mode). In random mode
+every photo is shown once before the cycle starts again (the ``shown`` flag).
+
+Sources keep their own synchronization state (e.g. folder times of the local
+source) in ``source_state``. A long listing (the full listing of a Drive tree)
+is staged in ``listing`` in small transactions and applied at its end in one
+(:meth:`PhotoIndex.stage`, :meth:`PhotoIndex.apply_listing`).
+
+Two processes use the index at the same time (a photo change and the background
+indexing of the service): every write is a short transaction, and a connection
+waits up to ``BUSY_TIMEOUT`` seconds for the other one's.
+"""
+
+import os
+import random
+import sqlite3
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from datetime import datetime
+from types import TracebackType
+from typing import Self
+
+from epiframe.photos.model import Photo
+from epiframe.photos.selection import Selection, Sorting
+
+SCHEMA_VERSION = 3  # 2: index of the shown flag, 3: the listing table
+BUSY_TIMEOUT = 60  # seconds to wait for a write of the other process
+# RETURNING (3.35) and UPDATE ... FROM (3.33); Raspberry Pi OS Bookworm has 3.40
+MINIMAL_SQLITE_VERSION = (3, 35, 0)
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (
+    source TEXT NOT NULL,
+    id TEXT NOT NULL,
+    created TEXT NOT NULL,
+    shown INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (source, id)
+);
+CREATE INDEX IF NOT EXISTS photos_created ON photos (created);
+CREATE INDEX IF NOT EXISTS photos_shown ON photos (shown);
+CREATE TABLE IF NOT EXISTS state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS listing (
+    source TEXT NOT NULL,
+    id TEXT NOT NULL,
+    created TEXT NOT NULL,
+    PRIMARY KEY (source, id)
+);
+CREATE TABLE IF NOT EXISTS source_state (
+    source TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (source, key)
+);
+"""
+
+# photos of the source being synchronized, in found order
+INCOMING = """
+CREATE TEMP TABLE IF NOT EXISTS incoming (
+    id TEXT NOT NULL UNIQUE,
+    created TEXT NOT NULL
+)
+"""
+
+UPSERT = (
+    "INSERT INTO photos (source, id, created) VALUES (?, ?, ?)"
+    " ON CONFLICT (source, id) DO UPDATE SET created = excluded.created"
+    " WHERE created != excluded.created"
+)
+
+# candidates: the selected photos with their order key (rowid); a limit is
+# applied in the natural order, before sorting (1.x behaviour). Only the needed
+# conditions are added, so the date filter can use the "created" index.
+SELECT_CANDIDATES = "SELECT rowid AS position, source, id, created, shown FROM photos"
+AFTER = "created > :after"
+BEFORE = "created < :before"
+LIMIT = " ORDER BY rowid LIMIT :limit"
+
+# order of each sorting and the matching "comes after" condition (row values)
+ORDER = {
+    Sorting.NONE: ("position", "position > :last_position"),
+    Sorting.ASC: (
+        "created, position",
+        "(created, position) > (:last_created, :last_position)",
+    ),
+    Sorting.DESC: (
+        "created DESC, position DESC",
+        "(created, position) < (:last_created, :last_position)",
+    ),
+}
+
+COLUMNS = "source, id, created"
+# a random place among the candidates matching the conditions: random() without
+# its sign bit (abs() overflows on the smallest value) modulo their number; a
+# random offset instead of ORDER BY random(), which reads and sorts every row
+RANDOM_OFFSET = (
+    "(SELECT (random() & 9223372036854775807) % max(COUNT(*), 1)"
+    " FROM candidates WHERE {conditions})"
+)
+# tries of a random rowid before the pick by a random offset (each try is one
+# index lookup; they fail mostly when few photos match: few unshown, a filter)
+PROBES = 64
+# the skipped photo by its rowid (in every index: the pick reads only the index)
+SKIP = "position IS NOT :skip"
+MAX_ROWID = 2**63 - 1
+
+
+def _format(value: datetime | None) -> str | None:
+    return value.strftime(TIME_FORMAT) if value else None
+
+
+def _photo(row: tuple[str, str, str]) -> Photo:
+    source, photo_id, created = row
+    return Photo(photo_id, source, datetime.strptime(created, TIME_FORMAT))
+
+
+def _unshown(selection: Selection) -> str:
+    """The "not shown" condition: with dates, ``+shown`` keeps SQLite on the
+    index of the dates (a year of photos) instead of the one of the flag (every
+    unshown photo of the library)."""
+    dated = selection.after is not None or selection.before is not None
+    return "+shown = 0" if dated else "shown = 0"
+
+
+def check_sqlite_version(version: tuple[int, int, int] | None = None) -> None:
+    """Raise ``RuntimeError`` if the SQLite library is too old for the index."""
+    version = version or sqlite3.sqlite_version_info
+    if version < MINIMAL_SQLITE_VERSION:
+        found = ".".join(map(str, version))
+        needed = ".".join(map(str, MINIMAL_SQLITE_VERSION))
+        raise RuntimeError(
+            f"SQLite {needed} or newer is needed for the photo index, found {found}"
+            " (Raspberry Pi OS Bookworm or newer is required)!"
+        )
+
+
+def _prefix_end(prefix: str) -> str:
+    """Smallest string greater than every string starting with ``prefix``."""
+    return prefix[:-1] + chr(ord(prefix[-1]) + 1)
+
+
+def _rows(source: str, photos: Iterable[Photo]) -> Iterator[tuple[str, str | None]]:
+    for photo in photos:
+        if photo.source != source:
+            raise ValueError(f"Photo {photo.id!r} is not from source {source!r}!")
+        yield photo.id, _format(photo.created)
+
+
+class PhotoIndex:
+    """Photo index stored in the SQLite database at ``path``."""
+
+    def __init__(
+        self, path: str | os.PathLike[str], randomness: random.Random | None = None
+    ) -> None:
+        check_sqlite_version()
+        self._random = randomness or random.Random()  # noqa: S311 (not security)
+        self._connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT)
+        self._in_batch = False
+        self._connection.executescript(SCHEMA)
+        self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Run all writes inside the block in one transaction (one disk sync).
+
+        On an exception nothing of the block is written.
+        """
+        with self._connection:
+            self._in_batch = True
+            try:
+                yield
+            finally:
+                self._in_batch = False
+
+    def _write(self) -> AbstractContextManager[object]:
+        """Transaction of one write (or nothing inside a ``batch``)."""
+        return nullcontext() if self._in_batch else self._connection
+
+    # ------------------------------------------------------------------ sources
+
+    def replace_source(self, source: str, photos: Iterable[Photo]) -> int:
+        """Make ``photos`` the content of ``source``; return their number.
+
+        Photos already in the index keep their place and ``shown`` flag; photos of
+        the source that are not in ``photos`` anymore are removed. Only changes
+        are written (an unchanged library doesn't wear the SD card).
+        """
+        with self._write():
+            self._connection.execute(INCOMING)
+            self._connection.execute("DELETE FROM incoming")
+            self._connection.executemany(
+                "INSERT OR REPLACE INTO incoming (id, created) VALUES (?, ?)",
+                _rows(source, photos),
+            )
+            self._replace_from_incoming(source)
+            self._connection.execute("DELETE FROM incoming")
+        return self.count_source(source)
+
+    def _replace_from_incoming(self, source: str) -> None:
+        """Make the rows of ``incoming`` (in found order) the photos of
+        ``source``; only changes are written."""
+        for statement in (
+            "DELETE FROM photos WHERE source = :source"
+            " AND id NOT IN (SELECT id FROM incoming)",
+            "UPDATE photos SET created = incoming.created FROM incoming"
+            " WHERE photos.source = :source AND photos.id = incoming.id"
+            " AND photos.created != incoming.created",
+            "INSERT INTO photos (source, id, created)"
+            " SELECT :source, id, created FROM incoming WHERE true ORDER BY rowid"
+            " ON CONFLICT (source, id) DO NOTHING",
+        ):
+            self._connection.execute(statement, {"source": source})
+
+    # ------------------------------------------------------------------ listing
+
+    def stage(self, source: str, photos: Iterable[Photo]) -> None:
+        """Add ``photos`` to the staged listing of ``source`` (see
+        :meth:`apply_listing`)."""
+        with self._write():
+            self._connection.executemany(
+                "INSERT OR REPLACE INTO listing (source, id, created) VALUES (?, ?, ?)",
+                ((source, *row) for row in _rows(source, photos)),
+            )
+
+    def clear_listing(self, source: str) -> None:
+        with self._write():
+            self._connection.execute("DELETE FROM listing WHERE source = ?", (source,))
+
+    def apply_listing(self, source: str) -> int:
+        """Make the staged listing the content of ``source`` (as
+        :meth:`replace_source`) and clear it; return the number of photos."""
+        with self._write():
+            self._connection.execute(INCOMING)
+            self._connection.execute("DELETE FROM incoming")
+            self._connection.execute(
+                "INSERT INTO incoming (id, created) SELECT id, created FROM listing"
+                " WHERE source = ? ORDER BY rowid",
+                (source,),
+            )
+            self._replace_from_incoming(source)
+            self._connection.execute("DELETE FROM incoming")
+            self.clear_listing(source)
+        return self.count_source(source)
+
+    def add_photos(self, photos: Iterable[Photo]) -> None:
+        """Add new photos (appended) and update the time of known ones."""
+        with self._write():
+            self._connection.executemany(
+                UPSERT,
+                ((photo.source, photo.id, _format(photo.created)) for photo in photos),
+            )
+
+    def remove_photos(self, source: str, ids: Iterable[str]) -> None:
+        with self._write():
+            self._connection.executemany(
+                "DELETE FROM photos WHERE source = ? AND id = ?",
+                ((source, photo_id) for photo_id in ids),
+            )
+
+    def child_ids(self, source: str, prefix: str) -> set[str]:
+        """Ids that start with ``prefix`` and have no ``/`` after it.
+
+        With ``prefix`` = ``"<folder>/"`` these are the files directly in a folder.
+        The range condition uses the primary key index.
+        """
+        rows = self._connection.execute(
+            "SELECT id FROM photos WHERE source = :source"
+            " AND id >= :prefix AND id < :end"
+            " AND instr(substr(id, length(:prefix) + 1), '/') = 0",
+            {"source": source, "prefix": prefix, "end": _prefix_end(prefix)},
+        )
+        return {photo_id for (photo_id,) in rows}
+
+    def keep_folders(self, source: str, folders: Iterable[str]) -> None:
+        """Remove the photos of ``source`` (ids are paths) that are not directly
+        in one of ``folders``.
+
+        The folder of an id is cut in SQL: ``rtrim(id, <id without "/">)``
+        strips the characters after the last ``/``.
+        """
+        with self._write():
+            self._connection.execute(
+                "CREATE TEMP TABLE IF NOT EXISTS kept (folder TEXT PRIMARY KEY)"
+            )
+            self._connection.execute("DELETE FROM kept")
+            self._connection.executemany(
+                "INSERT OR IGNORE INTO kept (folder) VALUES (?)",
+                ((folder.rstrip("/") + "/",) for folder in folders),
+            )
+            self._connection.execute(
+                "DELETE FROM photos WHERE source = ?"
+                " AND rtrim(id, replace(id, '/', '')) NOT IN (SELECT folder FROM kept)",
+                (source,),
+            )
+            self._connection.execute("DELETE FROM kept")
+
+    def source_state(self, source: str) -> dict[str, str]:
+        """Synchronization state stored by ``source``."""
+        rows = self._connection.execute(
+            "SELECT key, value FROM source_state WHERE source = ?", (source,)
+        )
+        return dict(rows.fetchall())
+
+    def set_source_state(self, source: str, values: Mapping[str, str]) -> None:
+        with self._write():
+            # an unchanged value is not written again (the SD card)
+            self._connection.executemany(
+                "INSERT INTO source_state (source, key, value) VALUES (?, ?, ?)"
+                " ON CONFLICT (source, key) DO UPDATE SET value = excluded.value"
+                " WHERE value != excluded.value",
+                ((source, key, value) for key, value in values.items()),
+            )
+
+    def remove_source_state(self, source: str, keys: Iterable[str]) -> None:
+        with self._write():
+            self._connection.executemany(
+                "DELETE FROM source_state WHERE source = ? AND key = ?",
+                ((source, key) for key in keys),
+            )
+
+    def keep_sources(self, sources: Collection[str]) -> None:
+        """Remove the photos of all sources except ``sources`` (disabled ones)."""
+        marks = ", ".join("?" * len(sources))
+        with self._write():
+            for table in ("photos", "source_state", "listing"):
+                self._connection.execute(
+                    f"DELETE FROM {table} WHERE source NOT IN ({marks})",
+                    tuple(sources),
+                )
+
+    def count_source(self, source: str) -> int:
+        (count,) = self._connection.execute(
+            "SELECT COUNT(*) FROM photos WHERE source = ?", (source,)
+        ).fetchone()
+        return int(count)
+
+    # ---------------------------------------------------------------- selection
+
+    @staticmethod
+    def _parameters(selection: Selection) -> dict[str, object]:
+        return {
+            "after": _format(selection.after),
+            "before": _format(selection.before),
+            "limit": selection.limit,
+        }
+
+    @staticmethod
+    def _candidates(selection: Selection) -> str:
+        """``WITH candidates AS (...)`` clause of the selection."""
+        conditions = [
+            condition
+            for condition, value in (
+                (AFTER, selection.after),
+                (BEFORE, selection.before),
+            )
+            if value is not None
+        ]
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        limit = LIMIT if selection.limit is not None else ""
+        return f"WITH candidates AS ({SELECT_CANDIDATES}{where}{limit})"
+
+    def count(self, selection: Selection | None = None) -> int:
+        """Number of photos (of the selection, or all)."""
+        selection = selection or Selection()
+        (count,) = self._connection.execute(
+            f"{self._candidates(selection)} SELECT COUNT(*) FROM candidates",
+            self._parameters(selection),
+        ).fetchone()
+        return int(count)
+
+    def next_photo(
+        self, selection: Selection, after: Photo | None = None
+    ) -> Photo | None:
+        """Return the photo that follows ``after`` (default: the last shown one).
+
+        The order is the selection's sorting; after the last photo it starts over.
+        A photo that is not in the index anymore is followed by the photo after
+        its old place.
+        """
+        order, comes_after = ORDER[selection.sorting]
+        position = self._position(after)
+        if position["last_position"] is None:
+            # unknown place: everything created at the same time comes after it
+            position["last_position"] = (
+                MAX_ROWID if selection.sorting == Sorting.DESC else -1
+            )
+        parameters = self._parameters(selection) | position
+        query = f"{self._candidates(selection)} SELECT {COLUMNS} FROM candidates"
+        row = (
+            self._connection.execute(
+                f"{query} WHERE {comes_after} ORDER BY {order} LIMIT 1", parameters
+            ).fetchone()
+            or self._connection.execute(
+                f"{query} ORDER BY {order} LIMIT 1", parameters
+            ).fetchone()
+        )
+        return _photo(row) if row else None
+
+    def _position(self, photo: Photo | None) -> dict[str, object]:
+        """Order key of ``photo`` (or of the last shown photo)."""
+        if photo is not None:
+            row = self._connection.execute(
+                "SELECT created, rowid FROM photos WHERE source = ? AND id = ?",
+                (photo.source, photo.id),
+            ).fetchone()
+            created, position = row or (_format(photo.created), None)
+        else:
+            created = self._state("last_created")
+            position = self._state("last_position")
+        return {"last_created": created, "last_position": position}
+
+    def random_photo(
+        self, selection: Selection, exclude: Photo | None = None
+    ) -> Photo | None:
+        """Return a random photo not shown in this cycle.
+
+        ``exclude`` (default: the last shown photo) is not picked again unless it
+        is the only one. When all photos were shown, any photo can be picked
+        (``mark_shown`` then starts a new cycle).
+        """
+        excluded = exclude if exclude is not None else self.last_shown()
+        skipped = self._rowid(excluded)
+        for unshown_only in (True, False):
+            for skip in (skipped, None):
+                row = self._random_row(selection, unshown_only, skip)
+                if row:
+                    return _photo(row)
+        return None
+
+    def _rowid(self, photo: Photo | None) -> int | None:
+        """The rowid of ``photo`` (``None``: no photo or not in the index)."""
+        if photo is None:
+            return None
+        row = self._connection.execute(
+            "SELECT rowid FROM photos WHERE source = ? AND id = ?",
+            (photo.source, photo.id),
+        ).fetchone()
+        return int(row[0]) if row else None
+
+    def _random_row(
+        self, selection: Selection, unshown_only: bool, skip: int | None
+    ) -> tuple[str, str, str] | None:
+        """A uniformly random candidate, except the one with the rowid ``skip``.
+
+        First a few random rowids are tried (a hit is uniform: every candidate
+        has the same chance per try); then a random offset among the candidates
+        (one statement: one snapshot of the index for the count and the pick;
+        no ORDER BY: any fixed order of the rows gives the same chances, and
+        sorting would need a temporary tree).
+        """
+        conditions = " AND ".join(
+            [_unshown(selection), SKIP] if unshown_only else [SKIP]
+        )
+        query = (
+            f"{self._candidates(selection)} SELECT {COLUMNS} FROM candidates"
+            f" WHERE {conditions}"
+        )
+        parameters = self._parameters(selection) | {"skip": skip}
+        row: tuple[str, str, str] | None = self._probe(query, parameters, selection)
+        if row is None:
+            offset = RANDOM_OFFSET.format(conditions=conditions)
+            row = self._connection.execute(
+                f"{query} LIMIT 1 OFFSET {offset}", parameters
+            ).fetchone()
+        return row
+
+    def _probe(
+        self, query: str, parameters: dict[str, object], selection: Selection
+    ) -> tuple[str, str, str] | None:
+        """The candidate at one of ``PROBES`` random rowids (none with a limit:
+        its candidates are a materialized list, not a rowid lookup)."""
+        # separate subqueries: SQLite reads min/max(rowid) from the tree only
+        # when each is alone in its query (together: a scan of the table)
+        low, high = self._connection.execute(
+            "SELECT (SELECT min(rowid) FROM photos), (SELECT max(rowid) FROM photos)"
+        ).fetchone()
+        if low is None or selection.limit is not None:
+            return None
+        for _ in range(PROBES):
+            probe = parameters | {"probe": self._random.randint(low, high)}
+            row: tuple[str, str, str] | None = self._connection.execute(
+                f"{query} AND position = :probe", probe
+            ).fetchone()
+            if row:
+                return row
+        return None
+
+    # -------------------------------------------------------------------- state
+
+    def mark_shown(self, photo: Photo, selection: Selection) -> None:
+        """Remember ``photo`` as the last shown one and flag it as shown.
+
+        When no photo of the selection is unshown (``random_photo`` had to pick a
+        shown one), a new random cycle starts: the flags of the selection are
+        cleared first.
+        """
+        parameters = self._parameters(selection)
+        candidates = self._candidates(selection)
+        with self._write():
+            # EXISTS stops at the first unshown photo (COUNT read them all)
+            (unshown,) = self._connection.execute(
+                f"{candidates} SELECT EXISTS"
+                " (SELECT 1 FROM candidates WHERE shown = 0)",
+                parameters,
+            ).fetchone()
+            if not unshown:
+                self._connection.execute(
+                    f"{candidates} UPDATE photos SET shown = 0"
+                    " WHERE rowid IN (SELECT position FROM candidates)",
+                    parameters,
+                )
+            row = self._connection.execute(
+                "UPDATE photos SET shown = 1 WHERE source = ? AND id = ?"
+                " RETURNING created, rowid",
+                (photo.source, photo.id),
+            ).fetchone()
+            created, position = row or (_format(photo.created), None)
+            self._set_state(
+                last_source=photo.source,
+                last_id=photo.id,
+                last_created=created,
+                last_position=str(position) if position is not None else None,
+            )
+
+    def last_shown(self) -> Photo | None:
+        """The photo remembered by ``mark_shown`` (it may be gone from the index)."""
+        source, photo_id, created = (
+            self._state(key) for key in ("last_source", "last_id", "last_created")
+        )
+        if source is None or photo_id is None or created is None:
+            return None
+        return _photo((source, photo_id, created))
+
+    def _state(self, key: str) -> str | None:
+        row = self._connection.execute(
+            "SELECT value FROM state WHERE key = ?", (key,)
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def _set_state(self, **values: str | None) -> None:
+        for key, value in values.items():
+            if value is None:
+                self._connection.execute("DELETE FROM state WHERE key = ?", (key,))
+            else:
+                self._connection.execute(
+                    "INSERT INTO state (key, value) VALUES (?, ?)"
+                    " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )

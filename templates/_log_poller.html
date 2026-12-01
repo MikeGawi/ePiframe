@@ -1,0 +1,4 @@
+{#- Asks /_log for new lines every 3 s (at once on the page start). -#}
+<div class="d-none" id="log-poller"
+	hx-get="{{ url_for('log', shown=part.end) if part else url_for('log') }}"
+	hx-trigger="{{ 'every 3s' if part else 'load, every 3s' }}" hx-swap="outerHTML"></div>

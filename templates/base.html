@@ -1,0 +1,78 @@
+{#- The page frame of the WebUI: menu, status bar, messages and content.
+    Blocks: title, head, content, scripts (and body for pages without the menu). -#}
+{% from "_macros.html" import logo, flashes %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="{{ 'dark' if dark_theme else 'light' }}">
+<head>
+	<meta charset="UTF-8"/>
+	<meta name="viewport" content="width=device-width, initial-scale=1"/>
+	<link rel="icon" href="{{ url_for('static', filename='favicon.png') }}"/>
+	<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"/>
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}"/>
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap-icons.css') }}"/>
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/epiframe.css') }}"/>
+	{% block head %}
+	<title>{% block title %}{% endblock %} - ePiframe</title>
+	{% endblock %}
+</head>
+<body>
+{% block body %}
+<div class="d-flex min-vh-100">
+	<nav class="sidebar d-flex flex-column flex-shrink-0 bg-body-tertiary border-end px-2 py-3" aria-label="Menu">
+		<a href="/" class="sidebar-logo text-decoration-none mb-3 text-center" title="ePiframe">
+			{{ logo(64, 46) }}
+		</a>
+		<ul class="nav nav-pills flex-column mb-auto" id="menu">
+			{% for entry in menu %}
+			{% set active = request.path == entry.url or (entry.url != "/" and request.path.startswith(entry.url ~ "/")) %}
+			<li class="nav-item">
+				<a href="{{ entry.url }}" class="nav-link {{ entry.id }}{{ ' active' if active else ' link-body-emphasis' }}"{{ ' aria-current="page"' | safe if active }} title="{{ entry.name }}">
+					<i class="{{ entry.icon }}"></i><span class="d-none d-md-inline ms-2">{{ entry.name }}</span>
+				</a>
+			</li>
+			{% endfor %}
+		</ul>
+		<hr/>
+		<ul class="nav nav-pills flex-column">
+			{% set api_active = request.path == url_for('api_docs') %}
+			<li class="nav-item">
+				<a href="{{ url_for('api_docs') }}" class="nav-link api-menu{{ ' active' if api_active else ' link-body-emphasis' }}"{{ ' aria-current="page"' | safe if api_active }} title="API">
+					<i class="bi bi-braces"></i><span class="d-none d-md-inline ms-2">API</span>
+				</a>
+			</li>
+			<li class="nav-item">
+				<a href="https://github.com/MikeGawi/ePiframe" target="_blank" rel="noopener" class="nav-link link-body-emphasis" title="ePiframe on GitHub">
+					<i class="bi bi-github"></i><span class="d-none d-md-inline ms-2">GitHub</span>
+				</a>
+			</li>
+			{% if current_user.is_authenticated %}
+			<li class="nav-item">
+				<a href="{{ url_for('logout') }}" class="nav-link link-body-emphasis" title="Log out">
+					<i class="bi bi-door-open"></i><span class="d-none d-md-inline ms-2">Log out</span>
+				</a>
+			</li>
+			{% endif %}
+		</ul>
+		<div class="text-body-secondary small text-center mt-2 version">{{ version }}</div>
+	</nav>
+	<div class="d-flex flex-column flex-grow-1 min-w-0">
+		<header class="d-flex align-items-center bg-body-tertiary border-bottom px-3 py-2 gap-3">
+			<span class="brand d-none d-sm-inline">e<span class="pi">Pi</span>frame</span>
+			<div class="ms-auto" hx-get="{{ url_for('status') }}" hx-trigger="load, every 10s">
+				{# filled by htmx with _status.html #}
+			</div>
+		</header>
+		<main class="flex-grow-1" id="content">
+			<div class="messages px-3 pt-3">{{ flashes() }}</div>
+			{% block content %}{% endblock %}
+		</main>
+	</div>
+</div>
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts"></div>
+{% endblock %}
+<script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/htmx.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/epiframe.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

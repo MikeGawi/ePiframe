@@ -1,0 +1,311 @@
+/* ePiframe WebUI: the look of 2.0 and what Bootstrap's utility classes don't cover. */
+
+/* fonts (vendored from @fontsource-variable, SIL Open Font License 1.1, latin subset) */
+@font-face {
+	font-family: "Inter";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
+	font-family: "JetBrains Mono";
+	font-style: normal;
+	font-weight: 100 800;
+	font-display: swap;
+	src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+/* palette: the menu and the top bar are darker than the content; one teal accent.
+   Bootstrap's compiled components (buttons, pills, checks) don't follow --bs-primary,
+   so they get the accent below. */
+:root, [data-bs-theme="light"] {
+	--bs-body-bg: #ffffff;
+	--bs-body-color: #1f2328;
+	--bs-body-color-rgb: 31, 35, 40;
+	--bs-tertiary-bg: #e9edf1;
+	--bs-tertiary-bg-rgb: 233, 237, 241;
+	--bs-secondary-color: rgba(31, 35, 40, .62);
+	--bs-border-color: #d5dbe1;
+	--bs-primary: #0f766e;
+	--bs-primary-rgb: 15, 118, 110;
+	--bs-link-color: #0f766e;
+	--bs-link-color-rgb: 15, 118, 110;
+	--bs-link-hover-color: #115e59;
+	--bs-link-hover-color-rgb: 17, 94, 89;
+	--bs-focus-ring-color: rgba(15, 118, 110, .25);
+	--epf-accent: #0f766e;
+	--epf-on-accent: #ffffff;
+	--epf-accent-hover: #115e59;
+	--epf-menu-active-bg: #ffffff;
+	--epf-shadow: 0 1px 3px rgba(16, 24, 40, .1);
+	/* chart series, in this order (checked for colour blindness on the light surface) */
+	--epf-chart-1: #0d9488;
+	--epf-chart-2: #f47230;
+	--epf-chart-3: #257de0;
+	--epf-chart-4: #f2a600;
+}
+[data-bs-theme="dark"] {
+	--bs-body-bg: #171b1f;
+	--bs-body-color: #e6e8eb;
+	--bs-body-color-rgb: 230, 232, 235;
+	--bs-tertiary-bg: #0d1013;
+	--bs-tertiary-bg-rgb: 13, 16, 19;
+	--bs-secondary-color: rgba(230, 232, 235, .6);
+	--bs-border-color: #2a3036;
+	--bs-primary: #2dd4bf;
+	--bs-primary-rgb: 45, 212, 191;
+	--bs-link-color: #2dd4bf;
+	--bs-link-color-rgb: 45, 212, 191;
+	--bs-link-hover-color: #5eead4;
+	--bs-link-hover-color-rgb: 94, 234, 212;
+	--bs-focus-ring-color: rgba(45, 212, 191, .3);
+	--epf-accent: #2dd4bf;
+	--epf-on-accent: #04201d;
+	--epf-accent-hover: #5eead4;
+	--epf-menu-active-bg: rgba(45, 212, 191, .12);
+	--epf-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+	--epf-chart-1: #00a888;
+	--epf-chart-2: #e76624;
+	--epf-chart-3: #338ced;
+	--epf-chart-4: #d28e05;
+}
+:root {
+	--bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--bs-font-monospace: "JetBrains Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	--bs-border-radius: .625rem;
+	--bs-border-radius-sm: .5rem;
+	--bs-border-radius-lg: .875rem;
+}
+h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
+
+.btn { --bs-btn-padding-y: .5rem; --bs-btn-padding-x: 1rem; }
+.btn-sm { --bs-btn-padding-y: .25rem; --bs-btn-padding-x: .625rem; }
+.btn-primary {
+	--bs-btn-bg: var(--epf-accent); --bs-btn-border-color: var(--epf-accent); --bs-btn-color: var(--epf-on-accent);
+	--bs-btn-hover-bg: var(--epf-accent-hover); --bs-btn-hover-border-color: var(--epf-accent-hover);
+	--bs-btn-hover-color: var(--epf-on-accent);
+	--bs-btn-active-bg: var(--epf-accent-hover); --bs-btn-active-border-color: var(--epf-accent-hover);
+	--bs-btn-active-color: var(--epf-on-accent);
+	--bs-btn-disabled-bg: var(--epf-accent); --bs-btn-disabled-border-color: var(--epf-accent);
+	--bs-btn-disabled-color: var(--epf-on-accent);
+	--bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
+	--bs-btn-font-weight: 500;
+}
+.btn-outline-primary {
+	--bs-btn-color: var(--epf-accent); --bs-btn-border-color: var(--epf-accent);
+	--bs-btn-hover-bg: var(--epf-accent); --bs-btn-hover-border-color: var(--epf-accent);
+	--bs-btn-hover-color: var(--epf-on-accent);
+	--bs-btn-active-bg: var(--epf-accent); --bs-btn-active-border-color: var(--epf-accent);
+	--bs-btn-active-color: var(--epf-on-accent);
+	--bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
+}
+.form-check-input:checked { background-color: var(--epf-accent); border-color: var(--epf-accent); }
+.form-check-input:focus { border-color: var(--epf-accent); }
+/* Bootstrap's compiled focus border is blue */
+.form-control:focus, .form-select:focus, .form-check-input:focus, .btn:focus-visible {
+	border-color: var(--epf-accent);
+	box-shadow: 0 0 0 .25rem var(--bs-focus-ring-color);
+}
+
+.min-w-0 { min-width: 0; }
+
+/* menu: icons only on small screens; the active entry looks lifted from the panel */
+.sidebar { width: 4rem; }
+.sidebar .nav-pills { --bs-nav-pills-link-active-bg: var(--epf-menu-active-bg); --bs-nav-pills-link-active-color: var(--epf-accent); }
+.sidebar .nav-link { padding: .55rem .75rem; white-space: nowrap; font-weight: 500; }
+.sidebar .nav-link.active { font-weight: 600; box-shadow: var(--epf-shadow); }
+.sidebar .version { font-family: var(--bs-font-monospace); font-size: .7rem; overflow-wrap: anywhere; }
+.sidebar-logo { color: var(--epf-accent); }
+.sidebar-logo svg { width: 2.5rem; height: auto; }
+@media (min-width: 768px) {
+	.sidebar { width: 12rem; }
+	.sidebar-logo svg { width: 64px; }
+}
+
+/* loader (_macros.html): the frame draws itself, "eπ" fades */
+.loader { display: inline-flex; color: var(--epf-accent); vertical-align: middle; }
+.loader svg { overflow: visible; }
+.loader-frame {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.68;
+	stroke-linecap: square; /* closes the corner where the line starts */
+	stroke-dasharray: 100;
+	animation: epf-loader-draw 1.8s ease-in-out infinite;
+}
+.loader-glyphs { fill: currentColor; animation: epf-loader-fade 1.8s ease-in-out infinite; }
+@keyframes epf-loader-draw {
+	0% { stroke-dashoffset: 100; }
+	50% { stroke-dashoffset: 0; }
+	100% { stroke-dashoffset: -100; }
+}
+@keyframes epf-loader-fade {
+	0%, 100% { opacity: .35; }
+	50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.loader-frame { animation: none; stroke-dasharray: none; }
+	.loader-glyphs { animation-duration: 3s; }
+}
+
+/* top bar: the name and the machine data */
+.brand { font-size: 1.85rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+.brand .pi { color: var(--epf-accent); }
+
+/* status bar: data of the machine, in the monospace font */
+.status { font-size: .75rem; line-height: 1.55; }
+.status dl { display: grid; grid-template-columns: auto auto; column-gap: .75em; }
+.status dl > div { display: contents; }
+.status dt {
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: .06em;
+	color: var(--bs-secondary-color);
+	white-space: nowrap;
+}
+.status dd { margin: 0; color: var(--bs-body-color); font-variant-numeric: tabular-nums; }
+.status .next-update { white-space: pre; }
+
+.messages:not(:has(.alert)) { display: none; }
+
+/* home page */
+.photo .img-thumbnail {
+	width: 200px;
+	height: 120px;
+	object-fit: contain;
+	padding: .5rem;
+	border-radius: var(--bs-border-radius-lg);
+	box-shadow: var(--epf-shadow);
+}
+.photo .no-photo { width: 200px; height: 120px; }
+
+.drop-zone { width: 15rem; }
+.drop-zone-wide { width: auto; max-width: 32rem; }
+.drop-zone label {
+	position: relative;
+	min-height: 8rem;
+	border: 2px dashed var(--bs-border-color);
+	background: var(--bs-tertiary-bg);
+	cursor: pointer;
+}
+.drop-zone label:hover,
+.drop-zone label:focus-within,
+.drop-zone.dragging label {
+	border-color: var(--bs-primary);
+	color: var(--bs-primary);
+}
+/* the file input covers the zone: a click or a dropped file goes to it */
+.drop-zone input[type="file"] {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+/* tools page */
+.tools .d-grid { max-width: 28rem; }
+
+/* logs page: the log fills the window below the status bar */
+.log-view {
+	height: calc(100vh - 10rem);
+	min-height: 15rem;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: .75rem;
+	background: var(--bs-tertiary-bg);
+}
+.log-view:empty::before { content: "No logs to show!"; color: var(--bs-secondary-color); }
+
+/* settings and plugins pages: tabs (scrolling sideways on small screens) */
+.section-tabs {
+	--bs-nav-underline-gap: 1.25rem;
+	--bs-nav-underline-link-active-color: var(--epf-accent);
+	--bs-nav-link-color: var(--bs-secondary-color);
+	--bs-nav-link-hover-color: var(--bs-body-color);
+	overflow-x: auto;
+	scrollbar-width: none;
+	border-bottom: 1px solid var(--bs-border-color);
+}
+.section-tabs .nav-link { padding: .7rem 0 calc(.7rem - 2px); white-space: nowrap; font-weight: 500; }
+.section-tabs .nav-link.active { font-weight: 600; }
+
+.section-tabs-sub { --bs-nav-underline-gap: 1rem; padding: 0; }
+.section-tabs-sub .nav-link { padding: .45rem 0 calc(.45rem - 2px); font-size: .875rem; }
+
+/* plugins page */
+.plugins-empty { max-width: 44rem; }
+.plugins-empty li { margin-bottom: .35rem; }
+.plugin-info { padding-bottom: 1rem; border-bottom: 1px solid var(--bs-border-color); }
+.plugin-meta { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; }
+.plugin-meta > div { display: contents; }
+.plugin-meta dt { font-weight: 500; color: var(--bs-secondary-color); }
+.plugin-meta dd { margin: 0; overflow-wrap: anywhere; }
+.plugin-text { white-space: pre-line; }
+.plugin-order { max-width: 40rem; }
+
+/* settings forms (_settings_form.html): label | field, reset button and help */
+.settings-body { max-width: 64rem; }
+.setting {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: .35rem 1.5rem;
+	padding: .85rem 0;
+	border-bottom: 1px solid var(--bs-border-color);
+}
+@media (min-width: 768px) {
+	.setting { grid-template-columns: minmax(10rem, 16rem) 1fr; }
+	.setting-label { padding-top: .45rem; }
+}
+.setting-label label { font-weight: 600; }
+.setting-restart { font-weight: 500; margin-left: .35rem; vertical-align: .1em; }
+.setting-control { display: flex; align-items: center; gap: .5rem; }
+.setting-control > :first-child { flex: 1 1 auto; min-width: 0; }
+.setting-control .form-switch { flex: 0 0 auto; min-height: 2.375rem; display: flex; align-items: center; }
+.setting-control .form-switch .form-check-input { width: 2.5em; height: 1.35em; margin-top: 0; }
+.setting-control input[type="number"] { max-width: 12rem; }
+.setting-control .form-select { max-width: 24rem; }
+.setting-reset { color: var(--bs-secondary-color); margin-left: auto; }
+.setting-reset:hover, .setting-reset:focus { color: var(--epf-accent); }
+.setting .form-text { margin-top: .15rem; }
+/* an entry used only with a value of the one above it */
+.setting-dependent .setting-label { padding-left: 1rem; border-left: 2px solid var(--bs-border-color); }
+.setting.inactive .setting-label label, .setting.inactive .form-text { color: var(--bs-secondary-color); }
+.setting.inactive .setting-label label { font-weight: 500; }
+.settings-actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	margin-top: 1rem;
+	padding: .75rem 0;
+	background: var(--bs-body-bg);
+	border-top: 1px solid var(--bs-border-color);
+}
+.settings-unsaved .bi { color: var(--bs-warning); font-size: .5rem; vertical-align: .2em; }
+
+/* stats page: uPlot in the colours of the theme (its own CSS is for a white page) */
+.stats-chart .uplot { width: 100%; font-family: var(--bs-body-font-family); }
+.stats-chart .u-legend { font-size: .8125rem; color: var(--bs-body-color); }
+.stats-chart .u-legend .u-value { font-family: var(--bs-font-monospace); font-variant-numeric: tabular-nums; }
+.stats-chart .u-legend th { font-weight: 500; }
+.stats-chart .u-legend .u-marker { border-radius: 2px; }
+.stats-chart .u-hz .u-cursor-x { border-right: 1px solid var(--bs-secondary-color); }
+.stats-chart .u-hz .u-cursor-y { border-bottom: 1px dashed var(--bs-border-color); }
+.stats-chart .u-select { background: rgba(var(--bs-primary-rgb), .12); }
+.stats-key { display: inline-block; width: .9rem; height: .2rem; border-radius: 1px; vertical-align: middle; }
+.stats-table { font-size: .8125rem; max-width: 48rem; }
+.stats-table tbody th { font-family: var(--bs-body-font-family); white-space: nowrap; }
+.stats-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* API docs pages: RapiDoc fills the window (below the status bar in the WebUI) */
+.api-doc { display: block; overflow: hidden; }
+.api-doc-in-page { height: calc(100vh - 10rem); min-height: 30rem; }
+.api-doc-full { height: 100vh; }
+.api-key-box .input-group { width: 22rem; max-width: 100%; }
+.api-doc-logo { padding: 1rem 1rem .25rem; color: var(--bs-body-color); }
+.api-doc-logo .brand { font-size: 1.35rem; }
+
+/* login page */
+.login form { max-width: 330px; }
+.login .form-floating:focus-within { z-index: 2; }

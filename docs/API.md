@@ -1,189 +1,124 @@
 # ePiframe API
 
-## General
+ePiframe has a REST API under `/api/` of the [web interface](../INSTALL.md#web-user-interface) (`[Web interface]->use_web=1`):
+the current photo, the next photo, the status, the log, the statistics, the display power, photo upload and the
+endpoints added by plugins.
 
-General API command:
+## Documentation on the frame
 
-```
-<ePiframe IP with port>/api/<command>?api_key=<api key value>[&<optional parameter>=<optional value>&...]
-```
-e.g.: 
+The full reference is generated from the ePiframe code (so it always matches the installed version, plugin
+endpoints included):
 
-```
-192.168.0.123:8080/api/get_image?api_key=1a2b3c4d5e6f7g8h9i0j1k2l3m4n5o6p&original&thumb
-```
+* **`/api-docs`** - *API* in the WebUI menu: the documentation where every request can be tried, with the API key
+  of the logged-in user filled in.
+* **`/api-docs/public`** - the same documentation on its own, without the WebUI login (enter the API key there).
+* **`/api/openapi.json`** - the [OpenAPI](https://spec.openapis.org/oas/v3.1.0) 3.1 document, for OpenAPI viewers
+  and client generators. It needs no API key.
 
-**_NOTE_** - When there are no users in the database API key can be omitted but then everyone can control the frame.
+Every [release](https://github.com/MikeGawi/ePiframe/releases) has the document of its version attached as
+`openapi.json` (without plugin endpoints), e.g. for writing a client without a frame at hand.
 
-**_NOTE_** - Header authentication (basic) with API key (Base64 encoding allowed) is also possible.
+## Authentication
 
-## Get Image
+Without [WebUI users](../INSTALL.md#webui-users) the API is open to everybody on the network. With at least one
+user every request needs the API key of a user (`epiframe users` shows it), either:
 
-| Command | Type | Parameters |
-|--|--|--|
-| ```/api/get_image``` | GET | <ul><li>```thumb``` - show thumbnail</li><li>```original``` - show original photo</li></ul> |
+* as the `api_key` query parameter: `/api/get_status?api_key=<key>`, or
+* in the `Authorization` header: `Authorization: Basic <key>` (the key may be Base64 encoded).
 
-Returns image of displayed photo (by default). Can display thumbnail with ```thumb``` parameter and original photo with ```original```.
+A logged-in WebUI session works too (that's how `/api-docs` tries the requests).
 
-**Examples:**
-* ```/api/get_image?original&thumb``` - original photo thumbnail
-* ```/api/get_image?original``` - original photo
-* ```/api/get_image?thumb``` - displayed photo thumbnail
-* ```/api/get_image``` - displayed photo
+## Responses and errors
 
-**Returns:**
-Image, MIME type according to the image type.
+Commands answer with JSON (or the photo). Errors always come as `{"error": "<message>"}`:
 
-## Get Status
+| HTTP status | When |
+|---|---|
+| 400 | wrong parameters, e.g. `{"error": "Unknown action 'what'!"}` |
+| 401 | no valid API key (when there are users): `{"error": "Unauthorized"}` |
+| 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
+| 405 | wrong HTTP method |
 
-| Command | Type | Parameters |
-|--|--|--|
-| ```/api/get_status``` | GET | None |
+## Commands
 
-Returns status of ePiframe in JSON format.
+| Method and path | What it does |
+|---|---|
+| `GET /api/get_status` | The status of the frame (see [below](#status)) |
+| `GET /api/get_image` | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
+| `GET /api/action=<action>` | `next` - change the photo, `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}` |
+| `GET /api/display_power=<power>` | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
+| `GET /api/display_power=` | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
+| `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`) |
+| `GET /api/get_log` | The log of the frame |
+| `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
+| `GET /api/openapi.json` | The OpenAPI document |
 
-**Examples:**
-* ```/api/get_status```
+Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value) and `0`/`false`/`no`/`off`.
 
-**Returns:**
+### Status
 
-JSON format:
-* ```converted``` - converted/displayed photo modification timestamp (to keep track of photo change)
-* ```original``` - original photo modification timestamp (to keep track of photo change)
-* ```load``` - current OS load, 3 float values (1, 5, 15 minutes), space separated
-* ```mem``` - allocated memory percentage status (with % sign at the end)
-* ```service``` - ePiframe service status: _Running_ or _Not running!_
-* ```state``` - ePiframe state: _Idle_ or _Busy_
-* ```temp``` - current core temperature in Celsius (C) or Fahrenheit (F) according to units configuration (with degree sign at the end)
-* ```update``` - date and time of the next frame update in format: _YYYY-MM-DD_ (not visible when the same day) _at hh:mm:ss_ (next line) _in d days m mins s secs_ (days not visible when less than one day)
-* ```uptime``` - device running time
-* ```version``` - version of ePiframe
-
-e.g.
-
-```
+```json
 {
-   "converted":1638394810.5973678,
-   "load":"0.8 0.11 0.09",
-   "mem":"21%",
-   "original":1638394806.737437,
-   "service":"Running",
-   "state":"Idle",
-   "temp":"32.6\u00b0C",
-   "update":"at 22:54:37\nin 0 mins 46 secs",
-   "uptime":"up 1 week, 1 day, 14 hours, 52 minutes",
-   "version":"v0.9.7 beta"
+  "converted": 1764582810.59,
+  "indexing": "",
+  "load": "0.84 0.68 0.44",
+  "mem": "39%",
+  "original": 1764582806.73,
+  "service": "Running",
+  "state": "Idle",
+  "temp": "45.0°C",
+  "update": "at 10:46:39\nin 9 mins 59 secs",
+  "uptime": "up 1 hour, 45 minutes",
+  "version": "v2.0.0"
 }
 ```
 
-## Get Log
+* `converted`, `original` - modification times (Unix time, 0: none) of the displayed and the original photo: a
+  change means a new photo
+* `indexing` - the progress of background photo indexing (a full scan of a big library), empty: none
+* `load`, `mem`, `temp`, `uptime` - system load (1, 5, 15 minutes), used memory, CPU temperature in the configured
+  units, time since the system start
+* `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo)
+* `update` - when the photo changes next; `version` - the ePiframe version
 
-| Command | Type | Parameters |
-|--|--|--|
-| ```/api/get_log``` | GET | None |
+### Statistics
 
-Returns ePiframe log file for current day.
+The ePiframe service gathers statistics when `[Web interface]->show_stats` is enabled. Samples are taken every 10
+seconds and kept for a day; averages are kept for 10 minutes (a week), hours (a month) and days (a year).
 
-**Examples:**
-* ```/api/get_log```
+Metrics: `load1`, `load5`, `load15` (system load), `cpu` (%), `memory_total`, `memory_used`, `swap_total`,
+`swap_used` (MiB), `temperature` (configured units), `disk` (usage of the disk with the statistics database, %).
 
-**Returns:**
+The answer has the `period`, `step` (seconds between the points), `time` (Unix times of the points) and `metrics`
+(`name`, `label`, `unit` and `values`: one value per point, `null` where nothing was measured).
 
-Real time ePiframe log file in text format with line breaks
+## Examples
 
-## Action
+```sh
+FRAME=http://192.168.0.123        # the address (and port) of the WebUI
+KEY=1a2b3c4d5e6f...               # the API key, when there are WebUI users
 
-| Command | Type | Parameters |
-|--|--|--|
-| ```/api/action=<action>``` | GET | where ```<action>``` should be one of</br><ul><li>```next``` - trigger photo change</li><li>```restart``` - restart ePiframe service</li><li>```reboot``` - reboot ePiframe</li><li>```poweroff``` - power off ePiframe</li></ul> |
+# the status
+curl "$FRAME/api/get_status?api_key=$KEY"
 
-Performs action on ePiframe. **No confirmation is needed!**
+# change the photo now
+curl "$FRAME/api/action=next?api_key=$KEY"
 
-**Examples:**
-* ```/api/action=next``` - show next photo
-* ```/api/action=reboot``` - reboot ePiframe
+# download the original of the current photo
+curl -o photo.jpg "$FRAME/api/get_image?original&api_key=$KEY"
 
-etc.
+# show a photo from this computer
+curl -F "file=@holidays.jpg" "$FRAME/api/upload_photo?api_key=$KEY"
 
-**Returns:**
+# switch the HDMI display off, with the key in the header
+curl -H "Authorization: Basic $KEY" "$FRAME/api/display_power=off"
 
-Response or error in JSON format.
-
-```
-{ "status":"OK" }
-```
-
-**Errors:**
-
-```
-{ "error":"<error message>" }
-```
-
-* ```Action Unknown!``` - when action value is unknown
-* ```No Action!``` - when no action value was provided
-
-## Control display power
-
-| Command | Type | Parameters |
-|--|--|--|
-| ```/api/display_power=<onoff>``` | GET | where ```<onoff>``` should be one of</br><ul><li>```0``` - power off display</li><li>```1``` - power on display</li><li>empty - show current display power state</li></ul> |
-
-Controls ePiframe display power - only for HDMI displays. **No confirmation is needed!**
-
-**Examples:**
-* ```/api/display_power=0``` - power off display
-* ```/api/display_power=1``` - power on display
-* ```/api/display_power=``` - show current display power state
-
-etc.
-
-**Returns:**
-
-Response or error in JSON format.
-
-```
-{ "status":"OK" }
+# the loads of the last week
+curl "$FRAME/api/get_stats?period=week&metrics=load1,load5,load15&api_key=$KEY"
 ```
 
-For ```/api/display_power=```, e.g.:
+## Plugin endpoints
 
-```
-{ "state":"0" }
-```
-
-**Errors:**
-
-```
-{ "error":"<error message>" }
-```
-
-* ```Action Unknown!``` - when action value is unknown
-
-## Upload Photo
-
-| Command | Type | Parameters |
-|--|--|--|
-| ```/api/upload_photo``` | POST | None |
-
-Upload photo target that will automatically convert and display uploaded image. The next update time will be resetted.
-
-**Examples:**
-* ```/api/upload_photo```
-
-**Returns:**
-
-Response or error in JSON format.
-
-```
-{ "status":"OK" }
-```
-
-**Errors:**
-
-```
-{ "error":"<error message>" }
-```
-
-* ```File unknown!``` - when uploaded photo MIME type can't be recognized
-
-**_HINT_** ```curl -F "file=@photo.jpg" "http://<IP>:<PORT>/api/upload_photo?api_key=<API key value>"```
+Plugins can add their own endpoints and actions (see [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin)).
+They use the same authentication and appear in `/api-docs` and `/api/openapi.json` once the plugin is installed and
+the service restarted.

@@ -1,0 +1,432 @@
+; ePiframe configuration. Every entry is described by the "# " lines above it
+; (the WebUI settings pages show the same help); "; " lines are notes for this file only.
+; Switches take 1 (on) or 0 (off); the WebUI shows them as switches. on/off, yes/no
+; and true/false are understood too and saved as 1/0.
+; The values are read for every photo change, so a change needs no service restart,
+; except where noted (the Telegram bot and the WebUI).
+; Run epiframe check-config to verify the configuration.
+
+[Sources]
+
+# Get photos from a local folder.
+; The other local entries of this section should be filled in as well when it is on.
+# Default: 1 (on)
+use_local=1
+
+# Path of the local photo folder (created if it doesn't exist).
+# Default: photos
+local_path=photos
+
+# Get photos from the subfolders of the local folder too.
+# Default: 1 (on)
+local_subfolders=1
+
+# Get photos from Google Drive folders shared with a service account
+# (epiframe setup-drive or the WebUI Google Drive setup helps with it).
+; The other Drive entries of this section should be filled in as well when it is on.
+# Default: 0 (off)
+use_drive=0
+
+# Google Drive folder IDs or links, e.g. https://drive.google.com/drive/folders/<ID>
+# Separate several folders with commas.
+# Share each folder with the service account e-mail (Viewer access is enough).
+drive_folders=
+
+# Path and name of the service account key file (JSON) from the Google Cloud console.
+# Keep it private: anyone with this file can read the shared folder.
+# Default: drive_key.json
+drive_key_file=drive_key.json
+
+# Get photos from the subfolders of the Google Drive folders too.
+# Default: 1 (on)
+drive_subfolders=1
+
+[General]
+
+# Temperature units: metric (Celsius) or imperial (Fahrenheit).
+# Default: metric
+units=metric
+
+# Folder of the downloaded original photo and the converted photo.
+# Default: . (the ePiframe folder)
+photo_convert_path=.
+
+# File name of the downloaded original photo, without the extension
+# (it is added automatically).
+# Default: origphoto
+photo_download_name=origphoto
+
+# File name of the converted photo shown on the display.
+# Default: photo.bmp
+photo_convert_filename=photo.bmp
+
+# File name of the thumbnail of the converted photo.
+# Default: photo_thumb.jpg
+thumb_photo_convert_filename=photo_thumb.jpg
+
+# File name of the thumbnail of the original photo.
+# Default: origphoto_thumb.jpg
+thumb_photo_download_name=origphoto_thumb.jpg
+
+# Path and name of the log file (the folder is created if it doesn't exist).
+# Empty: no log file.
+# Default: logs/ePiframe.log
+log_files=logs/ePiframe.log
+
+# Path and name of the ImageMagick convert tool binary.
+# Default: /usr/bin/convert
+convert_bin_path=/usr/bin/convert
+
+# Path and name of the FBI image viewer binary (HDMI displays).
+# Default: /usr/bin/fbi
+fbi_bin_path=/usr/bin/fbi
+
+# Path and name of the photo index database (photos of all sources, the last
+# shown photo and the random cycle).
+; Replaces the 1.x index and list files.
+# Default: photos.db
+photo_db_file=photos.db
+
+# Path and name of the statistics database (load, CPU, memory, temperature
+# and disk usage samples shown in the WebUI).
+; Replaces the 1.x RRDtool files.
+# Default: stats.db
+stats_db_file=stats.db
+
+# Path and name of the file with the PID of the running photo change.
+# Default: pid
+pid_file=pid
+
+# Path and name of the file with the display time multiplier of the current photo.
+# Default: time
+interval_mult_file=time
+
+[Display]
+
+# Type of the connected display: SPI (e-Paper) or HDMI (also Composite).
+# The other display entries depend on it.
+# Default: SPI
+display_type=SPI
+
+# Maker of the e-Paper display: Waveshare or Pimoroni.
+# Default: Waveshare
+epaper_type=Waveshare
+
+# Colors of the e-Paper display; they decide how the photo is converted.
+# BW: black and white; BW+Yellow, BW+Red; 4 grays: black, white and two grays, for
+# Waveshare panels whose driver has the 4-gray mode (e.g. epd7in5_V2 sold after 2023-10-24,
+# epd4in2_V2, epd2in9_V3; other panels show black and white; the status icons then come
+# with the next photo only); 4 colors; 7 colors; Other: no conversion, the driver adjusts the photo.
+# Default: BW
+epaper_color=BW
+
+# Name of the e-Paper display module.
+# Waveshare: the driver name, e.g. epd7in5_V2.
+# Pimoroni: phat, what, inky_ssd1608, inky_ssd1683 (black/white/red or yellow),
+# inky_uc8159, inky_ac073tc1a (Impression 7 colors),
+# inky_e640, inky_e673, inky_el133uf1 (Impression Spectra 6),
+# inky_jd79661, inky_jd79668, inky_ssd2683 (black/white/red/yellow).
+# Default: epd7in5_V2
+display=epd7in5_V2
+
+# Number of the virtual terminal (console) used for the HDMI display.
+# A wrong value may hang or corrupt the terminals; the default works with and
+# without the desktop.
+# Default: 1
+tty=1
+
+# Clear the display before showing the photo, against ghosting.
+# The photo change takes longer.
+# Default: 0 (off)
+clear_display=0
+
+# Use the fast full refresh of the e-Paper display when changing photos:
+# shorter flashing and a quicker change, may leave a bit more ghosting.
+# Only Waveshare panels whose driver has it (e.g. epd7in5_V2, epd4in2_V2,
+# epd2in13_V4); others use the standard full refresh (a warning is logged).
+# Default: 0 (off)
+fast_refresh=0
+
+# With the fast refresh: every Nth photo change uses the standard full refresh
+# to clear the ghosting left by the fast ones (1: always the standard one).
+# Value >= 1.
+# Default: 10
+full_refresh_every=10
+
+# Show a busy icon (hourglass) while the photo changes.
+# The icons are drawn on the photo with a partial refresh: Waveshare panels whose
+# driver has it (e.g. epd7in5_V2, epd2in13_V4, epd4in2_V2) and HDMI.
+; Other displays (Pimoroni) only get the offline and error icons with the next photo.
+# Default: 0 (off)
+busy_icon=0
+
+# Show an icon (crossed Wi-Fi) while there is no internet connection
+# (checked every minute).
+# Default: 0 (off)
+offline_icon=0
+
+# Show an icon (exclamation mark) when the last photo change failed,
+# until the next one succeeds.
+# Default: 0 (off)
+error_icon=0
+
+# Corner of the status icons (in a row from the corner): 0 left-top, 1 right-top,
+# 2 left-bottom, 3 right-bottom. Use another corner than the weather stamp.
+# Default: 1 (right-top)
+icons_position=1
+
+# Size of the status icons in pixels.
+# Value >= 16.
+# Default: 32
+icons_size=32
+
+# The status icons on an e-Paper display: after this many partial refreshes in a
+# row, the next icon change uses a full refresh to clear the ghosting the partial
+# ones leave (HDMI shows every change as a new image).
+# Value >= 1.
+# Default: 10
+max_partial_refreshes=10
+
+# Time between photo changes in seconds.
+# Waveshare advises at least 180 seconds between e-Paper refreshes.
+; Getting and converting a photo can take up to 3 minutes on a Raspberry Pi Zero.
+# Default: 600 (10 minutes)
+slide_interval=600
+
+# Show some photos longer: a photo whose comment (Google Drive: description) has
+# the hot word and a number, e.g. "Frame 3", stays that many times longer.
+# Default: 1 (on)
+interval_mult=1
+
+# Hot word of the longer display (see the entry above).
+# Don't leave it empty: e.g. a year in a photo comment would be taken as the number.
+# Default: Frame
+interval_mult_hotword=Frame
+
+# Maximum multiplier of the longer display: higher numbers are cut to it
+# (e.g. "Frame 10" with 6 shows the photo 6 times longer).
+# Default: 6
+interval_max_mult=6
+
+# Time to start changing photos, for each day of the week from Monday to Sunday
+# (H:MM, comma separated). - for a day when the frame doesn't work at all.
+; Off hours save power and don't refresh the frame when nobody sees it, e.g. at night.
+# Default: 5:30,5:30,5:30,5:30,5:30,5:30,5:30
+start_times=5:30,5:30,5:30,5:30,5:30,5:30,5:30
+
+# Time to stop changing photos, for each day of the week from Monday to Sunday
+# (H:MM, comma separated). - for a day without a stop (the frame works until the
+# next stop); - everywhere (in both entries) to work all the time.
+# Default: 23:30,23:30,23:30,23:30,23:30,23:30,23:30
+stop_times=23:30,23:30,23:30,23:30,23:30,23:30,23:30
+
+# Switch the HDMI display off in the off hours (outside the start and stop times)
+# and on again when they end.
+# Default: 1 (on)
+control_display_power=1
+
+# Allow photo changes requested from the WebUI, the Telegram bot or the API
+# in the off hours. Off: such requests don't change the photo then.
+# Default: 1 (on)
+allow_triggers=1
+
+[Image]
+
+# Convert the photos for the display.
+# Off: the photos must be converted in advance (epiframe convert); the
+# command line actions always convert.
+# Default: 1 (on)
+convert=1
+
+# Conversion of the photo for black and white e-Paper displays; each gives slightly
+# different results, pick the best for your display: 1 Floyd-Steinberg dither;
+# 2 Floyd-Steinberg dither + high remap; 3 GIMP like result; 4 Floyd-Steinberg ordered
+# dither; 5 direct conversion to black and white; 6 simple conversion to black and
+# white + basic dither. 4 grays dithers with it too.
+# Default: 1
+convert_option=1
+
+# Width of the display in pixels.
+# Default: 800 (Waveshare 7.5 inch e-Paper V2, 800x480)
+image_width=800
+
+# Height of the display in pixels.
+# Default: 480 (Waveshare 7.5 inch e-Paper V2, 800x480)
+image_height=480
+
+# Convert the photo to grayscale (HDMI displays).
+# Default: 0 (off, colors)
+grayscale=0
+
+# Limit the number of colors (HDMI displays with a limited palette).
+# Empty: no limit. Can be combined with grayscale.
+# Default: empty
+colors_num=
+
+# Invert the colors (a negative: white becomes black and black white).
+; It can look interesting in a frame with a dark passe-partout.
+# Default: 0 (off)
+invert_colors=0
+
+# What fills the display when the photo has another shape: white, black, crop
+# (resize and cut the middle) or photo (a blurred copy of the photo, takes longer).
+# Default: white
+background_color=white
+
+# Rotate the photo according to its EXIF orientation (set by the camera's
+# orientation sensor). Makes the conversion a bit longer.
+# Default: 0 (off)
+auto_orientation=0
+
+# Position of the frame: 1 (on) horizontal, 0 (off) vertical.
+# Default: 1 (on, horizontal)
+horizontal=1
+
+# Turn the photo upside down (a horizontal frame standing on its other side).
+# Default: 0 (off)
+turned=0
+
+# Rotation of the photo for a vertical frame: 90 (right) or 270 (left) degrees.
+# Default: 90
+rotation=90
+
+# Image enhancement: automatic gamma correction (from the mean values of the photo).
+# Default: 0 (off)
+auto_gamma=0
+
+# Image enhancement: stretch the colors from the darkest to the lightest one in the
+# photo to the full range.
+# Default: 0 (off)
+auto_level=0
+
+# Image enhancement: increase the contrast by stretching the range of intensities.
+# Default: 0 (off)
+normalize=0
+
+# Image enhancement: brightness, from -100 (darker) to 100 (lighter) percent.
+# Default: 0 (no change)
+brightness=0
+
+# Image enhancement: contrast, from -100 (less) to 100 (more) percent.
+# Default: 10 (10% more)
+contrast=10
+
+# Saturation of the colors on Pimoroni multicolor displays
+# (Impression 7 colors and Spectra 6, black/white/red/yellow).
+# Higher values give more saturated colors, lower ones use the softer colors of the panel.
+# Value from 0.0 to 0.99.
+# Default: 0.8
+pimoroni_saturation=0.8
+
+[Filtering]
+
+; All filtering entries work together and narrow down the photos.
+
+# Show the photos in random order: every photo once per cycle, never the same one
+# twice in a row. The sorting doesn't apply then.
+# Default: 0 (off)
+randomize=0
+
+# Show only photos taken (or changed) from this date and time on,
+# as YYYY-MM-DD hh:mm:ss (e.g. 2020-05-01 10:01:17). Empty: no limit.
+# Default: empty
+photos_from=
+
+# Show only photos taken (or changed) until this date and time,
+# as YYYY-MM-DD hh:mm:ss (e.g. 2020-05-01 10:01:17). Empty: no limit.
+# Default: empty
+photos_to=
+
+# Show only the first N photos in the order they were found (after the date
+# filters, before the sorting). Empty: no limit.
+# Default: empty
+no_photos=
+
+# Order of the photos by the time they were taken: none (as found), asc (oldest
+# first) or desc (newest first). Not with the random order.
+# Default: none
+sorting=none
+
+[Weather]
+
+# Show the weather (icon and temperature) on the photo, from OpenWeather.
+; The other entries of this section should be filled in as well when it is on.
+# Default: 0 (off)
+show_weather=0
+
+# OpenWeather API key (free at https://openweathermap.org).
+# A new key can take a few hours to work; epiframe test-weather checks it.
+# Default: empty
+apikey=
+
+# Latitude of the weather location, e.g. 53.2734
+# (find it e.g. on https://www.maps.ie/coordinates.html).
+# Default: empty
+lat=
+
+# Longitude of the weather location, e.g. 7.7783.
+# Default: empty
+lon=
+
+# Corner of the weather stamp: 0 left-top, 1 right-top, 2 left-bottom, 3 right-bottom.
+# Default: 0 (left-top)
+position=0
+
+# Font size of the weather stamp.
+# Default: 20
+font=20
+
+# Font color of the weather stamp: white or black (the outline has the other color).
+# Default: white
+font_color=white
+
+[Telegram bot]
+
+; Restart the service after changing the entries of this section.
+
+# Control the frame with a Telegram bot.
+# Needs a service restart.
+; The other entries of this section should be filled in as well when it is on.
+# Default: 0 (off)
+use_telebot=0
+
+# Telegram bot token from BotFather (after creating the bot),
+# e.g. 1234567890:ABCDEFGAHIJKLMNabcdefghijklmn012345.
+# epiframe test-telegram checks it and finds the chat ids.
+# Default: empty
+token=
+
+# Chat ids allowed to control the frame (comma separated), e.g. 123456789,-987654321.
+# Write anything to the bot and it answers with the id of the chat to add here.
+# Only these chats can control the frame: Telegram bots are public.
+# Default: empty (nobody can control the bot)
+chat_id=
+
+[Web interface]
+
+; Restart the service after changing the entries of this section.
+
+# Control the frame from a web browser (the WebUI).
+# Needs a service restart.
+; The other entries of this section should be filled in as well when it is on.
+# Default: 0 (off)
+use_web=0
+
+# Address of the WebUI: an IPv4 or IPv6 address of the frame,
+# 0.0.0.0 for all IPv4 addresses, :: for all IPv6 addresses, 127.0.0.1 for local only.
+# Default: 0.0.0.0
+web_host=0.0.0.0
+
+# Port of the WebUI, from 1 to 65535. It may need to be opened in the firewall.
+# Outside the service ports below 1024 need root (epiframe test-web checks the port).
+# Default: 80
+web_port=80
+
+# Gather statistics (load, CPU, memory, temperature, disk) and show them in the WebUI.
+# The cost is hardly noticeable, but it can be switched off.
+# Default: 1 (on)
+show_stats=1
+
+# Dark theme of the WebUI.
+# Default: 0 (off, light theme)
+dark_theme=0

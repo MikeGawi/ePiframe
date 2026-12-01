@@ -1,0 +1,13 @@
+{#- base.html without the menu and the status bar: pages of apps other than
+    the WebUI (e.g. the temporary server of epiframe setup-drive --web). -#}
+{% extends "base.html" %}
+{% from "_macros.html" import logo %}
+{% block body %}
+<main class="container-lg py-3" id="content">
+	<div class="d-flex align-items-center gap-2 mb-2">
+		<span class="text-primary">{{ logo(40, 29) }}</span><span class="brand">e<span class="pi">Pi</span>frame</span>
+	</div>
+	{% block content %}{% endblock %}
+</main>
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts"></div>
+{% endblock %}

@@ -1,72 +1,55 @@
-{% extends "layout.html" %}
+{% extends "base.html" %}
+{% from "_macros.html" import loader %}
 {% block title %}Statistics{% endblock %}
 {% block head %}
-  {{ super() }}
+	{{ super() }}
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/uPlot.min.css') }}"/>
 {% endblock %}
-{% block content %}
-	<div class="col-auto flex-fill px-0 py-2 align-items-center overflow-auto">
-		<div class="row align-middle mx-2 px-0 py-2">
-			<div class="col-auto">
-				Data:
-			</div>
-			<div class="col-auto flex-fill px-1">
-				<select class="form-select form-select-sm" onInput='act()' id='dropdown'>
-			  		<option value="load" selected>Loads</option>
-			  		<option value="mem">Memory</option>
-		  			<option value="temp">Temperature</option>
-				</select>
-			</div>
-		</div>
-		<div class="row align-middle mx-2 px-0 py-2">
-			<div class="col col-auto flex-fill"></div>
-			<div id="graph" class="col col-auto" style="font-size:10px"></div>
-			<div class="col col-auto flex-fill"></div>
-		</div>
-		<img class="row mx-auto" id="load-img" src="{{ url_for('static', filename='loader.gif') }}" />
-	</div>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/javascriptrrd/binaryXHR.js') }}"></script>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/javascriptrrd/rrdFile.js') }}"></script>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/javascriptrrd/rrdFlotSupport.js') }}"></script>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/javascriptrrd/rrdFlot.js') }}"></script>
 
-    <script type="text/javascript" src="{{ url_for('static', filename='js/flot/jquery.flot.min.js') }}"></script>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/flot/jquery.flot.selection.min.js') }}"></script>
-    <script type="text/javascript" src="{{ url_for('static', filename='js/flot/jquery.flot.tooltip.min.js') }}"></script>
-	<script>
-		function draw(bf) {
-			var rrdflot_defaults = {graph_width:"600px", graph_height:"225px", scale_width:"300px", scale_height:"90px"};
-			var gtype_format={'load1':{ title:'Load 1 min', label:'Load 1 min', color:"#FBD148", checked:true }, 'load5':{ title:'Load 5 min', label:'Load 5 min', color:'#F9975D', checked:true}, 'load15':{title:'Load 15 min', label:'Load 15 min', color:'#C85C5C', checked:true}};
-			var optionValue = document.getElementById("dropdown").value;
-			var graph_options = {tooltipOpts: { content: '<b>%s</b><br/>Value: %y.3' }}
-			
-			if (optionValue == 'temp') {
-				ds_op_list = ['temp'];
-				gtype_format={'temp':{ title:'Temperature', label:'Temperature', color:"#5584AC", checked:true }};
-			} else if (optionValue == 'mem') {
-				ds_op_list = ['total', 'used', 'free', 'available'];
-				gtype_format={'total':{ title:'Total Memory', label:'Total Memory', color: "#542E71", checked:true }, 'used':{ title:'Used Memory', label:'Used Memory', color:'#FB3640', checked:true }, 'free': { title:'Free Memory', label:'Free Memory', color:'#FDCA40', checked:true }, 'available': { title:'Available Memory', label:'Available Memory', color:'#A799B7', checked:true }};
-			}
-			
-			var graph = new rrdFlot("graph", new RRDFile(bf), graph_options, gtype_format, rrdflot_defaults);
-   			$('#load-img').hide();
-		}		
-		
-		function act() {
-   			$('#load-img').show();
-			$("#graph").html("");
-			var fname="{{ url_for('static', filename='data/load.rrd') }}";
-			var optionValue = document.getElementById("dropdown").value;
-			
-			if (optionValue == 'temp') {
-				fname="{{ url_for('static', filename='data/temp.rrd') }}";
-			} else if (optionValue == 'mem') {
-				fname="{{ url_for('static', filename='data/mem.rrd') }}";				
-			}
-			
-			FetchBinaryURLAsync(fname, draw)
-		}
-		
-		act();		
-		$(".stats-menu").addClass("link-light");
-	</script>
+{% macro choices(name, label, options) -%}
+<div class="d-flex flex-wrap gap-1" role="group" aria-label="{{ label }}">
+	{% for value, text in options %}
+	<input type="radio" class="btn-check" name="{{ name }}" id="{{ name }}-{{ loop.index }}" value="{{ value }}" autocomplete="off"{{ ' checked' if loop.first }}>
+	<label class="btn btn-sm btn-outline-primary" for="{{ name }}-{{ loop.index }}">{{ text }}</label>
+	{% endfor %}
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="stats px-3 py-3 d-flex flex-column gap-3">
+	<form class="d-flex flex-wrap align-items-center gap-2" id="stats-filters">
+		{{ choices("metrics", "Data", groups.items()) }}
+		<div class="ms-md-auto">{{ choices("period", "Period", periods.items()) }}</div>
+	</form>
+	<section class="stats-card border rounded p-2 p-sm-3" aria-labelledby="stats-title">
+		<h2 class="h6 mb-2" id="stats-title"></h2>
+		<div class="stats-chart" id="stats-chart" data-url="{{ url_for('get_stats') }}"></div>
+		<div class="stats-message text-center text-body-secondary py-5" id="stats-loading">
+			{{ loader(64, "Loading the statistics…") }}
+		</div>
+		<p class="stats-message text-center text-body-secondary py-5 mb-0" id="stats-empty" hidden>
+			No statistics for this period yet. The service records them every 10 seconds.
+		</p>
+		<p class="stats-message text-center text-danger py-5 mb-0" id="stats-error" hidden></p>
+	</section>
+	<div class="table-responsive" id="stats-summary" hidden>
+		<table class="table table-sm align-middle mb-0 stats-table">
+			<caption class="visually-hidden">The values of the chart</caption>
+			<thead>
+				<tr>
+					<th scope="col">Metric</th>
+					<th scope="col" class="text-end">Last</th>
+					<th scope="col" class="text-end">Min</th>
+					<th scope="col" class="text-end">Average</th>
+					<th scope="col" class="text-end">Max</th>
+				</tr>
+			</thead>
+			<tbody class="font-monospace"></tbody>
+		</table>
+	</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/uPlot.iife.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/stats.js') }}"></script>
 {% endblock %}

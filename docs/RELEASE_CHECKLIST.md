@@ -1,0 +1,112 @@
+# Release checklist
+
+CI covers the code, `install.sh` and the DEB package on clean x86 machines, but not the Raspberry Pi hardware.
+Before each release (also the alpha / beta ones) go through this list on real devices: copy it into the release
+issue or pull request and tick what passed. Write down what you skipped and why.
+
+Release: `vX.Y.Z` · Date: · Tested by:
+
+## 0. Before the hardware tests
+
+- [ ] CI of the release commit is green on `v2` / `master` (lint, pytest on every Python, smoke, DEB build,
+      `install.sh` and DEB on a clean runner)
+- [ ] The version in `pyproject.toml` is the release version (`2.0.0a4` for `v2.0.0-alpha.4`, `2.0.0` for
+      `v2.0.0`) and `uv.lock` is updated (`uv lock`)
+- [ ] DEB packages of the commit built (`scripts/build_deb.sh --check-tag vX.Y.Z`, or the CI artifact
+      `deb-packages`) and copied to the devices
+
+## 1. Installation
+
+Devices and systems (tick the ones tested; at least one 32-bit and one 64-bit):
+
+- [ ] Raspberry Pi Zero W, Raspberry Pi OS Lite 32-bit **Trixie**
+- [ ] Raspberry Pi Zero W, Raspberry Pi OS Lite 32-bit **Bookworm**
+- [ ] Raspberry Pi 4 / 5, Raspberry Pi OS Lite 64-bit **Trixie**
+
+On each:
+
+- [ ] `install.sh` on a fresh card (`sudo bash install.sh --branch <release commit or branch>` before the tag
+      exists): no errors, next steps shown, SPI/I2C enabled, reboot asked when needed
+- [ ] `sudo ~/ePiframe/scripts/smoke_install.sh` passes
+- [ ] `sudo ./install.sh --update` from the previous release keeps `config.cfg` and the users, starts the
+      service; a second `--update` says "up to date"
+- [ ] `sudo ./install.sh --uninstall` removes the service, the command and the sudoers rule, keeps the folder
+- [ ] DEB: `sudo apt install ./epiframe_<version>_<arch>.deb` (armhf on 32-bit, arm64 on 64-bit) on a card
+      without `install.sh` (after `install.sh --uninstall` on the same card: `hash -r` first), then the smoke test from a checkout of the release (the package doesn't contain it):
+      `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
+- [ ] DEB: installing the package again (upgrade path) keeps `/etc/epiframe` and `/var/lib/epiframe`;
+      `sudo apt purge epiframe` removes everything
+
+## 2. Displays
+
+Waveshare e-Paper (e.g. `epd7in5_V2`):
+
+- [ ] Full refresh: `epiframe test-display`, then photo changes by the service
+- [ ] Fast refresh (`fast_refresh=1`): fast changes, every `full_refresh_every`-th one full
+- [ ] Status icons with the partial refresh (`busy_icon`, `offline_icon`, `error_icon` = 1): the hourglass
+      during a change; the crossed Wi-Fi with the network down (e.g. `sudo ip link set wlan0 down` for a few
+      minutes); the exclamation mark after a failed change (e.g. an empty photo folder) and gone after the next
+      good one; a full refresh after `max_partial_refreshes`
+- [ ] 4 grays (`epaper_color=4 grays`, a panel with the 4-gray mode)
+- [ ] A color panel, if available (e.g. 7 colors)
+
+Pimoroni Inky (if available):
+
+- [ ] The photo is shown (`epiframe test-display`), colors and saturation look right
+
+HDMI:
+
+- [ ] The photo is shown with `fbi` on the configured `tty` (the user has no root: the sudoers rule works)
+- [ ] `control_display_power`: the screen goes off and on with the off hours, and with
+      `/api/display_power=0` / `=1`
+
+## 3. The frame
+
+- [ ] Local folder with subfolders: photos found, new and deleted photos picked up on the next change
+- [ ] Google Drive: `epiframe setup-drive` (console) and the WebUI setup (`--web` or *Settings → Sources*);
+      photos shown, a new photo in Drive picked up
+- [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner
+- [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
+      `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
+- [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
+      stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
+      (restart, reboot), plugins, API docs
+- [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
+      key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
+- [ ] WebUI on port 80 by the service (no root)
+- [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
+- [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
+      (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
+- [ ] The service survives a reboot (`sudo reboot`: it starts, the next photo changes on time) and a power cut
+      (pull the plug during a photo change: it starts again, the display is not left half refreshed)
+- [ ] `sudo systemctl restart ePiframe` stops cleanly (no "Threads still running" in the log)
+
+## 4. Big library and performance (Raspberry Pi Zero)
+
+- [ ] A local library of 300 000 photos (hard links of a few test photos; ext4 allows at most 65 000 links per
+      file): the first photo within seconds, "Indexing:" progress in the WebUI status bar, the full scan
+      finishes in the background (low priority, the photo changes keep going), a restart in the middle continues
+      the scan
+- [ ] Benchmark on the Zero, numbers written below and compared with the previous release:
+      `~/ePiframe/.venv/bin/python ~/ePiframe/scripts/benchmark_photo_index.py --photos 300000`
+
+| Operation (Pi Zero W, 300 000 photos) | Previous release | This release |
+|---|---|---|
+| Random pick | 5 ms (2.0.0-alpha, 2026-11-30) | |
+| Random pick with a date filter | 13 ms | |
+| Mark shown | 25 ms | |
+| Count | 20 ms | |
+| First photo after the service start (local, 300 000 files) | ~10 s | |
+| Full local scan in the background | ~4.5 min | |
+
+## 5. Release
+
+- [ ] `v2` merged into `master` (for `v2.0.0`; the alphas are released from `v2`)
+- [ ] GitHub release published with the tag `vX.Y.Z` (pre-release for alpha / beta) and the release notes
+- [ ] The release workflow attached `epiframe_<version>_armhf.deb`, `_arm64.deb`, `_amd64.deb` and
+      `openapi.json` to the release
+- [ ] The README install command (`wget .../master/install.sh` + `sudo bash install.sh`) installs this release
+      on a fresh card (for `v2.0.0` and later)
+- [ ] The README badges show the release (version, tests, coverage)
+- [ ] The plugin repositories (`ePiframe_plugin` and the example plugins) are released together when the Plugin
+      API changed (their `master` matches this release)

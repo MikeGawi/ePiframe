@@ -1,0 +1,65 @@
+{#- The Google Drive setup page (epiframe.web.drive_setup); `layout` is
+    base.html in the WebUI and bare.html in the temporary setup server. -#}
+{% extends layout %}
+{% from "_macros.html" import loader %}
+{% block title %}Google Drive setup{% endblock %}
+{% block content %}
+<div class="drive-setup container-lg px-3 py-3">
+	<h1 class="h3">Google Drive source setup</h1>
+	<p class="text-body-secondary">
+		ePiframe reads the photos with a Google service account: a robot account that sees only the
+		folders shared with it. It needs its key file and the links of the photo folders.
+	</p>
+	{% if enabled %}
+	<div class="alert alert-info">The Google Drive source is enabled. Change its key or folders below.</div>
+	{% endif %}
+
+	<section class="mb-4">
+		<details{{ " open" if not state.key }}>
+			<summary class="h5">1. Create a service account key</summary>
+			<ol class="steps mt-3">
+				{% for step in steps %}
+				<li class="mb-2">
+					<strong>{{ step.title }}</strong><br/>
+					{{ step.text }}
+					{% if step.link %}<br/><a href="{{ step.link }}" target="_blank" rel="noopener">{{ step.link }} <i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
+				</li>
+				{% endfor %}
+			</ol>
+		</details>
+	</section>
+
+	<section class="mb-4">
+		<h2 class="h5">2. Upload the key</h2>
+		<div id="drive-key">{% include "drive/_key.html" %}</div>
+		<form hx-post="{{ url_for('drive_setup.upload_key') }}" hx-encoding="multipart/form-data"
+			hx-target="#drive-key" hx-trigger="change" class="drop-zone drop-zone-wide mt-2">
+			<label class="d-flex flex-column align-items-center justify-content-center h-100 rounded-3 p-3 text-center">
+				<i class="bi bi-key fs-3"></i>
+				<span>Drop the downloaded JSON key file here or click to choose it</span>
+				<input type="file" name="key" accept=".json,application/json" aria-label="Service account key file"/>
+			</label>
+		</form>
+	</section>
+
+	<section class="mb-4">
+		<h2 class="h5">3. Share the photo folders</h2>
+		{% include "drive/_share.html" %}
+		<form id="drive-folders" hx-post="{{ url_for('drive_setup.check') }}" hx-target="#drive-result" hx-indicator="#drive-busy">
+			<label for="folders" class="form-label">Folder links or IDs, comma separated</label>
+			<input type="text" class="form-control" id="folders" name="folders" value="{{ folders }}"
+				placeholder="https://drive.google.com/drive/folders/..." autocomplete="off"/>
+			<div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+				<button class="btn btn-outline-primary" type="submit">
+					<i class="bi bi-shield-check me-2"></i>Check access
+				</button>
+				<button class="btn btn-primary" type="button" hx-post="{{ url_for('drive_setup.save') }}">
+					<i class="bi bi-save me-2"></i>Save and enable
+				</button>
+				{{ loader(32, "Working…", id="drive-busy", classes="htmx-indicator") }}
+			</div>
+		</form>
+		<div id="drive-result" class="mt-3" aria-live="polite"></div>
+	</section>
+</div>
+{% endblock %}

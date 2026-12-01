@@ -1,29 +1,28 @@
-{% extends "layout.html" %}
+{% extends "base.html" %}
 {% block title %}Tools{% endblock %}
-{% block head %}
-  {{ super() }}
-{% endblock %}
+
+{% macro action_button(action, style) -%}
+<button class="btn {{ style }} d-flex align-items-center justify-content-center" type="button" id="{{ action.id }}"
+	hx-get="{{ url_for('action', action=action.id) }}" hx-swap="none"
+	hx-confirm="Are you sure you want to run '{{ action.label }}'?"
+	data-done="{{ action.label }}: requested.">
+	<i class="{{ action.icon }} me-2"></i>{{ action.label }}
+</button>
+{%- endmacro %}
+
 {% block content %}
-	<div class="d-grid gap-2 col-8 mx-auto align-center">
-	  <div class="row py-3"></div>
-	  {% for act in actions %}
-  	  <button class="btn btn-primary" type="button" id="{{ act.action }}"><i class="{{ act.icon }} px-2"></i>{{ act.name }}</button>
-	  {% endfor %}
-	  <button class="btn btn-secondary" type="button" id="poweroff"><i class="bi bi-power px-2"></i>Power Off</button>
+<div class="tools container py-4">
+	<div class="d-grid gap-2 mx-auto">
+		{% for action in actions %}
+		{{ action_button(action, "btn-primary") }}
+		{% endfor %}
 	</div>
-	<script>		
-		$(".tools-menu").addClass("link-light");
-		
-		$(function() {
-          $('button').on('click', function(e) {
-            e.preventDefault()
-			if (confirm('Are you sure you want to perform \'' + this.id + '\' action?')) {
-				var xmlHttp = new XMLHttpRequest();
-    			xmlHttp.open( "GET", "{{ url_for('tools_functions') }}"+this.id, false );
-    			xmlHttp.send( null );
-			} 
-			return false;
-          });
-        });
-	</script>
+	{% if power_off %}
+	<hr class="my-4"/>
+	<div class="d-grid mx-auto">
+		{{ action_button(power_off, "btn-outline-danger") }}
+		<div class="form-text text-center">Turn the frame on again by reconnecting its power.</div>
+	</div>
+	{% endif %}
+</div>
 {% endblock %}
