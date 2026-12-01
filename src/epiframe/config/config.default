@@ -1,6 +1,7 @@
 ; ePiframe configuration. Every entry is described by the "# " lines above it
 ; (the WebUI settings pages show the same help); "; " lines are notes for this file only.
-; Switches take 1 (on) or 0 (off); the WebUI shows them as switches.
+; Switches take 1 (on) or 0 (off); the WebUI shows them as switches. on/off, yes/no
+; and true/false are understood too and saved as 1/0.
 ; The values are read for every photo change, so a change needs no service restart,
 ; except where noted (the Telegram bot and the WebUI).
 ; Run epiframe check-config to verify the configuration.

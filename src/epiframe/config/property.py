@@ -10,6 +10,21 @@ Choice: TypeAlias = str | int | float
 """A value offered by an entry with a fixed set of possible values."""
 
 BOOLEAN_CHOICES: tuple[Choice, ...] = (0, 1)
+# words a switch may be written with in the file (any case), saved as 1/0
+BOOLEAN_WORDS = {
+    "on": "1",
+    "yes": "1",
+    "true": "1",
+    "off": "0",
+    "no": "0",
+    "false": "0",
+}
+
+
+def boolean_value(value: str) -> str:
+    """``1``/``0`` for a switch written as a word (on/off, yes/no, true/false),
+    any other value unchanged (validation reports it)."""
+    return BOOLEAN_WORDS.get(value.strip().lower(), value)
 
 
 class ConfigError(Exception):
@@ -102,6 +117,12 @@ class ConfigProperty:
         if self.dependency_value is None:
             return bool(values.getint(self.dependency))
         return values.get(self.dependency) == self.dependency_value
+
+    def normalized(self, value: str) -> str:
+        """The value as it is stored: ``convert`` applied, switch words as 1/0."""
+        if self.convert:
+            value = self.convert(value)
+        return boolean_value(value) if self.type == PropertyType.BOOLEAN else value
 
     def validate(self, values: ValueSource) -> None:
         """Raise ``ConfigError`` (or ``ConfigWarning``) if the value is invalid."""

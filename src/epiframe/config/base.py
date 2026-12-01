@@ -13,7 +13,8 @@ Loading is backward compatible with older files (1.x ``config.cfg``):
 * entries that are not in the default file anymore are dropped and reported by
   ``get_obsolete()``;
 * ``LEGACY`` renames entries, converting their values;
-* ``ConfigProperty.convert`` converts old value formats.
+* ``ConfigProperty.convert`` converts old value formats;
+* switches written as words (on/off, yes/no, true/false) become 1/0.
 
 The file is saved again when any of this changed it.
 """
@@ -192,12 +193,11 @@ class ConfigBase(ABC):
     def _convert(self) -> bool:
         changed = False
         for prop in self._settings.values():
-            if prop.convert:
-                value = self.get(prop.name)
-                converted = prop.convert(value)
-                if converted != value:
-                    self.set(prop.name, converted)
-                    changed = True
+            value = self.get(prop.name)
+            converted = prop.normalized(value)
+            if converted != value:
+                self.set(prop.name, converted)
+                changed = True
         return changed
 
     def get_obsolete(self) -> list[str]:
