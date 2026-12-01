@@ -4,13 +4,11 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-import pytest
 from PIL import Image
 
 from tests.helpers.service_account import write_key
 from tests.smoke.conftest import (
     DEFAULT_CONFIG,
-    REPOSITORY,
     Frame,
     machine_independent_paths,
     needs_imagemagick,
@@ -50,16 +48,8 @@ def test_1x_option_is_refused(frame: Frame) -> None:
     assert "unrecognized arguments: --test" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        [sys.executable, str(REPOSITORY / "ePiframe.py")],
-        [sys.executable, "-m", "epiframe"],
-    ],
-    ids=["ePiframe.py", "python -m epiframe"],
-)
-def test_other_entry_points(frame: Frame, command: list[str]) -> None:
-    result = frame.run_command([*command, "--version"])
+def test_python_m_entry_point(frame: Frame) -> None:
+    result = frame.run_command([sys.executable, "-m", "epiframe", "--version"])
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.startswith("ePiframe v2.")

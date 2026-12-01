@@ -1,6 +1,6 @@
 ; No need to restart service after changing any of those values
 ; as this file is loaded per every display refresh/run
-; Run ./ePiframe.py check-config to verify the configuration
+; Run epiframe check-config to verify the configuration
 
 [Sources]
 

@@ -130,8 +130,6 @@ python_version = "3.11"
 files = [
     "src/epiframe",
     "scripts",
-    "ePiframe.py",
-    "ePiframe_service.py",
     "tests/epiframe",
     "tests/scripts",
     "tests/smoke",

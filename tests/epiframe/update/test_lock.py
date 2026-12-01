@@ -16,8 +16,8 @@ OTHER_PID = 4242
 @pytest.mark.parametrize(
     "command",
     [
-        "python3 ./ePiframe.py",
-        "/usr/bin/python3 /home/pi/ePiframe/ePiframe.py test",
+        "/home/pi/ePiframe/.venv/bin/python /home/pi/ePiframe/.venv/bin/epiframe",
+        "/home/pi/ePiframe/.venv/bin/python /home/pi/ePiframe/.venv/bin/epiframe test",
         "/opt/epiframe/venv/bin/python /opt/epiframe/venv/bin/epiframe",
         "/usr/bin/python3 -P -m epiframe prepare",
     ],
@@ -29,13 +29,12 @@ def test_is_update(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "python3 ./ePiframe_service.py",
         "/venv/bin/python /venv/bin/epiframe service",
         "vim /home/pi/ePiframe/config.cfg",
         "",
         # commands on files and the display: an update waits for them
         "/venv/bin/python /venv/bin/epiframe test-display",
-        "python3 ./ePiframe.py test-convert photo.jpg",
+        "/venv/bin/python /venv/bin/epiframe test-convert photo.jpg",
         "/venv/bin/python /venv/bin/epiframe redisplay",
         "/venv/bin/python /venv/bin/epiframe convert a.jpg b.bmp",
         "/usr/bin/python3 -P -m epiframe.display.process show /frame/photo.bmp",
@@ -62,7 +61,7 @@ def kills(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
 def test_previous_update_is_stopped(
     tmp_path: Path, kills: list[tuple[int, int]], caplog: pytest.LogCaptureFixture
 ) -> None:
-    write_command(tmp_path, OTHER_PID, "python3", "./ePiframe.py")
+    write_command(tmp_path, OTHER_PID, "/venv/bin/python", "/venv/bin/epiframe")
 
     stop_previous(OTHER_PID, tmp_path)
 
@@ -73,7 +72,7 @@ def test_previous_update_is_stopped(
 def test_previous_update_is_not_stopped_while_it_refreshes(
     tmp_path: Path, kills: list[tuple[int, int]]
 ) -> None:
-    write_command(tmp_path, OTHER_PID, "python3", "./ePiframe.py")
+    write_command(tmp_path, OTHER_PID, "/venv/bin/python", "/venv/bin/epiframe")
     refreshing = threading.Event()
     done = threading.Event()
 
