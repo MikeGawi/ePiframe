@@ -233,7 +233,10 @@ A photo sent to the bot is displayed on the frame. Send it as a file to keep the
 
 ### Web User Interface
 
-<img align="right" src="https://github.com/MikeGawi/ePiframe/blob/master/docs/assets/web.gif" width="400">
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="docs/assets/web-dark.webp">
+	<img align="right" src="docs/assets/web-light.webp" width="400" alt="ePiframe WebUI: home, logs, stats, settings, tools, plugins and API pages">
+</picture>
 
 ePiframe can optionally be controlled by a web user interface under defined network port. Implementation uses [Flask](https://flask.palletsprojects.com/) and is a persistent thread running when ePiframe is online. You need to set up some values in the [*config.cfg*](https://github.com/MikeGawi/ePiframe/blob/master/config.cfg) file.
 
