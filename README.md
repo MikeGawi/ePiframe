@@ -126,7 +126,8 @@ The full installation, configuration and usage documentation is in **[INSTALL.md
 
 ### Upgrading from ePiframe 1.x
 
-ePiframe 2.0 can't update a 1.x installation in place:
+ePiframe 2.0 can't update a 1.x installation in place. The short version (the full guide, with Google Photos
+alternatives and what else changed, is in **[docs/MIGRATION.md](docs/MIGRATION.md)**):
 
 1. Install ePiframe 2.0 into a new folder (or on a fresh Raspberry Pi OS Bookworm / Trixie card, as 1.x ran on
    older systems).
