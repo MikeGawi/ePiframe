@@ -256,7 +256,7 @@ def test_show(
     make_pipeline().show(original)
 
     display.show.assert_called_once_with(original)
-    assert caplog.messages == ["Sending to display..."]
+    assert caplog.messages == ["Sending to display...", "Success!"]
 
 
 def test_show_needs_spi(make_pipeline: MakePipeline, display: MagicMock) -> None:

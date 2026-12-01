@@ -1,3 +1,4 @@
+import faulthandler
 import logging
 import runpy
 import signal
@@ -22,10 +23,17 @@ from epiframe.display.process import (
     error_line,
 )
 
-# a fake ``python -m epiframe``: logs, then ends with ERROR / EXIT_CODE
+# a fake ``python -m epiframe``: logs, then ends with ERROR / EXIT_CODE, or
+# hangs (HANG) like a driver waiting for the panel, deaf to SIGTERM
 SCRIPT = f"""
-import os, sys
+import faulthandler, os, signal, sys, time
 print("2026-11-28 22:10:18 : Sending to display...")
+if os.environ.get("HANG"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+    print("waiting for the panel", flush=True)
+    while True:
+        time.sleep(0.1)
 print("console only:", os.environ.get("{CONSOLE_ONLY_ENV}"))
 print("arguments:", sys.argv[1:])
 if os.environ.get("ERROR"):
@@ -53,7 +61,7 @@ class Settings:
 def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / f"{MODULE}.py").write_text(SCRIPT)
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
-    for name in ("ERROR", "EXIT_CODE"):
+    for name in ("ERROR", "EXIT_CODE", "HANG"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -66,9 +74,9 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records]
 
 
-def make(*enabled: Icon) -> DisplayProcess:
+def make(*enabled: Icon, timeout: float = process.TIMEOUT) -> DisplayProcess:
     config = Settings(*enabled)
-    return DisplayProcess(lambda: config, module=MODULE)
+    return DisplayProcess(lambda: config, module=MODULE, timeout=timeout)
 
 
 def test_defaults() -> None:
@@ -77,6 +85,8 @@ def test_defaults() -> None:
     assert display.python == sys.executable
     # not the whole epiframe command: it starts fast
     assert display.module == process.MODULE == "epiframe.display.process"
+    # the lock wait and a refresh: a refresh takes about a minute at most
+    assert display.timeout == process.TIMEOUT == 480
     # -P: the working directory is not on the import path
     assert display.command(["show", "a.bmp"]) == [
         sys.executable,
@@ -137,6 +147,37 @@ def test_exit_code_without_an_error_line(monkeypatch: pytest.MonkeyPatch) -> Non
         make().show(Path("photo.bmp"))
 
 
+def test_a_hung_process_logs_its_stack_and_is_killed(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HANG", "1")
+    display = make(timeout=2)
+
+    with pytest.raises(DisplayError, match=r"hung: stopped after 2 seconds$"):
+        display.show(Path("photo.bmp"))
+
+    logged = "\n".join(messages(caplog))
+    assert "waiting for the panel" in logged
+    assert "The display process doesn't respond, its stack:" in logged
+    # where it hung, from faulthandler
+    assert "most recent call first" in logged
+    assert f"{MODULE}.py" in logged
+
+
+def test_a_hung_process_that_ends_after_the_stack_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # without the handler SIGUSR1 ends the process: no kill needed
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], text=True
+    )
+    monkeypatch.setattr(process, "STACK_WAIT", 30)
+
+    process.stop_hung(child)
+
+    assert child.returncode == -signal.SIGUSR1
+
+
 def test_a_process_that_cant_start() -> None:
     display = DisplayProcess(Settings, python="/nonexistent/python")
 
@@ -170,8 +211,19 @@ def handlers(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 @pytest.fixture
+def stack_dumps(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """``faulthandler.register``: the tests don't register SIGUSR1."""
+    mock = MagicMock()
+    monkeypatch.setattr(faulthandler, "register", mock)
+    return mock
+
+
+@pytest.fixture
 def controller(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, handlers: MagicMock
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    handlers: MagicMock,
+    stack_dumps: MagicMock,
 ) -> Iterator[MagicMock]:
     """The display controller class, for the frame in ``tmp_path``."""
     monkeypatch.setattr(paths, "CONFIG_FILE", str(tmp_path / "config.cfg"))
@@ -181,7 +233,9 @@ def controller(
     setup_logging(console=False)
 
 
-def test_main_show(controller: MagicMock, handlers: MagicMock) -> None:
+def test_main_show(
+    controller: MagicMock, handlers: MagicMock, stack_dumps: MagicMock
+) -> None:
     assert process.main(["show", "/frame/photo.bmp"]) == 0
 
     controller.return_value.show.assert_called_once_with(Path("/frame/photo.bmp"))
@@ -189,6 +243,8 @@ def test_main_show(controller: MagicMock, handlers: MagicMock) -> None:
     assert controller.call_args.args[0]().get("display_type")
     # a refresh that has started finishes when systemd stops the service
     handlers.assert_called_once_with(signal.SIGTERM, signal.SIG_IGN)
+    # a hung refresh logs its stack when the service asks
+    stack_dumps.assert_called_once_with(signal.SIGUSR1, all_threads=True)
 
 
 def test_main_icons(controller: MagicMock) -> None:

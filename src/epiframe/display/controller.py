@@ -202,6 +202,7 @@ class DisplayController:
         log.info("Sending to display...")
         with display_lock(self.lock_file or paths.DISPLAY_LOCK_FILE):
             self._refresh(config, file)
+        log.info("Success!")  # a hung refresh shows as a missing line
 
     def change_icons(
         self, on: Collection[Icon] = (), off: Collection[Icon] = ()

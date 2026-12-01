@@ -12,14 +12,24 @@ lock itself (:class:`~epiframe.display.controller.DisplayController`) and logs
 to stdout only; its output is copied to the service's log, the error it ends
 with is raised as :class:`DisplayError`. It loads only what the display needs
 (not the whole ``epiframe`` command): it starts fast on a Pi Zero.
+
+A display change that hangs (e.g. a vendor driver waiting forever for the busy
+line of the panel) would block the service's photo changes until a restart, so
+the process is stopped after :data:`TIMEOUT` seconds: first it is asked to log
+the stack of its threads (``faulthandler`` on SIGUSR1, to find where it hung),
+then killed (it ignores SIGTERM). Its GPIO lines and the display lock are freed
+when it ends; the next refresh initializes the panel again.
 """
 
 import argparse
+import faulthandler
 import os
 import signal
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Collection, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Protocol
 
@@ -28,12 +38,16 @@ from epiframe.config.manager import ConfigManager
 from epiframe.config.property import ValueSource
 from epiframe.core.logs import CONSOLE_ONLY_ENV, get_logger, log_line, setup_logging
 from epiframe.display.base import DisplayError
-from epiframe.display.controller import DisplayController
+from epiframe.display.controller import LOCK_TIMEOUT, DisplayController
 from epiframe.display.icons import Icon, enabled_icons
 
 MODULE = "epiframe.display.process"
 # the last line of a failed display process: the error, without the time
 ERROR_PREFIX = "ePiframe display error: "
+# seconds: the wait for the display lock and a refresh (about a minute at most)
+TIMEOUT = LOCK_TIMEOUT + 180
+STACK_WAIT = 3  # seconds for a hung process to log its stack before the kill
+STACK_SIGNAL = signal.SIGUSR1  # asks the process to log the stack of its threads
 
 log = get_logger("display")
 
@@ -63,10 +77,12 @@ class DisplayProcess:
         settings: Callable[[], ValueSource],
         python: str = sys.executable,
         module: str = MODULE,
+        timeout: float = TIMEOUT,
     ) -> None:
         self.settings = settings
         self.python = python
         self.module = module
+        self.timeout = timeout
 
     def command(self, arguments: Sequence[str]) -> list[str]:
         return [self.python, "-P", "-m", self.module, *arguments]
@@ -101,12 +117,40 @@ class DisplayProcess:
             )
         except OSError as error:
             raise DisplayError(f"Can't start the display process: {error}") from error
-        message = copy_output(process)
-        code = process.wait()
+        code, message = self._wait(process)
         if code:
             raise DisplayError(
                 message or f"The display process ended with exit code {code}"
             )
+
+    def _wait(self, process: "subprocess.Popen[str]") -> tuple[int, str | None]:
+        """Log the output of ``process`` until it ends; return its exit code
+        and error. A hung process is stopped (``DisplayError``)."""
+        errors: list[str | None] = []
+        output = threading.Thread(
+            target=lambda: errors.append(copy_output(process)), daemon=True
+        )
+        output.start()
+        try:
+            code = process.wait(self.timeout)
+        except subprocess.TimeoutExpired:
+            stop_hung(process)
+            raise DisplayError(
+                f"The display process hung: stopped after {self.timeout:g} seconds"
+            ) from None
+        finally:
+            output.join()
+        return code, errors[0]  # the output ends with the process
+
+
+def stop_hung(process: "subprocess.Popen[str]") -> None:
+    """Have the hung ``process`` log its stack, then kill it."""
+    log.error("The display process doesn't respond, its stack:")
+    process.send_signal(STACK_SIGNAL)
+    with suppress(subprocess.TimeoutExpired):
+        process.wait(STACK_WAIT)  # the dump doesn't end it: give it time to log
+    process.kill()
+    process.wait()
 
 
 def copy_output(process: "subprocess.Popen[str]") -> str | None:
@@ -156,6 +200,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     # systemd stops the service with SIGTERM to all its processes: a refresh
     # that has started finishes (an interrupted one leaves the panel garbled)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    # a hung refresh logs where it waits before the service kills it
+    faulthandler.register(STACK_SIGNAL, all_threads=True)
     try:
         config = ConfigManager(paths.CONFIG_FILE, paths.CONFIG_FILE_DEFAULT)
         setup_logging(config.get("log_files"))

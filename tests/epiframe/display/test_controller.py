@@ -139,7 +139,7 @@ def test_show(
     make_controller().show(Path("photo.bmp"))
 
     display.show.assert_called_once_with(Path("photo.bmp"))
-    assert caplog.messages == ["Sending to display..."]
+    assert caplog.messages == ["Sending to display...", "Success!"]
     assert lock_file.exists()  # its folder is created
 
 
