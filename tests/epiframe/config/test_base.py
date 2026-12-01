@@ -279,6 +279,24 @@ def test_convert_is_applied_and_saved(config_file: Path, default_file: Path) -> 
     assert "date=2021-02-03" in config_file.read_text()
 
 
+@pytest.mark.parametrize(("word", "value"), [("On", 1), ("no", 0), ("TRUE", 1)])
+def test_switch_words_are_saved_as_numbers(
+    config_file: Path, default_file: Path, word: str, value: int
+) -> None:
+    config = load(config_file, default_file, DEFAULT.replace("flag=1", f"flag={word}"))
+
+    assert config.getint("flag") == value
+    assert f"flag={value}\n" in config_file.read_text()
+    config.check()
+
+
+def test_unknown_switch_word_is_reported(config_file: Path, default_file: Path) -> None:
+    config = load(config_file, default_file, DEFAULT.replace("flag=1", "flag=maybe"))
+
+    with pytest.raises(ConfigError, match="flag configuration entry is not a boolean"):
+        config.check()
+
+
 def test_reload_discards_unsaved_changes(config_file: Path, default_file: Path) -> None:
     config = load(config_file, default_file)
     config.set("name", "unsaved")

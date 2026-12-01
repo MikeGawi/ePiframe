@@ -384,6 +384,7 @@ It stops and removes the service, the `epiframe` command and the sudoers rule. T
 
 * ePiframe is configured in one file, `config.cfg` (`~/ePiframe/config.cfg`, DEB package: `/etc/epiframe/config.cfg`), with a description of every option ([the defaults](src/epiframe/config/config.default)). The same options with the same help are on the *Settings* pages of the WebUI.
 * Most settings are read for each photo change; the options that need a service restart (e.g. the WebUI, the Telegram bot) say so.
+* Switches take `1` (on) or `0` (off); `on`/`off`, `yes`/`no` and `true`/`false` are understood too (any case) and saved as `1`/`0`.
 * **__ALWAYS__** check the configuration with `epiframe check-config`.
 
 **_NOTE_** - The interval multiplication option can prolong the display time of a photo: put the *hot word* and a number (e.g. `Frame 3`, `[Display]->interval_mult_hotword`) in the photo comment (Google Drive: the file description). The comment can be added with ImageMagick: `convert <photo> -set comment "Frame 3" <photo>`, and checked with `convert <photo> -format "%c" info:`.

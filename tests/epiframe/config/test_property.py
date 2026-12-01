@@ -8,6 +8,7 @@ from epiframe.config.property import (
     ConfigWarning,
     CrossCheck,
     PropertyType,
+    boolean_value,
 )
 
 
@@ -222,3 +223,35 @@ def test_cross_check_failure(warning: bool, expected: type[ConfigError]) -> None
         expected, match="first configuration entry error: first > second"
     ):
         validate(prop, "2", second="1")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("on", "1"),
+        ("On", "1"),
+        (" YES ", "1"),
+        ("true", "1"),
+        ("off", "0"),
+        ("No", "0"),
+        ("FALSE", "0"),
+        ("1", "1"),
+        ("0", "0"),
+        ("", ""),
+        ("maybe", "maybe"),  # left for the validation to report
+    ],
+)
+def test_boolean_value(value: str, expected: str) -> None:
+    assert boolean_value(value) == expected
+
+
+def test_normalized() -> None:
+    switch = ConfigProperty("flag", PropertyType.BOOLEAN)
+    converted = ConfigProperty(
+        "flag", PropertyType.BOOLEAN, convert=lambda value: value.removeprefix("x")
+    )
+    text = ConfigProperty("name")
+
+    assert switch.normalized("On") == "1"
+    assert converted.normalized("xoff") == "0"  # convert first, then the word
+    assert text.normalized("on") == "on"
