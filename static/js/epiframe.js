@@ -1,4 +1,4 @@
-// ePiframe WebUI: small helpers for htmx requests (no other libraries).
+// ePiframe WebUI: small helpers for htmx requests and forms (no other libraries).
 "use strict";
 
 (function () {
@@ -37,6 +37,16 @@
 			toast(errorText(xhr), true);
 		}
 	});
+
+	// a button with data-confirm="question?" sends its form only after a yes
+	// (capture: before the form's own submit listeners)
+	document.addEventListener("submit", function (event) {
+		const message = event.submitter && event.submitter.dataset.confirm;
+		if (message && !window.confirm(message)) {
+			event.preventDefault();
+			event.stopPropagation();
+		}
+	}, true);
 
 	// highlight the upload zone while a file is dragged over it
 	document.addEventListener("dragenter", function (event) {

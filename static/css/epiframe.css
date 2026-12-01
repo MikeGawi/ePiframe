@@ -213,22 +213,7 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 }
 .log-view:empty::before { content: "No logs to show!"; color: var(--bs-secondary-color); }
 
-/* tabs of the settings and plugins pages (1.x navbars): underlined, the active one in the accent */
-.page-tabs { padding: 0 .75rem; border-bottom: 1px solid var(--bs-border-color); }
-.page-tabs .navbar-nav { column-gap: 1.25rem; }
-.page-tabs .navbar-nav .nav-link {
-	padding: .7rem 0 calc(.7rem - 2px);
-	border-bottom: 2px solid transparent;
-	color: var(--bs-secondary-color);
-	font-weight: 500;
-}
-.page-tabs .navbar-nav .nav-link:hover { color: var(--bs-body-color); }
-.page-tabs .navbar-nav .nav-link.active { color: var(--epf-accent); border-bottom-color: var(--epf-accent); }
-.page-tabs .navbar-toggler { margin: .5rem 0; }
-.page-tabs-main { background: var(--bs-tertiary-bg); }  /* the plugins, above the tabs of one plugin */
-.page-tabs-main .navbar-nav .nav-link { font-weight: 600; }
-
-/* settings page: the sections as tabs (scrolling sideways on small screens) */
+/* settings and plugins pages: tabs (scrolling sideways on small screens) */
 .section-tabs {
 	--bs-nav-underline-gap: 1.25rem;
 	--bs-nav-underline-link-active-color: var(--epf-accent);
@@ -240,6 +225,20 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 }
 .section-tabs .nav-link { padding: .7rem 0 calc(.7rem - 2px); white-space: nowrap; font-weight: 500; }
 .section-tabs .nav-link.active { font-weight: 600; }
+
+.section-tabs-sub { --bs-nav-underline-gap: 1rem; padding: 0; }
+.section-tabs-sub .nav-link { padding: .45rem 0 calc(.45rem - 2px); font-size: .875rem; }
+
+/* plugins page */
+.plugins-empty { max-width: 44rem; }
+.plugins-empty li { margin-bottom: .35rem; }
+.plugin-info { padding-bottom: 1rem; border-bottom: 1px solid var(--bs-border-color); }
+.plugin-meta { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; }
+.plugin-meta > div { display: contents; }
+.plugin-meta dt { font-weight: 500; color: var(--bs-secondary-color); }
+.plugin-meta dd { margin: 0; overflow-wrap: anywhere; }
+.plugin-text { white-space: pre-line; }
+.plugin-order { max-width: 40rem; }
 
 /* settings forms (_settings_form.html): label | field, reset button and help */
 .settings-body { max-width: 64rem; }

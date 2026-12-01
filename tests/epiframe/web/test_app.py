@@ -184,17 +184,35 @@ def test_session_cookie_and_csrf_config(web: WebUI) -> None:
     assert web.app.config["WTF_CSRF_TIME_LIMIT"] is None
 
 
-def test_plugin_website(make_web: MakeWeb) -> None:
-    website = Blueprint("plugin_page", __name__)
-    website.add_url_rule("/plugin_page", view_func=lambda: "plugin page")
+def test_plugin_website(plugin_web: WebUI) -> None:
+    assert plugin_web.app.test_client().get("/plugin1").text == "plugin1 page"
+
+
+def test_plugin_website_needs_the_login(make_web: MakeWeb, user_key: str) -> None:
+    client = make_web(plugins=True, login=True).app.test_client()
+
+    response = client.get("/plugin1")
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.location.startswith("/login")
+    assert client.get(f"/plugin1?api_key={user_key}").text == "plugin1 page"
+
+
+def test_plugin_website_of_1x_shape_is_skipped(
+    make_web: MakeWeb, caplog: pytest.LogCaptureFixture
+) -> None:
+    website = Blueprint("old_page", __name__)
+    website.add_url_rule("/old_page", view_func=lambda: "old page")
 
     def add_website(*arguments: object) -> list[Blueprint]:
-        return [website]
+        return [website]  # 1.x: blueprints, not Website
 
     with patch("tests.plugins.plugin1._plugin.Plugin.add_website", add_website):
         web = make_web(plugins=True)
 
-    assert web.app.test_client().get("/plugin_page").text == "plugin page"
+    assert "Plugin Plugin1 failed to extend the WebUI" in caplog.text
+    assert "Website objects (Plugin API v2)" in caplog.text
+    assert web.app.test_client().get("/old_page").status_code == HTTPStatus.NOT_FOUND
 
 
 def test_plugin_endpoint_name_taken(

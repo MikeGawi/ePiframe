@@ -40,3 +40,16 @@ class MenuEntry:
     url: str
     id: str
     icon: str
+
+
+@dataclass(frozen=True)
+class Website:
+    """WebUI pages of a plugin: a Flask ``Blueprint`` and its menu entries.
+
+    The pages need the login like ePiframe's own (the WebUI adds the check to
+    the blueprint). Templates can extend ``base.html`` (the page frame) or
+    ``layout.html`` (the frame with jQuery, as 1.x plugin pages).
+    """
+
+    blueprint: Any  # flask.Blueprint (no Flask import here)
+    menu: Sequence[MenuEntry] = ()

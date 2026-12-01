@@ -24,7 +24,7 @@ from epiframe.web.api import API_PREFIX, declaration, error_response, login_requ
 from epiframe.web.context import WebContext
 from epiframe.web.drive_setup import DriveSetup, create_blueprint
 from epiframe.web.endpoints import ROUTES
-from epiframe.web.extensions import Action, MenuEntry, Route
+from epiframe.web.extensions import Action, MenuEntry, Route, Website
 from epiframe.web.secret import secret_key
 
 log = get_logger("web")
@@ -175,8 +175,15 @@ class WebUI:
         self.add_actions(plugin.add_action(self.frame))
 
     def _plugin_websites(self, plugin: Plugin) -> None:
-        for website in plugin.add_website(self, self.users, self.frame):
-            self.app.register_blueprint(website, url_prefix="/")
+        for website in plugin.add_website(self.frame):
+            if not isinstance(website, Website):
+                raise TypeError(
+                    "add_website must return epiframe.web.extensions.Website"
+                    " objects (Plugin API v2)"
+                )
+            website.blueprint.before_request(_login)
+            self.app.register_blueprint(website.blueprint)
+            self.add_menu_entries(website.menu)
 
     # ---------------------------------------------------------------- serving
 
