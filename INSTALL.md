@@ -362,7 +362,7 @@ To install a plugin:
 ```
 sudo ./install.sh --update
 ```
-It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. `--branch REF` switches to another release tag or branch, e.g. `--branch v2` for the development version.
+It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. `--branch REF` switches to another release tag or branch, e.g. `--branch master` for the newest development version.
 
 **_NOTE_** - The update stops when files of the ePiframe code were changed (it would overwrite them): save them elsewhere and undo the changes. When the update fails after stopping the service, it shows how to continue.
 
