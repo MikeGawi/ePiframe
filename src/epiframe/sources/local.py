@@ -9,14 +9,21 @@ the photo index (``source_state``).
 
 A full scan (every file) is done on the first run, when the scan settings
 change, and once every ``FULL_SCAN_INTERVAL`` as a safety net: it catches photos
-edited in place and file systems that don't update folder times.
+edited in place and file systems that don't update folder times. It takes
+minutes for a big library on a Raspberry Pi Zero, so it is written folder by
+folder in small transactions (the photos of the scanned folders are usable at
+once) and resumes after the last written folder when it was stopped. Photos of
+folders that are gone are removed only when the whole pass is done (each folder
+of the pass is marked as seen), so a stopped scan never removes photos. The
+service runs full scans in the background (``epiframe index``); a photo change
+then skips the source while a full scan is due or running (``full_scans=False``).
 
 The id of a local photo is its path (as configured, e.g. ``photos/a.jpg``) and
 its time is the file modification time.
 """
 
 import os
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -26,10 +33,23 @@ from epiframe.photos.model import Photo
 LOCAL_SOURCE = "Local"
 FULL_SCAN_INTERVAL = timedelta(days=1)
 
-# source_state keys: one per folder, plus the scan settings and the last full scan
+# a full scan is written every CHUNK_FILES files or CHUNK_FOLDERS folders
+CHUNK_FILES = 2000
+CHUNK_FOLDERS = 100
+
+# source_state keys: one per folder, the scan settings and the last full scan;
+# during a full scan: its settings, the last written folder and the seen folders
 FOLDER_KEY = "folder:"
 SETTINGS_KEY = "scan:settings"
 FULL_SCAN_KEY = "scan:full"
+PASS_KEY = "scan:pass"  # noqa: S105 (not a password)
+RESUME_KEY = "scan:resume"
+SEEN_KEY = "seen:"
+
+# progress of a full scan: folders written, folders of the last full scan with
+# the same settings (an estimate of the total; None without one, e.g. on the
+# first scan, also when it was stopped and resumed)
+Progress = Callable[[int, int | None], None]
 
 
 def create_directory(directory: str) -> str:
@@ -53,6 +73,22 @@ class ScanResult:
     scanned: int  # folders read file by file
     photos: int  # photos of the source after the scan
     full: bool
+    deferred: bool = False  # a full scan is due or running: nothing was done
+
+
+def _order(path: str) -> tuple[str, ...]:
+    """Sort key of the walk: pre-order with sorted names = the order of the path
+    components."""
+    return tuple(path.split(os.sep))
+
+
+def _report(progress: Progress | None, done: int, total: int | None) -> None:
+    if progress:
+        progress(done, total)
+
+
+def _keys(state: dict[str, str], prefix: str) -> set[str]:
+    return {key.removeprefix(prefix) for key in state if key.startswith(prefix)}
 
 
 class LocalSource:
@@ -139,49 +175,140 @@ class LocalSource:
 
     # -------------------------------------------------------------------- index
 
-    def sync(self, index: PhotoIndex, now: datetime | None = None) -> ScanResult:
-        """Bring the photos of this source in ``index`` up to date."""
+    def sync(
+        self,
+        index: PhotoIndex,
+        now: datetime | None = None,
+        *,
+        full_scans: bool = True,
+        progress: Progress | None = None,
+    ) -> ScanResult:
+        """Bring the photos of this source in ``index`` up to date.
+
+        With ``full_scans=False`` a due or running full scan is left to the
+        background indexing: nothing is done (``ScanResult.deferred``).
+        """
         now = now or datetime.now()
         state = index.source_state(LOCAL_SOURCE)
-        known = {
-            key.removeprefix(FOLDER_KEY): value
-            for key, value in state.items()
-            if key.startswith(FOLDER_KEY)
-        }
-        full = self._needs_full_scan(state, now)
+        if self.full_scan_pending(state, now):
+            if not full_scans:
+                count = index.count_source(LOCAL_SOURCE)
+                return ScanResult(0, 0, count, full=True, deferred=True)
+            folders = self._full_scan(index, state, now, progress)
+            return ScanResult(folders, folders, index.count_source(LOCAL_SOURCE), True)
         with index.batch():
-            if full:
-                folders = self._full_scan(index, known, now)
-                scanned = folders
-            else:
-                folders, scanned = self._incremental_scan(index, known)
-        return ScanResult(folders, scanned, index.count_source(LOCAL_SOURCE), full)
+            folders, scanned = self._incremental_scan(
+                index,
+                {path: state[FOLDER_KEY + path] for path in _keys(state, FOLDER_KEY)},
+            )
+        return ScanResult(folders, scanned, index.count_source(LOCAL_SOURCE), False)
 
-    def _needs_full_scan(self, state: dict[str, str], now: datetime) -> bool:
+    def full_scan_pending(self, state: dict[str, str], now: datetime) -> bool:
+        """A full scan is running (stopped midway) or due."""
         last = state.get(FULL_SCAN_KEY)
         return (
-            state.get(SETTINGS_KEY) != self.settings
+            PASS_KEY in state
+            or state.get(SETTINGS_KEY) != self.settings
             or last is None
             or now - datetime.fromisoformat(last) >= self.full_scan_interval
         )
 
+    # ---------------------------------------------------------------- full scan
+
     def _full_scan(
-        self, index: PhotoIndex, known: dict[str, str], now: datetime
+        self,
+        index: PhotoIndex,
+        state: dict[str, str],
+        now: datetime,
+        progress: Progress | None,
     ) -> int:
-        times: dict[str, str] = {}
+        """Scan every file, folder by folder; return the number of folders."""
+        resume = self._start_pass(index, state)
+        done = len(_keys(state, SEEN_KEY)) if resume else 0
+        total = self._estimate(state)
+        for chunk in self._chunks(resume):
+            done += self._write_chunk(index, chunk)
+            _report(progress, done, total)
+        return self._finish_pass(index, now) or done
 
-        def photos() -> Iterator[Photo]:
-            for folder in self.folders():
-                times[FOLDER_KEY + folder.path] = str(folder.mtime_ns)
-                yield from self._photos(folder)
+    def _estimate(self, state: dict[str, str]) -> int | None:
+        """The folders of the last full scan with the same settings; the folder
+        state of a stopped first scan or of other settings is no estimate."""
+        if state.get(SETTINGS_KEY) != self.settings:
+            return None
+        return len(_keys(state, FOLDER_KEY)) or None
 
-        index.replace_source(LOCAL_SOURCE, photos())
-        index.remove_source_state(LOCAL_SOURCE, (FOLDER_KEY + path for path in known))
-        index.set_source_state(
-            LOCAL_SOURCE,
-            times | {SETTINGS_KEY: self.settings, FULL_SCAN_KEY: now.isoformat()},
-        )
-        return len(times)
+    def _chunks(self, resume: str | None) -> Iterator[list[Folder]]:
+        """The folders after ``resume`` in chunks of ``CHUNK_FILES`` files or
+        ``CHUNK_FOLDERS`` folders."""
+        chunk: list[Folder] = []
+        for folder in self._folders_after(resume):
+            chunk.append(folder)
+            if self._full(chunk):
+                yield chunk
+                chunk = []
+        if chunk:
+            yield chunk
+
+    def _folders_after(self, resume: str | None) -> Iterator[Folder]:
+        """The folders of the walk after ``resume`` (written before the scan
+        was stopped), all of them without it."""
+        for folder in self.folders():
+            if resume is None or _order(folder.path) > _order(resume):
+                yield folder
+
+    def _start_pass(self, index: PhotoIndex, state: dict[str, str]) -> str | None:
+        """The last written folder of a stopped pass with the same settings; else
+        a new pass is started (``None``)."""
+        if state.get(PASS_KEY) == self.settings:
+            return state.get(RESUME_KEY)
+        with index.batch():
+            seen = (SEEN_KEY + path for path in _keys(state, SEEN_KEY))
+            index.remove_source_state(LOCAL_SOURCE, [*seen, RESUME_KEY])
+            index.set_source_state(LOCAL_SOURCE, {PASS_KEY: self.settings})
+        return None
+
+    @staticmethod
+    def _full(chunk: list[Folder]) -> bool:
+        files = sum(len(folder.files) for folder in chunk)
+        return files >= CHUNK_FILES or len(chunk) >= CHUNK_FOLDERS
+
+    def _write_chunk(self, index: PhotoIndex, chunk: list[Folder]) -> int:
+        """Write the folders of ``chunk`` in one transaction; return their number."""
+        with index.batch():
+            for folder in chunk:
+                self._sync_folder(index, folder)
+            index.set_source_state(
+                LOCAL_SOURCE,
+                dict.fromkeys((SEEN_KEY + folder.path for folder in chunk), "")
+                | {RESUME_KEY: chunk[-1].path},
+            )
+        return len(chunk)
+
+    def _finish_pass(self, index: PhotoIndex, now: datetime) -> int:
+        """Remove the photos outside the folders the pass saw (gone folders, old
+        settings, photos without folder state); return the number of folders."""
+        with index.batch():
+            state = index.source_state(LOCAL_SOURCE)
+            seen = _keys(state, SEEN_KEY)
+            gone = _keys(state, FOLDER_KEY) - seen
+            index.keep_folders(LOCAL_SOURCE, seen)
+            index.remove_source_state(
+                LOCAL_SOURCE,
+                [
+                    *(FOLDER_KEY + path for path in gone),
+                    *(SEEN_KEY + path for path in seen),
+                    PASS_KEY,
+                    RESUME_KEY,
+                ],
+            )
+            index.set_source_state(
+                LOCAL_SOURCE,
+                {SETTINGS_KEY: self.settings, FULL_SCAN_KEY: now.isoformat()},
+            )
+        return len(seen)
+
+    # --------------------------------------------------------- incremental scan
 
     def _incremental_scan(
         self, index: PhotoIndex, known: dict[str, str]

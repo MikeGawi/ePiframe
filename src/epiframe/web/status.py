@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from epiframe.core import system
 from epiframe.service.frame import Frame
+from epiframe.update.sources import indexing_text
 from epiframe.version import VERSION
 from epiframe.web.api import doc
 
@@ -67,6 +68,12 @@ class Status:
     update: str = field(metadata=doc("When the photo changes next"))
     uptime: str = field(metadata=doc("Time since the system start"))
     version: str = field(metadata=doc("ePiframe version"))
+    indexing: str = field(
+        default="",
+        metadata=doc(
+            "Background photo indexing (a full scan of a big library), empty: none"
+        ),
+    )
 
 
 def read_status(frame: Frame) -> Status:
@@ -82,4 +89,5 @@ def read_status(frame: Frame) -> Status:
         update=frame.next_update_text(),
         uptime=uptime_text(system.uptime()),
         version=VERSION,
+        indexing=indexing_text(frame.config.get("photo_db_file")),
     )

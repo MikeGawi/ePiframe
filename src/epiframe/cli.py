@@ -7,6 +7,7 @@ commands test or set up parts of the frame, convert files and run the service;
 """
 
 import argparse
+import os
 import time
 from collections.abc import Callable, Sequence
 from functools import partial
@@ -29,6 +30,7 @@ from epiframe.update.commands import FileCommands
 from epiframe.update.flow import Mode, PhotoUpdate
 from epiframe.update.lock import update_lock
 from epiframe.update.pipeline import Pipeline
+from epiframe.update.sources import BACKGROUND_INDEX_ENV, run_indexing
 from epiframe.users.console import USERS_ACTIONS_TAG, UsersConsole
 from epiframe.users.store import Users
 from epiframe.version import VERSION
@@ -165,7 +167,22 @@ def prepare(
     if arguments.again:
         FileCommands(pipeline(config, plugins)).test_convert()
         return
-    PhotoUpdate(config, plugins, pipeline(config, plugins), Mode.PREPARE).run()
+    # run by the service: its background indexing does the full scans
+    deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
+    PhotoUpdate(
+        config,
+        plugins,
+        pipeline(config, plugins),
+        Mode.PREPARE,
+        defer_full_scans=deferred,
+    ).run()
+
+
+def index(
+    arguments: argparse.Namespace, config: ConfigManager, plugins: PluginManager
+) -> None:
+    """The background indexing of the service: the due full scans."""
+    run_indexing(config, plugins)
 
 
 def frame_command(action: Action, locked: bool, arguments: argparse.Namespace) -> int:
@@ -224,6 +241,15 @@ def _frame_parsers(
         help="convert the original photo again instead (e.g. a new one uploaded)",
     )
     service_update.set_defaults(handler=partial(frame_command, prepare, True))
+    # not a photo change (no PID file): never stopped by one
+    commands.add_parser(
+        "index",
+        help="do the due full scans of the photo sources (the service runs it in "
+        "the background)",
+        description="Full scans of the local folder and full listings of Google "
+        "Drive take minutes for big libraries; the service runs them at a low "
+        "priority, photo changes use the photos indexed so far.",
+    ).set_defaults(handler=partial(frame_command, index, False))
     for name, help_text in (
         ("test-convert", "convert FILE (default: the original photo) for the display"),
         ("test-display", "show FILE (default: the converted photo) on the display"),

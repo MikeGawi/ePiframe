@@ -20,6 +20,7 @@ from epiframe.service.frame import Trigger
 from epiframe.update import UpdateError
 from epiframe.update.commands import FileCommands
 from epiframe.update.flow import Mode, PhotoUpdate
+from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from epiframe.version import VERSION
 from epiframe.web.app import serve_test
 
@@ -283,8 +284,37 @@ def test_update(
 
     config, _, pipeline, used_mode = update.call_args.args
     assert used_mode is mode
+    # prepare by hand does full scans itself (the service: see test_prepare_...)
+    assert not update.call_args.kwargs.get("defer_full_scans", False)
     assert pipeline.magick.binary == config.get("convert_bin_path")
     assert not Path("pid").exists()
+    assert " : Done in 00:00:0" in output(capsys)
+
+
+@pytest.mark.usefixtures("plugins")
+def test_prepare_of_the_service_defers_full_scans(
+    update: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(BACKGROUND_INDEX_ENV, "1")
+
+    assert cli.main(Trigger.NEXT_PHOTO.arguments) == 0
+
+    assert update.call_args.kwargs["defer_full_scans"]
+
+
+@pytest.mark.usefixtures("plugins")
+def test_index(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    indexed: list[object] = []
+    monkeypatch.setattr(
+        cli, "run_indexing", lambda config, plugins: indexed.append(config)
+    )
+
+    assert cli.main(["index"]) == 0
+
+    assert len(indexed) == 1
+    assert not Path("pid").exists()  # not a photo change: no PID file
     assert " : Done in 00:00:0" in output(capsys)
 
 

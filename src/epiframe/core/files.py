@@ -1,8 +1,11 @@
 """File system helpers."""
 
+import fcntl
 import os
 import shutil
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -31,3 +34,23 @@ def write_text_atomic(path: str | os.PathLike[str], text: str) -> None:
     except BaseException:
         os.remove(temporary)
         raise
+
+
+@contextmanager
+def try_lock(path: str | os.PathLike[str]) -> Iterator[bool]:
+    """Hold the lock file ``path`` if it is free: yields whether it is held.
+
+    ``flock`` (released when the process ends, also when it is killed); the file
+    is opened read-only, so users without write access can lock it too.
+    """
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(descriptor)  # releases the lock

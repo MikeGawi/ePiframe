@@ -15,14 +15,19 @@ changed file belongs to the source.
 
 A full listing is done on the first run, when the source settings change, when
 a folder is added to or removed from the tree (its content wouldn't be reported
-as changes), and once every ``FULL_SCAN_INTERVAL`` as a safety net.
+as changes), and once every ``FULL_SCAN_INTERVAL`` as a safety net. A big tree
+takes hundreds of requests, so the listing is staged in the photo index in small
+transactions and applied at its end in one (a stopped listing changes nothing
+and starts over). The service runs full listings in the background (``epiframe
+index``); a photo change then skips the source while one is due
+(``full_scans=False``).
 
 The id of a Drive photo is its file id; its time is the time the photo was taken
 (EXIF, ``imageMediaMetadata.time``) or, without it, the file modification time.
 """
 
 import re
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -60,10 +65,21 @@ FOLDER_KEY = "folder:"
 SETTINGS_KEY = "scan:settings"
 FULL_SCAN_KEY = "scan:full"
 PAGE_TOKEN_KEY = "changes:token"  # noqa: S105 (not a password)
+RELIST_KEY = "scan:relist"  # the tree changed: a full listing is needed
+# a full listing is staged every CHUNK_PHOTOS photos
+CHUNK_PHOTOS = 1000
+
+# progress of a full listing: photos listed
+Progress = Callable[[int], None]
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{10,}")
 # folder links: .../drive/folders/<id>, .../drive/u/0/folders/<id>, ...?id=<id>
 LINK_PATTERN = re.compile(r"/folders/([^/?#]+)|[?&]id=([^&#]+)")
+
+
+def _report(progress: Progress | None, listed: int) -> None:
+    if progress:
+        progress(listed)
 
 
 def folder_id(value: str) -> str:
@@ -247,6 +263,7 @@ class SyncResult:
     changes: int  # changes read from the Changes API
     photos: int  # photos of the source after the synchronization
     full: bool
+    deferred: bool = False  # a full listing is due: nothing was done
 
 
 @dataclass(frozen=True)
@@ -330,51 +347,102 @@ class DriveSource:
 
     # -------------------------------------------------------------------- index
 
-    def sync(self, index: PhotoIndex, now: datetime | None = None) -> SyncResult:
+    def sync(
+        self,
+        index: PhotoIndex,
+        now: datetime | None = None,
+        *,
+        full_scans: bool = True,
+        progress: Progress | None = None,
+    ) -> SyncResult:
         """Bring the photos of this source in ``index`` up to date.
 
-        Everything is written in one transaction: when Drive can't be reached
-        midway, the index keeps its previous content.
+        With ``full_scans=False`` a due full listing is left to the background
+        indexing: nothing is done (``SyncResult.deferred``). Changes are written
+        in one transaction; a full listing is staged first (Drive unreachable
+        midway: the index keeps its previous content).
         """
         now = now or datetime.now()
         state = index.source_state(DRIVE_SOURCE)
-        changes = 0
-        full = self._needs_full_scan(state, now)
-        with index.batch():
-            if not full:
-                changes, full = self._apply_changes(index, state)
-            if full:
-                self._full_scan(index, state, now)
-        return SyncResult(changes, index.count_source(DRIVE_SOURCE), full)
+        changes, relist = 0, self.full_scan_pending(state, now)
+        if not relist:
+            changes, relist = self._sync_changes(index, state)
+        if not relist:
+            return SyncResult(changes, index.count_source(DRIVE_SOURCE), False)
+        if not full_scans:
+            count = index.count_source(DRIVE_SOURCE)
+            return SyncResult(changes, count, full=True, deferred=True)
+        self._full_scan(index, now, progress)
+        return SyncResult(changes, index.count_source(DRIVE_SOURCE), True)
 
-    def _needs_full_scan(self, state: dict[str, str], now: datetime) -> bool:
+    def _sync_changes(
+        self, index: PhotoIndex, state: dict[str, str]
+    ) -> tuple[int, bool]:
+        """Apply the changes in one transaction; ``True``: the tree changed, a
+        full listing is needed (remembered in the state)."""
+        with index.batch():
+            changes, relist = self._apply_changes(index, state)
+            if relist:
+                index.set_source_state(DRIVE_SOURCE, {RELIST_KEY: "1"})
+        return changes, relist
+
+    def full_scan_pending(self, state: dict[str, str], now: datetime) -> bool:
+        """A full listing is due."""
         last = state.get(FULL_SCAN_KEY)
         return (
-            state.get(SETTINGS_KEY) != self.settings
+            RELIST_KEY in state
+            or state.get(SETTINGS_KEY) != self.settings
             or PAGE_TOKEN_KEY not in state
             or last is None
             or now - datetime.fromisoformat(last) >= self.full_scan_interval
         )
 
     def _full_scan(
-        self, index: PhotoIndex, state: dict[str, str], now: datetime
+        self, index: PhotoIndex, now: datetime, progress: Progress | None
     ) -> None:
         self.check_folders()
         # taken before the listing, so changes made during it are not missed
         token = self.drive.start_page_token()
         folders: set[str] = set()
-        index.replace_source(DRIVE_SOURCE, self.photos(folders))
-        stale = self._folders(state) - folders
-        index.remove_source_state(DRIVE_SOURCE, (FOLDER_KEY + key for key in stale))
-        index.set_source_state(
-            DRIVE_SOURCE,
-            dict.fromkeys((FOLDER_KEY + folder for folder in folders), "")
-            | {
-                SETTINGS_KEY: self.settings,
-                FULL_SCAN_KEY: now.isoformat(),
-                PAGE_TOKEN_KEY: token,
-            },
-        )
+        self._stage_listing(index, folders, progress)
+        self._apply_listing(index, folders, token, now)
+
+    def _stage_listing(
+        self, index: PhotoIndex, folders: set[str], progress: Progress | None
+    ) -> None:
+        """List the tree into the staged listing, ``CHUNK_PHOTOS`` at a time."""
+        index.clear_listing(DRIVE_SOURCE)
+        listed = 0
+        chunk: list[Photo] = []
+        for photo in self.photos(folders):
+            chunk.append(photo)
+            if len(chunk) >= CHUNK_PHOTOS:
+                index.stage(DRIVE_SOURCE, chunk)
+                listed += len(chunk)
+                chunk = []
+                _report(progress, listed)
+        index.stage(DRIVE_SOURCE, chunk)
+
+    def _apply_listing(
+        self, index: PhotoIndex, folders: set[str], token: str, now: datetime
+    ) -> None:
+        """Make the staged listing the content of the source, in one transaction."""
+        with index.batch():
+            index.apply_listing(DRIVE_SOURCE)
+            state = index.source_state(DRIVE_SOURCE)
+            stale = self._folders(state) - folders
+            index.remove_source_state(
+                DRIVE_SOURCE, [*(FOLDER_KEY + key for key in stale), RELIST_KEY]
+            )
+            index.set_source_state(
+                DRIVE_SOURCE,
+                dict.fromkeys((FOLDER_KEY + folder for folder in folders), "")
+                | {
+                    SETTINGS_KEY: self.settings,
+                    FULL_SCAN_KEY: now.isoformat(),
+                    PAGE_TOKEN_KEY: token,
+                },
+            )
 
     def _apply_changes(
         self, index: PhotoIndex, state: dict[str, str]

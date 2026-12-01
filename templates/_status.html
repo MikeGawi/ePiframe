@@ -4,6 +4,9 @@
 		<div><dt>State:</dt> <dd>{{ status.state }}</dd></div>
 		<div><dt>Service:</dt> <dd>{{ status.service }}</dd></div>
 		<div><dt>Next update:</dt> <dd class="next-update">{{ status.update }}</dd></div>
+		{% if status.indexing %}
+		<div><dt>Indexing:</dt> <dd class="indexing">{{ status.indexing }}</dd></div>
+		{% endif %}
 	</dl>
 	<dl class="mb-0 d-none d-md-grid">
 		<div><dt>Load:</dt> <dd>{{ status.load }}</dd></div>

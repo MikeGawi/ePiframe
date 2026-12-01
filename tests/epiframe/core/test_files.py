@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from epiframe.core.files import last_modified, write_text_atomic
+from epiframe.core.files import last_modified, try_lock, write_text_atomic
 
 
 def test_last_modified(tmp_path: Path) -> None:
@@ -54,3 +54,13 @@ def test_write_text_atomic_failure_keeps_old_file(
 
     assert target.read_text() == "old"
     assert [path.name for path in tmp_path.iterdir()] == ["existing.txt"]
+
+
+def test_try_lock(tmp_path: Path) -> None:
+    path = tmp_path / "folder" / "index.lock"  # the folder is created
+
+    # flock belongs to the open file: a second one waits, as another process
+    with try_lock(path) as first, try_lock(path) as second:
+        assert (first, second) == (True, False)
+    with try_lock(path) as again:  # released
+        assert again
