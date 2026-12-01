@@ -749,13 +749,19 @@ function git_user {
 }
 
 # update_target: what --update checks out: --branch, the current branch or the
-# latest release tag (needs fetched tags)
+# newest release tag (needs fetched tags). A checkout of a pre-release tag (with
+# a "-", e.g. v2.0.0-alpha.4) follows the pre-releases too: the newest tag, where
+# a release sorts after its pre-releases (v2.0.0 after v2.0.0-rc.1)
 function update_target {
 	if [[ -n $REF ]]; then
 		echo "$REF"
 	elif ! git_user symbolic-ref -q --short HEAD; then
-		git_user -c versionsort.suffix=- tag --list 'v[2-9]*' --sort=-version:refname \
-			| { grep -v -- - || true; } | head -n 1
+		local tags
+		tags=$(git_user -c versionsort.suffix=- tag --list 'v[2-9]*' --sort=-version:refname)
+		if [[ $(git_user describe --tags --exact-match 2> /dev/null) != *-* ]]; then
+			tags=$(grep -v -- - <<< "$tags" || true)
+		fi
+		head -n 1 <<< "$tags"
 	fi
 }
 

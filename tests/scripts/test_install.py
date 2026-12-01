@@ -565,6 +565,41 @@ def test_update_target(bash: Bash, checkout: Path) -> None:
     assert bash(script.format("")).stdout == "v2\n"
 
 
+@pytest.mark.parametrize(
+    ("installed", "target"),
+    [
+        # a pre-release follows the pre-releases and the releases
+        ("v2.0.0-alpha.3", "v2.2.0-beta.1"),
+        ("v2.2.0-beta.1", "v2.2.0-beta.1"),
+        # a release follows the releases only
+        ("v2.0.0", "v2.1.0"),
+        ("v2.1.0", "v2.1.0"),
+    ],
+)
+def test_update_target_of_a_tag(
+    bash: Bash, checkout: Path, installed: str, target: str
+) -> None:
+    git("-C", checkout, "checkout", "-q", installed)
+
+    result = bash(f"{AS_USER} INSTALL_DIR={checkout}; REF=; update_target")
+
+    assert result.stdout == f"{target}\n"
+
+
+def test_update_target_without_v2_tags(bash: Bash, tmp_path: Path) -> None:
+    repository = tmp_path / "frame"
+    repository.mkdir()
+    git("-C", repository, "init", "-q")
+    git("-C", repository, "commit", "-q", "--allow-empty", "-m", "one")
+    git("-C", repository, "tag", "v1.9.6")
+    git("-C", repository, "checkout", "-q", "--detach")
+
+    result = bash(f"{AS_USER} INSTALL_DIR={repository}; REF=; update_target")
+
+    # empty: --update stops with "No ePiframe 2 release found"
+    assert result.stdout.strip() == ""
+
+
 def test_target_commit(bash: Bash, checkout: Path, origin: Path) -> None:
     script = f"{AS_USER} INSTALL_DIR={checkout}; target_commit {{}}"
 
