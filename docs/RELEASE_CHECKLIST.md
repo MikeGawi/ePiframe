@@ -32,7 +32,7 @@ On each:
       service; a second `--update` says "up to date"
 - [ ] `sudo ./install.sh --uninstall` removes the service, the command and the sudoers rule, keeps the folder
 - [ ] DEB: `sudo apt install ./epiframe_<version>_<arch>.deb` (armhf on 32-bit, arm64 on 64-bit) on a card
-      without `install.sh`, then the smoke test from a checkout of the release (the package doesn't contain it):
+      without `install.sh` (after `install.sh --uninstall` on the same card: `hash -r` first), then the smoke test from a checkout of the release (the package doesn't contain it):
       `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
 - [ ] DEB: installing the package again (upgrade path) keeps `/etc/epiframe` and `/var/lib/epiframe`;
       `sudo apt purge epiframe` removes everything

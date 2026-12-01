@@ -27,6 +27,10 @@ DEFAULT_CONFIG="src/epiframe/config/config.default"
 # uv (Python package and project manager) release used when no recent uv is installed
 UV_VERSION="0.11.19"
 UV_RELEASES="https://github.com/astral-sh/uv/releases/download"
+# downloads from GitHub are tried again on any error: its release CDN sometimes
+# answers with odd HTTP codes (e.g. 618) for a few minutes, which --retry alone
+# doesn't retry (curl >= 7.71: Bookworm has 7.88)
+CURL_RETRY=(--retry 3 --retry-delay 5 --retry-all-errors)
 PIWHEELS_INDEX="https://www.piwheels.org/simple"
 
 # vendor display libraries, pinned to the versions ePiframe was checked against
@@ -367,8 +371,8 @@ function download_uv {
 	target=$(uv_target "$(machine)") || return 1
 	archive="uv-$target.tar.gz"
 	folder=$(mktemp -d)
-	curl -fsSL --retry 3 -o "$folder/$archive" "$UV_RELEASES/$UV_VERSION/$archive" \
-		&& curl -fsSL --retry 3 -o "$folder/$archive.sha256" "$UV_RELEASES/$UV_VERSION/$archive.sha256" \
+	curl -fsSL "${CURL_RETRY[@]}" -o "$folder/$archive" "$UV_RELEASES/$UV_VERSION/$archive" \
+		&& curl -fsSL "${CURL_RETRY[@]}" -o "$folder/$archive.sha256" "$UV_RELEASES/$UV_VERSION/$archive.sha256" \
 		&& (cd "$folder" && sha256sum -c "$archive.sha256") \
 		&& tar -xzf "$folder/$archive" -C "$folder" \
 		&& install -m 0755 "$folder/uv-$target/uv" "$folder/uv-$target/uvx" "$BIN_DIR/"
