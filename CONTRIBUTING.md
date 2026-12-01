@@ -54,7 +54,7 @@ clean machine.
 
 ## Pull requests
 
-- Branch off the development branch (`v2` until ePiframe 2.0 is released) and open the pull request against it.
+- Branch off `master` and open the pull request against it.
 - One topic per pull request; describe what changed and why, and how you tested it (on which hardware for display
   changes).
 - Update the documentation (`README.md`, `INSTALL.md`, `docs/`) when the behaviour or the configuration changes.

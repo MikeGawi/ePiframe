@@ -422,7 +422,7 @@ function install_code {
 	header "Downloading ePiframe"
 	if [[ -z $REF ]]; then
 		REF=$(latest_tag "$REPO_URL")
-		[[ -n $REF ]] || die "No ePiframe 2 release found in $REPO_URL, choose a branch or tag with --branch (e.g. --branch v2)"
+		[[ -n $REF ]] || die "No ePiframe 2 release found in $REPO_URL, choose a branch or tag with --branch (e.g. --branch master)"
 	fi
 	step "Cloning $REF" clone_code
 }
