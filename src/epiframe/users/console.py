@@ -78,7 +78,7 @@ class UsersConsole:
         title = 10 * "-" + " ePiframe user management " + 10 * "-"
         names = [user.username for user in self.users.all()]
         self.say(title)
-        self.say("-- Changing anything needs service restart! --")
+        self.say("-- Changes are used by the WebUI at once --")
         self.say("USERS:")
         self.say("\n".join(names) if names else "<NO USERS!>")
         self.say("")

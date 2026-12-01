@@ -89,7 +89,10 @@ def make_web(
             hdmi=hdmi,
         )
         web = WebUI(frame, users, tmp_path / "secret.key")
-        web.app.config.update(TESTING=True, LOGIN_DISABLED=not login)
+        web.login_from_users = False
+        web.app.config.update(
+            TESTING=True, LOGIN_DISABLED=not login, WTF_CSRF_ENABLED=False
+        )
         return web
 
     return make

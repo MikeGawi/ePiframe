@@ -228,6 +228,58 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .page-tabs-main { background: var(--bs-tertiary-bg); }  /* the plugins, above the tabs of one plugin */
 .page-tabs-main .navbar-nav .nav-link { font-weight: 600; }
 
+/* settings page: the sections as tabs (scrolling sideways on small screens) */
+.section-tabs {
+	--bs-nav-underline-gap: 1.25rem;
+	--bs-nav-underline-link-active-color: var(--epf-accent);
+	--bs-nav-link-color: var(--bs-secondary-color);
+	--bs-nav-link-hover-color: var(--bs-body-color);
+	overflow-x: auto;
+	scrollbar-width: none;
+	border-bottom: 1px solid var(--bs-border-color);
+}
+.section-tabs .nav-link { padding: .7rem 0 calc(.7rem - 2px); white-space: nowrap; font-weight: 500; }
+.section-tabs .nav-link.active { font-weight: 600; }
+
+/* settings forms (_settings_form.html): label | field, reset button and help */
+.settings-body { max-width: 64rem; }
+.setting {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: .35rem 1.5rem;
+	padding: .85rem 0;
+	border-bottom: 1px solid var(--bs-border-color);
+}
+@media (min-width: 768px) {
+	.setting { grid-template-columns: minmax(10rem, 16rem) 1fr; }
+	.setting-label { padding-top: .45rem; }
+}
+.setting-label label { font-weight: 600; }
+.setting-restart { font-weight: 500; margin-left: .35rem; vertical-align: .1em; }
+.setting-control { display: flex; align-items: center; gap: .5rem; }
+.setting-control > :first-child { flex: 1 1 auto; min-width: 0; }
+.setting-control .form-switch { flex: 0 0 auto; min-height: 2.375rem; display: flex; align-items: center; }
+.setting-control .form-switch .form-check-input { width: 2.5em; height: 1.35em; margin-top: 0; }
+.setting-control input[type="number"] { max-width: 12rem; }
+.setting-control .form-select { max-width: 24rem; }
+.setting-reset { color: var(--bs-secondary-color); margin-left: auto; }
+.setting-reset:hover, .setting-reset:focus { color: var(--epf-accent); }
+.setting .form-text { margin-top: .15rem; }
+/* an entry used only with a value of the one above it */
+.setting-dependent .setting-label { padding-left: 1rem; border-left: 2px solid var(--bs-border-color); }
+.setting.inactive .setting-label label, .setting.inactive .form-text { color: var(--bs-secondary-color); }
+.setting.inactive .setting-label label { font-weight: 500; }
+.settings-actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	margin-top: 1rem;
+	padding: .75rem 0;
+	background: var(--bs-body-bg);
+	border-top: 1px solid var(--bs-border-color);
+}
+.settings-unsaved .bi { color: var(--bs-warning); font-size: .5rem; vertical-align: .2em; }
+
 /* stats page: uPlot in the colours of the theme (its own CSS is for a white page) */
 .stats-chart .uplot { width: 100%; font-family: var(--bs-body-font-family); }
 .stats-chart .u-legend { font-size: .8125rem; color: var(--bs-body-color); }

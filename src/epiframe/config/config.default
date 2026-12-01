@@ -11,7 +11,7 @@ use_local=1
 
 # Path of photos in local storage.
 # Folder will be created if not exists.
-# Default: 1 (enabled)
+# Default: photos
 local_path=photos
 
 # Set 1 to get photos from local storage recursively from subfolders.

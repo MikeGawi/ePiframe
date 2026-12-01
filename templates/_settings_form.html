@@ -1,0 +1,71 @@
+{#- The form of one settings section (ePiframe's or a plugin's), used with
+    static/js/settings.js: entries with their help, a reset button each, entries
+    that depend on another one indented (disabled while not used), and the
+    buttons of the section. See epiframe.web.forms for what is posted. -#}
+
+{% macro entry(field) -%}
+{% set depends_on = field.render_kw.get("data-depends-on") %}
+<div class="setting{{ ' setting-dependent' if depends_on }}{{ ' inactive' if field.render_kw.get('disabled') }}" data-entry="{{ field.name }}">
+	<div class="setting-label">
+		<label class="form-label mb-0" for="{{ field.id }}">{{ field.label.text }}</label>
+		{% if field.render_kw.get("data-restart") %}
+		<span class="badge rounded-pill bg-warning-subtle text-warning-emphasis setting-restart" title="Used after a service restart"><i class="bi bi-arrow-repeat"></i> Restart</span>
+		{% endif %}
+	</div>
+	<div class="setting-value">
+		<div class="setting-control">
+			{% if field.type == "BooleanField" %}
+			<div class="form-check form-switch mb-0">{{ field() }}</div>
+			{% elif field.widget.input_type == "password" %}
+			<div class="input-group">
+				{{ field() }}
+				<button class="btn btn-outline-secondary" type="button" data-show-password="{{ field.id }}" title="Show the password" aria-label="Show the password"{{ ' disabled' if field.render_kw.get('disabled') }}>
+					<i class="bi bi-eye"></i>
+				</button>
+			</div>
+			{% else %}
+			{{ field() }}
+			{% endif %}
+			<button class="btn btn-sm btn-link setting-reset" type="submit" name="reset" value="{{ field.name }}"
+				title="Reset to the default value" aria-label="Reset {{ field.label.text }} to the default value"{{ ' disabled' if field.render_kw.get('disabled') }}>
+				<i class="bi bi-arrow-counterclockwise"></i>
+			</button>
+		</div>
+		{% for error in field.errors %}
+		<div class="invalid-feedback d-block">{{ error }}</div>
+		{% endfor %}
+		{% if field.description %}
+		<div class="form-text" id="{{ field.render_kw['aria-describedby'] }}">{{ field.description }}</div>
+		{% endif %}
+	</div>
+</div>
+{%- endmacro %}
+
+{% macro settings_form(form, reset_needed=False, unsaved=False) -%}
+<form method="POST" action="" class="settings-form" id="settings-form">
+	{{ form.hidden_tag() }}
+	{% if reset_needed %}
+	<div class="alert alert-warning d-flex align-items-center gap-2 py-2 small" role="note">
+		<i class="bi bi-arrow-repeat"></i>
+		<span>Entries marked <strong>Restart</strong> are used after a service restart (<a href="{{ url_for('tools') }}" class="alert-link">Tools</a> → Restart Service).</span>
+	</div>
+	{% endif %}
+	<div class="settings-list">
+		{% for field in form if field.widget.input_type != "hidden" %}
+		{{ entry(field) }}
+		{% endfor %}
+	</div>
+	<div class="settings-actions d-flex flex-wrap align-items-center gap-2">
+		<button class="btn btn-primary" type="submit" name="action" value="save">
+			<i class="bi bi-check-lg me-1"></i>Save
+		</button>
+		<button class="btn btn-outline-secondary" type="submit" name="action" value="cancel"
+			data-confirm="Discard the changes that are not saved yet (in every section)?">Discard changes</button>
+		<span class="settings-unsaved small text-body-secondary"{{ '' if unsaved else ' hidden' }}>
+			<i class="bi bi-circle-fill me-1"></i>Not saved yet
+		</span>
+		<button class="btn btn-outline-danger ms-auto" type="submit" name="action" value="defaults"
+			data-confirm="Reset every entry of this section to its default value? Save to keep it.">Reset section to defaults</button>
+	</div>
+</form>
+{%- endmacro %}

@@ -105,6 +105,7 @@ class ConfigBase(ABC):
         self._settings = self._collect_settings(self.load_settings())
         self.parser = _new_parser()
         self._obsolete: list[str] = []
+        self._unsaved = False
         changed = self.reload()
         if self._convert() or changed:
             self.save()
@@ -161,6 +162,7 @@ class ConfigBase(ABC):
             name for name in values if name not in self._sections | migrated
         ]
         self.parser = self._build_parser(values)
+        self._unsaved = False
         return _layout(self.parser) != _layout(found)
 
     @staticmethod
@@ -218,7 +220,15 @@ class ConfigBase(ABC):
             raise ConfigError(f"Error parsing {name} configuration entry") from None
 
     def set(self, name: str, value: str) -> None:
-        self.parser.set(self._section(name), name, value)
+        section = self._section(name)
+        if self.parser.get(section, name, fallback=None) != value:
+            self._unsaved = True
+        self.parser.set(section, name, value)
+
+    @property
+    def unsaved(self) -> bool:
+        """Whether a value was changed since the file was read or saved."""
+        return self._unsaved
 
     def render(self) -> str:
         """Return the file content: the default file with the current values."""
@@ -232,6 +242,8 @@ class ConfigBase(ABC):
     def save(self, path: str | os.PathLike[str] | None = None) -> None:
         """Write the configuration atomically (to its own file by default)."""
         write_text_atomic(path if path is not None else self._path, self.render())
+        if path is None or Path(path) == self._path:
+            self._unsaved = False
 
     def get_property(self, name: str) -> ConfigProperty:
         self._section(name)

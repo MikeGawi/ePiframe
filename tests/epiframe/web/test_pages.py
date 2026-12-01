@@ -1,6 +1,7 @@
 from http import HTTPStatus
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from flask.testing import FlaskClient
@@ -168,12 +169,99 @@ def test_settings_pages(client: FlaskClient) -> None:
             assert label(config, name) in page
 
 
+def test_settings_page(client: FlaskClient) -> None:
+    page = client.get("/settings/Display").text
+
+    assert "jquery" not in page
+    assert "js/settings.js" in page
+    assert (
+        '<a class="nav-link active" href="/settings/Display" aria-current="page">'
+        "Display</a>" in page
+    )
+    assert '<a class="nav-link" href="/settings/Sources">Sources</a>' in page
+    assert 'name="action" value="save"' in page
+    assert 'name="reset" value="slide_interval"' in page
+    assert 'id="slide_interval-help"' in page  # the help is shown, no tooltip
+    assert "Not saved yet" in page
+    assert "data-bs-toggle" not in page
+
+
+def test_dependent_entry_on_the_page(client: FlaskClient) -> None:
+    page = client.get("/settings/Telegram bot").text
+
+    # chat_id is used with use_telebot (off by default)
+    assert 'class="setting setting-dependent inactive" data-entry="chat_id"' in page
+    assert 'data-depends-on="use_telebot"' in page
+    assert "nobody can control the bot" in page
+
+
+def test_restart_entries_are_marked(client: FlaskClient) -> None:
+    page = client.get("/settings/Web interface").text
+
+    assert "Entries marked <strong>Restart</strong>" in page
+    assert 'data-restart="true"' in page
+
+
+def test_unsaved_changes_are_shown(client: FlaskClient, frame: Frame) -> None:
+    assert "Some changes are not saved yet" not in client.get("/settings/Display").text
+
+    client.post("/settings/Display", data={"slide_interval": "1200"})
+    page = client.get("/settings/Display").text
+
+    assert "Some changes are not saved yet" in page
+    assert "slide_interval=1200" not in frame.config_file.read_text()
+    client.post("/settings/Display", data={"slide_interval": "1200", "action": "save"})
+    assert "Some changes are not saved yet" not in client.get("/settings/Display").text
+
+
+@pytest.fixture
+def csrf_client(make_web: MakeWeb) -> FlaskClient:
+    web = make_web()
+    web.app.config["WTF_CSRF_ENABLED"] = True
+    return web.app.test_client()
+
+
+def page_token(page: str) -> str:
+    start = page.index('name="csrf_token" type="hidden" value="')
+    start += len('name="csrf_token" type="hidden" value="')
+    return page[start : page.index('"', start)]
+
+
+def test_settings_need_the_token(csrf_client: FlaskClient, frame: Frame) -> None:
+    form = {"slide_interval": "1200", "action": "save"}
+
+    response = csrf_client.post("/settings/Display", data=form)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert "slide_interval=1200" not in frame.config_file.read_text()
+
+
+def test_settings_with_the_token(csrf_client: FlaskClient, frame: Frame) -> None:
+    token = page_token(csrf_client.get("/settings/Display").text)
+    form = {"slide_interval": "1200", "action": "save", "csrf_token": token}
+
+    response = csrf_client.post("/settings/Display", data=form)
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert "slide_interval=1200" in frame.config_file.read_text()
+
+
+def test_import_needs_the_token(csrf_client: FlaskClient) -> None:
+    data: dict[str, Any] = {"file": (BytesIO(b"[General]\n"), "x.cfg")}
+
+    assert csrf_client.post("/import", data=data).status_code == HTTPStatus.BAD_REQUEST
+    page = csrf_client.get("/settings/Sources").text
+    token = page[page.index('name="csrf_token" value="') + 25 :].split('"', 1)[0]
+    data = {"file": (BytesIO(b"[General]\n"), "x.cfg"), "csrf_token": token}
+    assert csrf_client.post("/import", data=data).status_code == HTTPStatus.FOUND
+
+
 def test_unknown_settings_section(client: FlaskClient) -> None:
     assert client.get("/settings/Nothing").status_code == HTTPStatus.NOT_FOUND
 
 
 def test_save_settings(client: FlaskClient, frame: Frame) -> None:
-    form = {"slide_interval": "1200", "SAVE": "SAVE"}
+    form = {"slide_interval": "1200", "action": "save"}
 
     response = client.post("/settings/Display", data=form)
 
@@ -217,7 +305,7 @@ def test_import_of_a_wrong_file(client: FlaskClient, frame: Frame) -> None:
 
 
 def test_settings_with_errors_are_not_saved(client: FlaskClient, frame: Frame) -> None:
-    form = {"convert_bin_path": "/missing/convert", "SAVE": "SAVE"}
+    form = {"convert_bin_path": "/missing/convert", "action": "save"}
 
     client.post("/settings/General", data=form)
     page = client.get("/settings/General").text
@@ -275,6 +363,31 @@ def test_post_plugin_settings(plugin_client: FlaskClient) -> None:
     response = plugin_client.post("/plugins?plugin=Plugin1&variable=General")
 
     assert response.location == "/plugins?plugin=Plugin1&variable=General"
+
+
+def test_plugin_settings_form(make_web: MakeWeb) -> None:
+    web = make_web(plugins=True)
+    client = web.app.test_client()
+    page = client.get("/plugins?plugin=Plugin1&variable=General").text
+
+    assert 'id="settings-form"' in page  # the form of the settings page
+    assert "js/settings.js" in page
+    url = "/plugins?plugin=Plugin1&variable=General"
+    plugin = next(p for p in web.frame.plugins.plugins if p.name == "Plugin1")
+    before = plugin.config.path.read_text()  # a file of the repository
+
+    client.post(url, data={})  # is_enabled not sent: unchecked (not saved)
+    assert plugin.config.get("is_enabled") == "0"
+    client.post(url, data={"action": "cancel"})
+
+    assert plugin.config.get("is_enabled") == "1"
+    assert plugin.config.path.read_text() == before
+
+
+def test_plugin_order_form_has_the_token(plugin_client: FlaskClient) -> None:
+    page = plugin_client.get("/plugins?plugin=Execution Order").text
+
+    assert 'name="csrf_token" value="' in page
 
 
 def test_plugin_order(make_web: MakeWeb) -> None:

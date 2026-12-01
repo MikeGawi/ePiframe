@@ -85,7 +85,7 @@ def request_context() -> Iterator[None]:
 
 def test_label(config: PluginConfig) -> None:
     assert label(config, "is_enabled") == "Is Enabled"
-    assert label(config, "detail") == "- Detail"
+    assert label(config, "detail") == "Detail"  # indented by the page
 
 
 @pytest.mark.usefixtures("request_context")
@@ -124,23 +124,24 @@ def test_values(config: PluginConfig) -> None:
 
 
 @pytest.mark.usefixtures("request_context")
-def test_render_classes(config: PluginConfig) -> None:
+def test_render_attributes(config: PluginConfig) -> None:
     form = settings_form(config, NAMES)
 
     assert form.name.render_kw == {
-        "class": " form-control form-control-sm",
-        "fill": "flex-fill",
+        "class": "form-control",
+        "aria-describedby": "name-help",
     }
-    assert form.count.render_kw["fill"] == ""
-    assert form.mode.render_kw["class"] == " form-select form-select-sm"
-    assert form.is_enabled.render_kw["class"] == " checkbox form-check-input"
+    assert form.mode.render_kw["class"] == "form-select"
+    assert form.is_enabled.render_kw["class"] == "form-check-input"
+    assert form.is_enabled.render_kw["role"] == "switch"
     assert form.detail.render_kw == {
-        "class": "is_enabled form-control form-control-sm",
-        "fill": "flex-fill",
-        "pad": "px-3",
-        "classdep": "is_enabled",
-        "depval": "1",
+        "class": "form-control",
+        "aria-describedby": "detail-help",
+        "data-depends-on": "is_enabled",
+        "data-depends-value": "1",
     }
+    assert form.port.render_kw["data-restart"] == "true"
+    assert "data-restart" not in form.count.render_kw
 
 
 @pytest.mark.usefixtures("request_context")
@@ -159,9 +160,9 @@ def test_errors_are_marked(config: PluginConfig) -> None:
 
     form = settings_form(config, NAMES)
 
-    assert "count" in form.count.errors
-    assert form.count.render_kw["class"].endswith(" is-invalid")
-    assert form.count.render_kw["invalid"] == " is-invalid"
+    assert len(form.count.errors) == 1
+    assert "count" in form.count.errors[0]
+    assert form.count.render_kw["class"] == "form-control is-invalid"
     assert form.note.errors == ()
 
 
@@ -202,14 +203,14 @@ def test_checked_box(config: PluginConfig) -> None:
 
 @pytest.mark.usefixtures("request_context")
 def test_save(config: PluginConfig) -> None:
-    apply_form(config, ["name"], post(name="new", SAVE="SAVE"))
+    apply_form(config, ["name"], post(name="new", action="save"))
 
     assert "name=new" in saved(config)
 
 
 @pytest.mark.usefixtures("request_context")
 def test_save_with_a_warning(config: PluginConfig) -> None:
-    apply_form(config, ["note"], post(note="warn", SAVE="SAVE"))
+    apply_form(config, ["note"], post(note="warn", action="save"))
 
     assert "note=warn" in saved(config)
     assert get_flashed_messages() == [
@@ -219,7 +220,7 @@ def test_save_with_a_warning(config: PluginConfig) -> None:
 
 @pytest.mark.usefixtures("request_context")
 def test_errors_are_not_saved(config: PluginConfig) -> None:
-    apply_form(config, ["count", "note"], post(count="11", note="warn", SAVE="SAVE"))
+    apply_form(config, ["count", "note"], post(count="11", note="warn", action="save"))
 
     assert saved(config) == DEFAULT
     assert config.get("count") == "11"  # shown with the error
@@ -229,7 +230,7 @@ def test_errors_are_not_saved(config: PluginConfig) -> None:
 @pytest.mark.usefixtures("request_context")
 def test_cancel(config: PluginConfig) -> None:
     apply_form(config, ["name"], post(name="new"))
-    apply_form(config, ["name"], post(CANCEL="CANCEL"))
+    apply_form(config, ["name"], post(action="cancel"))
 
     assert config.get("name") == "frame"
 
@@ -239,14 +240,14 @@ def test_defaults(config: PluginConfig) -> None:
     config.set("count", "7")
     config.set("name", "other")
 
-    apply_form(config, ["count"], post(count="7", DEFAULTS="DEFAULTS"))
+    apply_form(config, ["count"], post(count="7", action="defaults"))
 
     assert (config.get("count"), config.get("name")) == ("5", "other")
 
 
 @pytest.mark.usefixtures("request_context")
 def test_reset_one_entry(config: PluginConfig) -> None:
-    form: dict[str, Any] = {"name": "new", "count": "7", "-<[count]>-": ""}
+    form: dict[str, Any] = {"name": "new", "count": "7", "reset": "count"}
 
     apply_form(config, ["name", "count"], post(**form))
 
@@ -257,6 +258,34 @@ def test_reset_one_entry(config: PluginConfig) -> None:
 def test_reset_of_another_section_is_ignored(config: PluginConfig) -> None:
     config.set("count", "7")
 
-    apply_form(config, ["name"], post(name="new", **{"-<[count]>-": ""}))
+    apply_form(config, ["name"], post(name="new", reset="count"))
 
     assert config.get("count") == "7"
+
+
+@pytest.mark.usefixtures("request_context")
+def test_unknown_action_only_takes_the_values(config: PluginConfig) -> None:
+    apply_form(config, ["name"], post(name="new", action="dance"))
+
+    assert config.get("name") == "new"
+    assert saved(config) == DEFAULT
+
+
+@pytest.mark.usefixtures("request_context")
+def test_unused_entry_keeps_its_value(config: PluginConfig) -> None:
+    config.set("detail", "kept")
+
+    # is_enabled unchecked: the disabled field of detail isn't sent
+    apply_form(config, ["is_enabled", "detail"], post())
+
+    assert (config.get("is_enabled"), config.get("detail")) == ("0", "kept")
+
+
+@pytest.mark.usefixtures("request_context")
+def test_used_entry_takes_its_value(config: PluginConfig) -> None:
+    config.set("is_enabled", "0")
+
+    # turned on together with a new value of the entry depending on it
+    apply_form(config, ["detail", "is_enabled"], post(is_enabled="y", detail="new"))
+
+    assert config.get("detail") == "new"

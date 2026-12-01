@@ -136,11 +136,7 @@ def test_defaults(
     assert (tmp_path / "default-users.db").exists()
 
 
-@pytest.mark.parametrize(("has_user", "disabled"), [(False, True), (True, False)])
-def test_start(web: WebUI, users: Users, has_user: bool, disabled: bool) -> None:
-    if has_user:
-        users.add("x", PASSWORD)
-
+def test_start(web: WebUI) -> None:
     with (
         patch.object(socket, "create_server") as create_server,
         patch.object(app_module, "make_server") as make_server,
@@ -157,8 +153,35 @@ def test_start(web: WebUI, users: Users, has_user: bool, disabled: bool) -> None
         fd=listening.fileno.return_value,
     )
     make_server.return_value.serve_forever.assert_called_once_with()
-    assert web.app.config["LOGIN_DISABLED"] is disabled
     assert logging.getLogger("werkzeug").level == logging.CRITICAL
+
+
+def test_login_follows_the_users(web: WebUI, users: Users) -> None:
+    web.login_from_users = True  # as served (the tests set LOGIN_DISABLED)
+    client = web.app.test_client()
+
+    assert client.get("/tools").status_code == HTTPStatus.OK  # no users: no login
+    users.add("x", PASSWORD)  # while the WebUI runs
+    response = client.get("/tools")
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.location.startswith("/login")
+    users.delete("x")
+    assert client.get("/tools").status_code == HTTPStatus.OK
+
+
+def test_static_files_skip_the_users(web: WebUI, users: Users) -> None:
+    web.login_from_users = True
+    web.app.config["LOGIN_DISABLED"] = "untouched"
+
+    web.app.test_client().get("/static/css/epiframe.css").close()
+
+    assert web.app.config["LOGIN_DISABLED"] == "untouched"
+
+
+def test_session_cookie_and_csrf_config(web: WebUI) -> None:
+    assert web.app.config["SESSION_COOKIE_SAMESITE"] == "Lax"
+    assert web.app.config["WTF_CSRF_TIME_LIMIT"] is None
 
 
 def test_plugin_website(make_web: MakeWeb) -> None:
