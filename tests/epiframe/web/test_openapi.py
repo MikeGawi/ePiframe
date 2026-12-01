@@ -17,6 +17,7 @@ from epiframe.web.openapi import (
     document,
     openapi_path,
 )
+from scripts import openapi as openapi_script
 from tests.epiframe.web.conftest import MakeWeb
 from tests.epiframe.web.test_api import Color, NamePath, Query, Upload
 
@@ -230,6 +231,14 @@ def test_served_document(plugin_web: WebUI) -> None:
 
     assert response.status_code == HTTPStatus.OK
     assert response.json == document(plugin_web.app, VERSION)
+
+
+def test_release_document_is_the_served_one_without_plugins(
+    make_web: MakeWeb,
+) -> None:
+    served = make_web().app.test_client().get("/api/openapi.json").json
+
+    assert openapi_script.core_document() == served
 
 
 def test_document_is_public(make_web: MakeWeb) -> None:
