@@ -796,6 +796,41 @@ function restore_config {
 	return 0
 }
 
+# --update stops the service before it changes anything and starts it at the end
+# (in --resume-update): when it stops before that, show how to go on. Nothing is
+# started or undone automatically.
+function arm_stopped_service_hint {
+	trap show_stopped_service_hint EXIT
+}
+
+function disarm_stopped_service_hint {
+	trap - EXIT
+}
+
+# current_ref: the branch, the tag or the commit of the checkout
+function current_ref {
+	git_user symbolic-ref -q --short HEAD \
+		|| git_user describe --tags --exact-match 2> /dev/null \
+		|| git_user rev-parse --short HEAD
+}
+
+# show_stopped_service_hint: REF is the target of --update (empty in --resume-update,
+# which runs after the switch: the checkout is the target then)
+function show_stopped_service_hint {
+	local ref=$REF
+	[[ -n $ref ]] || ref=$(current_ref 2> /dev/null) || ref="<branch or tag>"
+	printf '\n%sePiframe was not updated completely and its service is stopped.%s\n' \
+		"$RED" "$RESET" >&2
+	cat >&2 << EOF
+Fix the cause shown above, then run the update again
+(if it asks "Reinstall it anyway?", answer y):
+  sudo $INSTALL_DIR/install.sh --update --path $INSTALL_DIR --branch $ref
+The configuration saved before the update is in $INSTALL_DIR/backup/
+To start the service without finishing the update (it may not work):
+  sudo systemctl start $SERVICE
+EOF
+}
+
 function update_code {
 	header "Updating ePiframe in $INSTALL_DIR"
 	check_clean_checkout
@@ -803,12 +838,14 @@ function update_code {
 	local target current wanted
 	target=$(update_target)
 	[[ -n $target ]] || die "No ePiframe 2 release found, choose a branch or tag with --branch"
+	REF=$target
 	wanted=$(target_commit "$target") || die "There is no $target in the repository"
 	current=$(git_user rev-parse HEAD)
 	if [[ $wanted == "$current" ]]; then
 		info "ePiframe is up to date ($target)"
 		confirm "Reinstall it anyway?" N || exit 0
 	fi
+	arm_stopped_service_hint
 	stop_service
 	local backup
 	backup=$(backup_files) || die "Can't save the configuration"
@@ -893,12 +930,15 @@ function run_update {
 }
 
 function run_resume_update {
+	# the service was stopped by --update (exec keeps no traps: set it again)
+	arm_stopped_service_hint
 	check_user
 	check_install_dir "$INSTALL_DIR"
 	install_system_packages
 	install_frame
 	header "Starting ePiframe"
 	step "Starting $SERVICE" systemctl start "$SERVICE"
+	disarm_stopped_service_hint
 	(( REBOOT_NEEDED )) && info "Reboot to use the newly enabled SPI/I2C"
 	info "ePiframe was updated to $(git_user describe --tags --always)"
 }
