@@ -16,6 +16,7 @@ source) in ``source_state``.
 """
 
 import os
+import random
 import sqlite3
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -26,7 +27,7 @@ from typing import Self
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection, Sorting
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: index of the shown flag
 # RETURNING (3.35) and UPDATE ... FROM (3.33); Raspberry Pi OS Bookworm has 3.40
 MINIMAL_SQLITE_VERSION = (3, 35, 0)
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS photos (
     PRIMARY KEY (source, id)
 );
 CREATE INDEX IF NOT EXISTS photos_created ON photos (created);
+CREATE INDEX IF NOT EXISTS photos_shown ON photos (shown);
 CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -88,6 +90,18 @@ ORDER = {
 }
 
 COLUMNS = "source, id, created"
+# a random place among the candidates matching the conditions: random() without
+# its sign bit (abs() overflows on the smallest value) modulo their number; a
+# random offset instead of ORDER BY random(), which reads and sorts every row
+RANDOM_OFFSET = (
+    "(SELECT (random() & 9223372036854775807) % max(COUNT(*), 1)"
+    " FROM candidates WHERE {conditions})"
+)
+# tries of a random rowid before the pick by a random offset (each try is one
+# index lookup; they fail mostly when few photos match: few unshown, a filter)
+PROBES = 64
+# the skipped photo by its rowid (in every index: the pick reads only the index)
+SKIP = "position IS NOT :skip"
 MAX_ROWID = 2**63 - 1
 
 
@@ -98,6 +112,14 @@ def _format(value: datetime | None) -> str | None:
 def _photo(row: tuple[str, str, str]) -> Photo:
     source, photo_id, created = row
     return Photo(photo_id, source, datetime.strptime(created, TIME_FORMAT))
+
+
+def _unshown(selection: Selection) -> str:
+    """The "not shown" condition: with dates, ``+shown`` keeps SQLite on the
+    index of the dates (a year of photos) instead of the one of the flag (every
+    unshown photo of the library)."""
+    dated = selection.after is not None or selection.before is not None
+    return "+shown = 0" if dated else "shown = 0"
 
 
 def check_sqlite_version(version: tuple[int, int, int] | None = None) -> None:
@@ -127,8 +149,11 @@ def _rows(source: str, photos: Iterable[Photo]) -> Iterator[tuple[str, str | Non
 class PhotoIndex:
     """Photo index stored in the SQLite database at ``path``."""
 
-    def __init__(self, path: str | os.PathLike[str]) -> None:
+    def __init__(
+        self, path: str | os.PathLike[str], randomness: random.Random | None = None
+    ) -> None:
         check_sqlite_version()
+        self._random = randomness or random.Random()  # noqa: S311 (not security)
         self._connection = sqlite3.connect(path)
         self._in_batch = False
         self._connection.executescript(SCHEMA)
@@ -347,29 +372,71 @@ class PhotoIndex:
         (``mark_shown`` then starts a new cycle).
         """
         excluded = exclude if exclude is not None else self.last_shown()
+        skipped = self._rowid(excluded)
         for unshown_only in (True, False):
-            for skip in (excluded, None):
+            for skip in (skipped, None):
                 row = self._random_row(selection, unshown_only, skip)
                 if row:
                     return _photo(row)
         return None
 
-    def _random_row(
-        self, selection: Selection, unshown_only: bool, skip: Photo | None
-    ) -> tuple[str, str, str] | None:
-        row: tuple[str, str, str] | None = self._connection.execute(
-            f"{self._candidates(selection)} SELECT {COLUMNS} FROM candidates"
-            " WHERE (:unshown_only = 0 OR shown = 0)"
-            " AND NOT (source IS :skip_source AND id IS :skip_id)"
-            " ORDER BY random() LIMIT 1",
-            self._parameters(selection)
-            | {
-                "unshown_only": int(unshown_only),
-                "skip_source": skip.source if skip else None,
-                "skip_id": skip.id if skip else None,
-            },
+    def _rowid(self, photo: Photo | None) -> int | None:
+        """The rowid of ``photo`` (``None``: no photo or not in the index)."""
+        if photo is None:
+            return None
+        row = self._connection.execute(
+            "SELECT rowid FROM photos WHERE source = ? AND id = ?",
+            (photo.source, photo.id),
         ).fetchone()
+        return int(row[0]) if row else None
+
+    def _random_row(
+        self, selection: Selection, unshown_only: bool, skip: int | None
+    ) -> tuple[str, str, str] | None:
+        """A uniformly random candidate, except the one with the rowid ``skip``.
+
+        First a few random rowids are tried (a hit is uniform: every candidate
+        has the same chance per try); then a random offset among the candidates
+        (one statement: one snapshot of the index for the count and the pick;
+        no ORDER BY: any fixed order of the rows gives the same chances, and
+        sorting would need a temporary tree).
+        """
+        conditions = " AND ".join(
+            [_unshown(selection), SKIP] if unshown_only else [SKIP]
+        )
+        query = (
+            f"{self._candidates(selection)} SELECT {COLUMNS} FROM candidates"
+            f" WHERE {conditions}"
+        )
+        parameters = self._parameters(selection) | {"skip": skip}
+        row: tuple[str, str, str] | None = self._probe(query, parameters, selection)
+        if row is None:
+            offset = RANDOM_OFFSET.format(conditions=conditions)
+            row = self._connection.execute(
+                f"{query} LIMIT 1 OFFSET {offset}", parameters
+            ).fetchone()
         return row
+
+    def _probe(
+        self, query: str, parameters: dict[str, object], selection: Selection
+    ) -> tuple[str, str, str] | None:
+        """The candidate at one of ``PROBES`` random rowids (none with a limit:
+        its candidates are a materialized list, not a rowid lookup)."""
+        # separate subqueries: SQLite reads min/max(rowid) from the tree only
+        # when each is alone in its query (together: a scan of the table)
+        low, high = self._connection.execute(
+            "SELECT (SELECT min(rowid) FROM photos), (SELECT max(rowid) FROM photos)"
+        ).fetchone()
+        if low is None or selection.limit is not None:
+            return None
+        for _ in range(PROBES):
+            probe = parameters | {"probe": self._random.randint(low, high)}
+            row: tuple[str, str, str] | None = self._connection.execute(
+                f"{query} AND position = :probe", probe
+            ).fetchone()
+            if row:
+                return row
+        return None
 
     # -------------------------------------------------------------------- state
 
@@ -383,8 +450,10 @@ class PhotoIndex:
         parameters = self._parameters(selection)
         candidates = self._candidates(selection)
         with self._write():
+            # EXISTS stops at the first unshown photo (COUNT read them all)
             (unshown,) = self._connection.execute(
-                f"{candidates} SELECT COUNT(*) FROM candidates WHERE shown = 0",
+                f"{candidates} SELECT EXISTS"
+                " (SELECT 1 FROM candidates WHERE shown = 0)",
                 parameters,
             ).fetchone()
             if not unshown:
