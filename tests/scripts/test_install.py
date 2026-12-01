@@ -597,6 +597,22 @@ def test_checkout_target_tag_and_branch(
     assert (checkout / "new").read_text() == "new"
 
 
+def test_download_uv_retries_on_any_error(bash: Bash, tmp_path: Path) -> None:
+    calls = tmp_path / "curl"
+
+    result = bash(
+        "function machine { echo aarch64; };"
+        f' function curl {{ echo "$*" >> {calls}; return 22; }};'
+        " download_uv"
+    )
+
+    assert result.returncode != 0
+    # the first download fails: the checksum is not fetched
+    (call,) = calls.read_text().splitlines()
+    assert "--retry 3 --retry-delay 5 --retry-all-errors" in call
+    assert call.endswith("/uv-aarch64-unknown-linux-gnu.tar.gz")
+
+
 def test_check_clean_checkout(bash: Bash, checkout: Path) -> None:
     script = f"{AS_USER} INSTALL_DIR={checkout}; check_clean_checkout"
     (checkout / "config.cfg").write_text("untracked files are fine")

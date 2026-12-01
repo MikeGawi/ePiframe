@@ -111,7 +111,8 @@ relative paths in the configuration and file arguments of the commands are relat
 Move to [next steps](#next-steps).
 
 **_NOTE_** - `install.sh` and the DEB package don't mix: remove one installation before installing the other
-(the package warns about a service left by `install.sh`).
+(the package warns about a service left by `install.sh`). After `install.sh --uninstall` run `hash -r` (or log in
+again): the shell remembers the removed `/usr/local/bin/epiframe` instead of the package's `/usr/bin/epiframe`.
 
 ### Manual installation
 
@@ -498,3 +499,6 @@ If the problem still occurs, please [create an issue](https://github.com/MikeGaw
 * **No picture on an HDMI screen connected after boot** - the Raspberry Pi doesn't enable a screen it didn't see at boot. Force the output in `/boot/firmware/cmdline.txt`, e.g. add `video=HDMI-A-1:1920x1080@60D` to the line, and reboot.
 * **Raspberry Pi Imager without the user and Wi-Fi settings** - an old Imager (e.g. 1.8.5 from the Ubuntu repository) doesn't write them for Trixie: use the official Imager 2.x.
 * **DEB package stops working after a system upgrade to a new Python version** - recreate its Python environment: `sudo dpkg-reconfigure epiframe`.
+* **`-bash: /usr/local/bin/epiframe: No such file or directory`** after replacing an `install.sh` installation with the DEB package - the shell remembers the old path: run `hash -r` or log in again.
+* **`epiframe test-display` stays at "Sending to display..."** with a Waveshare display - the driver waits for the panel, which doesn't answer: check the wiring, the `display` entry (the panel model) and that SPI is enabled, then stop the command with Ctrl+C. The service stops a display refresh that hangs after 8 minutes.
+* **"Downloading uv failed"** during the installation - GitHub didn't deliver the file (the download is tried again a few times): run the installer again later (DEB package: `sudo dpkg --configure -a` finishes the interrupted configuration).
