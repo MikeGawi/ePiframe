@@ -29,18 +29,24 @@ class FakeSystem:
         self.state = LinkState.BROKEN
         self.uptime: timedelta | None = REBOOT_UPTIME
         self.actions: list[str] = []
+        self.times: list[int] = []  # the minutes of the actions since the start
+        self.start = self.now
 
     def link_state(self) -> LinkState:
         return self.state
 
     def restart_wifi(self, pause: Callable[[float], object]) -> bool:
         pause(1)
-        self.actions.append("restart")
+        self.act("restart")
         return True
 
     def reboot(self) -> bool:
-        self.actions.append("reboot")
+        self.act("reboot")
         return True
+
+    def act(self, action: str) -> None:
+        self.actions.append(action)
+        self.times.append(round((self.now - self.start) / MINUTE))
 
     def system(self) -> System:
         return System(
@@ -113,13 +119,45 @@ def test_restarts_the_wifi_after_the_set_time(
     recovery.check(False, SETTINGS)
     assert fake.actions == ["restart"]
     assert pauses == [1]  # the Wi-Fi off / on pause of the service
+    assert messages(caplog) == [RESTARTING.format(10, 1)]
 
-    # again only after the same time
-    offline_for(recovery, fake, 9)
-    assert fake.actions == ["restart"]
-    offline_for(recovery, fake, 1)
-    assert fake.actions == ["restart", "restart"]
-    assert messages(caplog) == [RESTARTING.format(10, 1), RESTARTING.format(20, 2)]
+
+def test_restarts_further_apart(recovery: NetworkRecovery, fake: FakeSystem) -> None:
+    recovery.check(True, SETTINGS)
+
+    offline_for(recovery, fake, 6 * 60)
+
+    # after 10 minutes, then 20, 40 and every 60 minutes
+    assert fake.times == [10, 30, 70, 130, 190, 250, 310]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "times"),
+    [
+        (1, [1, 3, 7, 15, 31, 63, 123, 183]),  # up to an hour apart
+        (90, [90, 180]),  # set longer than an hour: never longer
+    ],
+)
+def test_restart_times(
+    recovery: NetworkRecovery, fake: FakeSystem, minutes: int, times: list[int]
+) -> None:
+    settings = RecoverySettings(minutes=minutes)
+    recovery.check(True, settings)
+
+    offline_for(recovery, fake, times[-1], settings)
+
+    assert fake.times == times
+
+
+def test_restart_times_stay_an_hour_apart(
+    recovery: NetworkRecovery, fake: FakeSystem
+) -> None:
+    recovery.check(True, SETTINGS)
+    recovery.restarts = 10_000  # weeks without the Wi-Fi
+
+    offline_for(recovery, fake, 60)
+
+    assert fake.times == [60]
 
 
 def test_recovered_connection(
@@ -178,11 +216,19 @@ def test_nothing_while_the_wifi_works(
     fake.state = LinkState.WORKS
     recovery.check(True, SETTINGS)
 
-    offline_for(recovery, fake, 20)
+    offline_for(recovery, fake, 60)
 
     assert fake.actions == []
-    # checked again after the same time
-    assert messages(caplog) == [ROUTER_OFFLINE, ROUTER_OFFLINE]
+    # logged once, and again when the Wi-Fi works again after a break
+    fake.state = LinkState.BROKEN
+    offline_for(recovery, fake, 10)
+    fake.state = LinkState.WORKS
+    offline_for(recovery, fake, 20)
+    assert messages(caplog) == [
+        ROUTER_OFFLINE,
+        RESTARTING.format(70, 1),
+        ROUTER_OFFLINE,
+    ]
 
 
 def test_nothing_without_wifi(
@@ -202,16 +248,17 @@ def test_reboot_after_the_restarts(
 ) -> None:
     recovery.check(True, REBOOT)
 
-    offline_for(recovery, fake, 10 * (REBOOT_AFTER + 1), REBOOT)
+    offline_for(recovery, fake, 130, REBOOT)
 
     assert fake.actions == ["restart"] * REBOOT_AFTER + ["reboot"]
+    assert fake.times == [10, 30, 70, 130]
     assert messages(caplog)[-1] == REBOOTING.format(REBOOT_AFTER)
 
 
 def test_no_reboot_when_off(recovery: NetworkRecovery, fake: FakeSystem) -> None:
     recovery.check(True, SETTINGS)
 
-    offline_for(recovery, fake, 10 * (REBOOT_AFTER + 1))
+    offline_for(recovery, fake, 130)
 
     assert fake.actions == ["restart"] * (REBOOT_AFTER + 1)
 
@@ -223,7 +270,7 @@ def test_no_reboot_soon_after_boot(
     fake.uptime = uptime
     recovery.check(True, REBOOT)
 
-    offline_for(recovery, fake, 10 * (REBOOT_AFTER + 1), REBOOT)
+    offline_for(recovery, fake, 130, REBOOT)
 
     # the Wi-Fi restarts go on instead
     assert fake.actions == ["restart"] * (REBOOT_AFTER + 1)

@@ -103,9 +103,10 @@ interval_mult_file=time
 
 # Restart the Wi-Fi when the internet connection is down for a while and the
 # frame's own Wi-Fi doesn't work (not connected, or the router doesn't answer),
-# again after the same time while it stays broken. Nothing is restarted while
-# the Wi-Fi works (the router has no internet) or before the connection worked
-# once since ePiframe started. The internet connection is checked every minute.
+# again while it stays broken, each time after twice the previous wait (e.g. 10,
+# 20, 40 minutes), at most an hour apart. Nothing is restarted while the Wi-Fi
+# works (the router has no internet) or before the connection worked once since
+# ePiframe started. The internet connection is checked every minute.
 # Default: 1 (on)
 network_recovery=1
 
