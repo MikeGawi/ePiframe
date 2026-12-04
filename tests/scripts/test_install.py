@@ -1124,6 +1124,7 @@ def test_install_frame_turns_wifi_powersave_off(bash: Bash) -> None:
         "install_display_libraries",
         "enable_interfaces",
         "disable_wifi_powersave",
+        "enable_hardware_watchdog",
         "install_service",
     )
     record = "".join(f"function {name} {{ echo {name}; }};" for name in steps)
@@ -1131,12 +1132,12 @@ def test_install_frame_turns_wifi_powersave_off(bash: Bash) -> None:
     assert bash(f"{record} install_frame").stdout.split() == list(steps)
 
 
-def test_uninstall_removes_the_wifi_powersave_file(
+def test_uninstall_removes_the_system_settings(
     bash: Bash, wifi: dict[str, Path], tmp_path: Path
 ) -> None:
     wifi["file"].parent.mkdir()
     wifi["file"].write_text("[connection]\nwifi.powersave = 2\n")
-    others = [tmp_path / name for name in ("unit", "sudoers", "command")]
+    others = [tmp_path / name for name in ("unit", "sudoers", "command", "watchdog")]
     for path in others:
         path.write_text("x")
 
@@ -1144,7 +1145,7 @@ def test_uninstall_removes_the_wifi_powersave_file(
         wifi_script(
             wifi,
             f"UNIT_FILE={others[0]}; SUDOERS_FILE={others[1]};"
-            f" COMMAND_FILE={others[2]}; INSTALL_DIR=/x;"
+            f" COMMAND_FILE={others[2]}; WATCHDOG_FILE={others[3]}; INSTALL_DIR=/x;"
             " function service_enabled { false; }; function systemctl { :; };"
             " run_uninstall",
         )
@@ -1153,4 +1154,123 @@ def test_uninstall_removes_the_wifi_powersave_file(
     assert result.returncode == 0, result.stderr
     assert not wifi["file"].exists()
     assert not any(path.exists() for path in others)
-    assert "the Wi-Fi power saving setting were removed" in result.stdout
+    assert "the Wi-Fi power saving and hardware watchdog settings were removed" in (
+        result.stdout
+    )
+
+
+# ------------------------------------------------------------- hardware watchdog
+
+
+@pytest.fixture
+def watchdog(tmp_path: Path) -> dict[str, Path]:
+    """systemd's runtime folder, a watchdog device and the file to write."""
+    run = tmp_path / "run" / "systemd" / "system"
+    run.mkdir(parents=True)
+    device = tmp_path / "watchdog"
+    device.write_text("")
+    return {
+        "run": run,
+        "device": device,
+        "file": tmp_path / "system.conf.d" / "99-epiframe-watchdog.conf",
+        "calls": tmp_path / "calls",
+        "log": tmp_path / "log",
+    }
+
+
+def watchdog_script(watchdog: dict[str, Path], script: str, runtime: str = "0") -> str:
+    return (
+        f"SYSTEMD_RUN_DIR={watchdog['run']}; WATCHDOG_DEVICE={watchdog['device']};"
+        f" WATCHDOG_FILE={watchdog['file']}; LOG={watchdog['log']};"
+        f' function systemctl {{ echo "systemctl $*" >> {watchdog["calls"]};'
+        f" [[ $1 != show ]] || echo {runtime}; }}; {script}"
+    )
+
+
+def watchdog_calls(watchdog: dict[str, Path]) -> list[str]:
+    path = watchdog["calls"]
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_enable_hardware_watchdog(bash: Bash, watchdog: dict[str, Path]) -> None:
+    result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
+
+    assert result.returncode == 0, result.stderr
+    assert "Turning the hardware watchdog on" in result.stdout
+    assert result.stdout.count("check!") == 2
+    assert (
+        watchdog["file"]
+        .read_text()
+        .endswith("[Manager]\nRuntimeWatchdogSec=15\nRebootWatchdogSec=10min\n")
+    )
+    assert watchdog["file"].stat().st_mode & 0o777 == 0o644
+    # systemd reads system.conf.d again
+    assert watchdog_calls(watchdog) == [
+        "systemctl show -P RuntimeWatchdogUSec",
+        "systemctl daemon-reexec",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("setup", "runtime"),
+    [("HARDWARE=0", "0"), ("no systemd", "0"), ("no watchdog", "0"), ("", "30s")],
+)
+def test_enable_hardware_watchdog_skipped(
+    bash: Bash, watchdog: dict[str, Path], setup: str, runtime: str
+) -> None:
+    # "": the user set a watchdog up already
+    if setup == "no systemd":
+        watchdog["run"].rmdir()
+    elif setup == "no watchdog":
+        watchdog["device"].unlink()
+    hardware = "0" if setup == "HARDWARE=0" else "1"
+    script = f"HARDWARE={hardware}; enable_hardware_watchdog"
+
+    result = bash(watchdog_script(watchdog, script, runtime))
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert not watchdog["file"].exists()
+    assert "systemctl daemon-reexec" not in watchdog_calls(watchdog)
+
+
+def test_enable_hardware_watchdog_keeps_an_existing_file(
+    bash: Bash, watchdog: dict[str, Path]
+) -> None:
+    watchdog["file"].parent.mkdir()
+    watchdog["file"].write_text("# RuntimeWatchdogSec=15\n")
+
+    result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert watchdog["file"].read_text() == "# RuntimeWatchdogSec=15\n"
+    assert watchdog_calls(watchdog) == []
+
+
+def test_enable_hardware_watchdog_failures_only_warn(
+    bash: Bash, watchdog: dict[str, Path]
+) -> None:
+    failing = "function systemctl { [[ $1 == show ]] && echo 0 || return 1; };"
+
+    result = bash(watchdog_script(watchdog, f"{failing} enable_hardware_watchdog"))
+
+    assert result.returncode == 0
+    assert watchdog["file"].exists()
+    assert "The hardware watchdog goes on after a reboot" in result.stderr
+    watchdog["file"].unlink()
+    watchdog["file"].parent.rmdir()
+    watchdog["file"].parent.write_text("not a folder")
+    result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
+    assert result.returncode == 0
+    assert "the hardware watchdog stays off" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"), [("0", False), ("15s", True), ("", False)]
+)
+def test_runtime_watchdog_enabled(bash: Bash, value: str, enabled: bool) -> None:
+    result = bash(f"function systemctl {{ echo '{value}'; }}; runtime_watchdog_enabled")
+
+    assert (result.returncode == 0) is enabled
+    assert bash("function systemctl { return 1; }; runtime_watchdog_enabled").returncode

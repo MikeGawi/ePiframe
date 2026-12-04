@@ -32,8 +32,10 @@ On each:
       service; a second `--update` says "up to date"
 - [ ] Wi-Fi power saving is off (`iw wlan0 get power_save`), also after a reboot;
       `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave.conf` exists, an edited one is kept by `--update`
+- [ ] The hardware watchdog is on (`systemctl show -p RuntimeWatchdogUSec` = `15s`), also after a reboot;
+      `/etc/systemd/system.conf.d/99-epiframe-watchdog.conf` exists
 - [ ] `sudo ./install.sh --uninstall` removes the service, the command, the sudoers rule and the Wi-Fi power
-      saving file, keeps the folder
+      saving and hardware watchdog files, keeps the folder
 - [ ] DEB: `sudo apt install ./epiframe_<version>_<arch>.deb` (armhf on 32-bit, arm64 on 64-bit) on a card
       without `install.sh` (after `install.sh --uninstall` on the same card: `hash -r` first), then the smoke test from a checkout of the release (the package doesn't contain it):
       `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
