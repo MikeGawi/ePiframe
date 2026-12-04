@@ -1004,3 +1004,153 @@ def test_install_plugin_packages_with_extra_options(
     assert install.endswith(
         f"--no-build --requirement {frame}/plugins/weather_extra/requirements.txt"
     )
+
+
+# ------------------------------------------------------------ Wi-Fi power saving
+
+
+@pytest.fixture
+def wifi(tmp_path: Path) -> dict[str, Path]:
+    """NetworkManager's folder, network interfaces (wlan0 has Wi-Fi) and a log of
+    the nmcli / iw calls."""
+    network = tmp_path / "net"
+    (network / "wlan0" / "wireless").mkdir(parents=True)
+    (network / "eth0").mkdir()
+    (network / "lo").mkdir()
+    manager = tmp_path / "NetworkManager"
+    manager.mkdir()
+    return {
+        "network": network,
+        "manager": manager,
+        "file": manager / "conf.d" / "99-epiframe-wifi-powersave.conf",
+        "calls": tmp_path / "calls",
+        "log": tmp_path / "log",
+    }
+
+
+def wifi_script(wifi: dict[str, Path], script: str) -> str:
+    return (
+        f"NM_DIR={wifi['manager']}; WIFI_POWERSAVE_FILE={wifi['file']};"
+        f" NET_CLASS_DIR={wifi['network']}; LOG={wifi['log']};"
+        f' function nmcli {{ echo "nmcli $*" >> {wifi["calls"]}; }};'
+        f' function iw {{ echo "iw $*" >> {wifi["calls"]}; }}; {script}'
+    )
+
+
+def wifi_calls(wifi: dict[str, Path]) -> list[str]:
+    return wifi["calls"].read_text().splitlines() if wifi["calls"].exists() else []
+
+
+def test_wifi_interfaces(bash: Bash, wifi: dict[str, Path], tmp_path: Path) -> None:
+    (wifi["network"] / "wlan1" / "wireless").mkdir(parents=True)
+
+    assert bash(wifi_script(wifi, "wifi_interfaces")).stdout == "wlan0\nwlan1\n"
+    assert bash(f"NET_CLASS_DIR={tmp_path}/none; wifi_interfaces").stdout == ""
+
+
+def test_disable_wifi_powersave(bash: Bash, wifi: dict[str, Path]) -> None:
+    result = bash(wifi_script(wifi, "disable_wifi_powersave"))
+
+    assert result.returncode == 0, result.stderr
+    assert "Turning Wi-Fi power saving off" in result.stdout
+    assert result.stdout.count("check!") == 2
+    assert wifi["file"].read_text().endswith("[connection]\nwifi.powersave = 2\n")
+    assert wifi["file"].stat().st_mode & 0o777 == 0o644
+    # now, without reconnecting
+    assert wifi_calls(wifi) == [
+        "nmcli general reload conf",
+        "iw dev wlan0 set power_save off",
+    ]
+
+
+def test_disable_wifi_powersave_keeps_an_existing_file(
+    bash: Bash, wifi: dict[str, Path]
+) -> None:
+    wifi["file"].parent.mkdir()
+    wifi["file"].write_text("[connection]\nwifi.powersave = 3\n")
+
+    result = bash(wifi_script(wifi, "disable_wifi_powersave"))
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert wifi["file"].read_text() == "[connection]\nwifi.powersave = 3\n"
+    assert wifi_calls(wifi) == []
+
+
+@pytest.mark.parametrize("setup", ["HARDWARE=0", "no NetworkManager", "no Wi-Fi"])
+def test_disable_wifi_powersave_skipped(
+    bash: Bash, wifi: dict[str, Path], setup: str
+) -> None:
+    script = "disable_wifi_powersave"
+    if setup == "HARDWARE=0":
+        script = f"HARDWARE=0; {script}"
+    elif setup == "no NetworkManager":
+        wifi["manager"].rmdir()
+    else:
+        (wifi["network"] / "wlan0" / "wireless").rmdir()
+
+    result = bash(wifi_script(wifi, script))
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert not wifi["file"].exists()
+    assert wifi_calls(wifi) == []
+
+
+def test_disable_wifi_powersave_failures_only_warn(
+    bash: Bash, wifi: dict[str, Path]
+) -> None:
+    failing_iw = "function iw { return 1; }; function nmcli { return 1; };"
+
+    result = bash(wifi_script(wifi, f"{failing_iw} disable_wifi_powersave"))
+
+    assert result.returncode == 0
+    assert wifi["file"].exists()
+    assert "Wi-Fi power saving goes off after a reboot" in result.stderr
+    # a file where the conf.d folder should be: nothing is written
+    wifi["file"].unlink()
+    wifi["file"].parent.rmdir()
+    wifi["file"].parent.write_text("not a folder")
+    result = bash(wifi_script(wifi, "disable_wifi_powersave"))
+    assert result.returncode == 0
+    assert "Wi-Fi power saving stays on" in result.stderr
+    assert wifi_calls(wifi) == []
+
+
+def test_install_frame_turns_wifi_powersave_off(bash: Bash) -> None:
+    steps = (
+        "install_uv",
+        "install_python_environment",
+        "install_display_libraries",
+        "enable_interfaces",
+        "disable_wifi_powersave",
+        "install_service",
+    )
+    record = "".join(f"function {name} {{ echo {name}; }};" for name in steps)
+
+    assert bash(f"{record} install_frame").stdout.split() == list(steps)
+
+
+def test_uninstall_removes_the_wifi_powersave_file(
+    bash: Bash, wifi: dict[str, Path], tmp_path: Path
+) -> None:
+    wifi["file"].parent.mkdir()
+    wifi["file"].write_text("[connection]\nwifi.powersave = 2\n")
+    others = [tmp_path / name for name in ("unit", "sudoers", "command")]
+    for path in others:
+        path.write_text("x")
+
+    result = bash(
+        wifi_script(
+            wifi,
+            f"UNIT_FILE={others[0]}; SUDOERS_FILE={others[1]};"
+            f" COMMAND_FILE={others[2]}; INSTALL_DIR=/x;"
+            " function service_enabled { false; }; function systemctl { :; };"
+            " run_uninstall",
+        )
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not wifi["file"].exists()
+    assert not any(path.exists() for path in others)
+    assert "the Wi-Fi power saving setting were removed" in result.stdout
