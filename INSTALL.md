@@ -27,6 +27,7 @@
    * [Service control](#service-control)
       * [Network recovery](#network-recovery)
       * [Unclean stops](#unclean-stops)
+      * [Read-only SD card (overlay file system)](#read-only-sd-card-overlay-file-system)
    * [Debugging](#debugging)
       * [Known issues](#known-issues)
 <!--te-->
@@ -515,6 +516,33 @@ When the frame loses power, hangs or the service crashes, the service finds it w
 * checks its databases (`PRAGMA quick_check`). A power cut can break a file on an SD card: a broken photo index (`photo_db_file`) or statistics database (`stats_db_file`) is renamed to `<name>.broken-<date>-<time>` and created again (the photos are indexed again, the statistics start over). A broken users database is only reported in the log, as without it the WebUI and the API would be open: restore it from a backup, or remove it and add the users again with `epiframe users`.
 
 Unplugging the frame is not a safe way to turn it off: use *Power Off* on the *Tools* page of the WebUI or `sudo poweroff`, and unplug it when the green LED of the Raspberry Pi stays off.
+
+### Read-only SD card (overlay file system)
+
+A frame that is often unplugged (or where the power often goes away) can keep its SD card read-only: Raspberry Pi OS can put an overlay over the system, so every write goes to the RAM and nothing is written to the card. A power cut then can't break anything, but **everything written since the boot is gone after a reboot**. ePiframe writes its own data all the time, so with the overlay:
+* changes of the configuration (the WebUI *Settings*, `config.cfg`), the WebUI users and their API keys, installed plugins and photos uploaded through the WebUI or the bot are lost at the next reboot,
+* the photo index is built again after every boot (a big Google Drive library is listed again from the start, and the random order starts over), the statistics start over (turn them off: `show_stats=0`) and the logs of the last run are gone (so is the [unclean stop](#unclean-stops) marker: there is nothing to repair),
+* everything written takes RAM: the photo files are replaced at every change and the log is rotated every day, but keep an eye on the free space of a Raspberry Pi Zero (512 MB) that runs for weeks (`df -h /`).
+
+Most frames don't need it: ePiframe 2.1 writes little, finds unclean stops and repairs its databases. Use it for a frame that is set up once and then left alone.
+
+Set the frame up completely first (configuration, users, plugins, Google Drive), check that it works, then turn the overlay on:
+```
+sudo raspi-config nonint do_overlayfs 0    # or: sudo raspi-config, Performance Options, Overlay File System
+sudo reboot
+findmnt -no FSTYPE /                       # overlay: it is on
+```
+`raspi-config` installs the `overlayroot` package for it (with the internet) and also makes the boot partition read-only (the interactive menu asks about it: yes).
+
+To change the configuration or to [update](#update) ePiframe, turn the overlay off, reboot, make the changes, then turn it on again:
+```
+sudo raspi-config nonint do_overlayfs 1    # off
+sudo reboot
+sudo ~/ePiframe/install.sh --update        # or the changes in the WebUI / config.cfg
+sudo raspi-config nonint do_overlayfs 0    # on again
+sudo reboot
+```
+The boot partition stays read-only when the overlay is turned off. That doesn't stop an update, but enabling SPI/I2C (the first installation, another display) needs it writable: `sudo raspi-config nonint disable_bootro` with the overlay off, then reboot.
 
 ## Debugging
 
