@@ -26,6 +26,11 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   finds its threads running and no photo change hanging past its time limits,
   so systemd restarts a service that stopped working.
 
+The whole service (not ``epiframe service web`` / ``telegram``) finds an unclean
+stop of its last run when it starts (:mod:`epiframe.service.unclean`: a power
+cut, a hang, a crash): it logs a warning, shows it in the status bar of the WebUI
+and checks its databases.
+
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
 error after a failed one (until a photo is shown), offline while the internet
 connection check fails.
@@ -59,6 +64,7 @@ from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.display.process import DisplayProcess, PhotoDisplay
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
+from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -207,6 +213,7 @@ class Service:
 
     def start(self) -> None:
         log.info(STARTED)
+        self.check_last_stop()
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
@@ -262,7 +269,29 @@ class Service:
         running = self._join()
         if running:
             log.warning(f"Threads still running when stopping: {', '.join(running)}")
+        self._safe_marker(unclean.stopped)
         log.info(STOPPED)
+
+    def check_last_stop(self) -> None:
+        """Mark the start; after an unclean stop check the databases."""
+        self._safe_marker(self._check_last_stop)
+
+    def _safe_marker(self, action: Callable[[], object]) -> None:
+        """Run ``action`` on the marker (the whole service only); errors are
+        logged."""
+        if self.parts != PARTS[None]:
+            return
+        try:
+            action()
+        except Exception as error:  # never stops the service
+            log.error(f"Error checking the stops of the service! {error}")
+
+    def _check_last_stop(self) -> None:
+        if unclean.started() is not None:
+            config = self.frame.config
+            unclean.check_databases(
+                (config.get("photo_db_file"), self.frame.stats_file)
+            )
 
     def _join(self) -> list[str]:
         """Wait for the threads; return the names of those still running."""

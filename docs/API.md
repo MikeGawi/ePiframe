@@ -67,6 +67,7 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   "service": "Running",
   "state": "Idle",
   "temp": "45.0°C",
+  "unclean": "",
   "update": "at 10:46:39\nin 9 mins 59 secs",
   "uptime": "up 1 hour, 45 minutes",
   "version": "v2.0.0"
@@ -76,6 +77,8 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
 * `converted`, `original` - modification times (Unix time, 0: none) of the displayed and the original photo: a
   change means a new photo
 * `indexing` - the progress of background photo indexing (a full scan of a big library), empty: none
+* `unclean` - the last unclean stop of the service in the last 7 days, e.g. `Power cut or hang before 2026-12-04
+  15:14` or `Service crash before ...`, empty: none (see [INSTALL.md](../INSTALL.md#unclean-stops))
 * `load`, `mem`, `temp`, `uptime` - system load (1, 5, 15 minutes), used memory, CPU temperature in the configured
   units, time since the system start
 * `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo)

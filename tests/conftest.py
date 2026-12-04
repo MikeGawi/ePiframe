@@ -36,6 +36,14 @@ def display_files(display_folder, monkeypatch):
     return display_folder
 
 
+@pytest.fixture(autouse=True)
+def service_files(tmp_path, monkeypatch):
+    """The marker and the unclean stop record of the service in the test folder
+    (not ``misc/``)."""
+    monkeypatch.setattr(paths, "SERVICE_MARKER_FILE", str(tmp_path / "service.running"))
+    monkeypatch.setattr(paths, "UNCLEAN_FILE", str(tmp_path / "unclean.json"))
+
+
 @pytest.fixture(scope="session", autouse=True)
 def cleanup(request):
     def clean():

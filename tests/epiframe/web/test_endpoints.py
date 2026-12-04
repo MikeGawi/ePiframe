@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from http import HTTPStatus
 from io import BytesIO
@@ -11,6 +12,7 @@ from PIL import Image
 from epiframe.core import system
 from epiframe.core.system import Memory, Usage
 from epiframe.photos.index import PhotoIndex
+from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
 from epiframe.sources.local import (
     FOLDER_KEY,
@@ -153,7 +155,20 @@ def test_get_status(client: FlaskClient, frame: Frame, check: Checker) -> None:
         "uptime": "up 1 day",
         "version": VERSION,
         "indexing": "",
+        "unclean": "",
     }
+
+
+def test_status_shows_an_unclean_stop(client: FlaskClient) -> None:
+    unclean.started(boot="a")
+    unclean.started(boot="b", now=time.time())  # no stop before another boot
+
+    status = client.get("/api/get_status").json
+    page = client.get("/_status").text
+
+    assert status is not None
+    assert status["unclean"].startswith("Power cut or hang before ")
+    assert f'<dd class="unclean text-warning">{status["unclean"]}</dd>' in page
 
 
 def test_status_shows_the_background_indexing(

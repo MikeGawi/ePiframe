@@ -26,6 +26,7 @@
    * [Command line](#command-line)
    * [Service control](#service-control)
       * [Network recovery](#network-recovery)
+      * [Unclean stops](#unclean-stops)
    * [Debugging](#debugging)
       * [Known issues](#known-issues)
 <!--te-->
@@ -505,6 +506,15 @@ Nothing is restarted when the Wi-Fi works and only the internet is gone (the rou
 With `network_reboot=1` (off by default) the Raspberry Pi reboots when the Wi-Fi still doesn't work after 3 restarts (about 2 hours after the connection went away, with the default 10 minutes), at most once in 6 hours: it only reboots when it has been running for 6 hours, so a Wi-Fi that never comes back doesn't make it reboot in a loop. The log of the service shows every restart and reboot (`restarting it (attempt N)`, `rebooting the Raspberry Pi`).
 
 The Wi-Fi restart runs `nmcli` with `sudo` (the rule in `/etc/sudoers.d/epiframe`). After an update from an older version, `install.sh --update` and the DEB package add the rule.
+
+### Unclean stops
+
+When the frame loses power, hangs or the service crashes, the service finds it when it starts again: it keeps a marker file while it runs (`misc/service.running`, DEB package: `/var/lib/epiframe/service.running`) and removes it when it stops cleanly (also at a normal shutdown or reboot). After an unclean stop it:
+* logs a warning: `the system went down without a shutdown (a power cut or a hang)`, or `the service crashed or was killed` (then `journalctl -u ePiframe` tells more),
+* shows it in the status bar of the WebUI for 7 days (*Last stop: Power cut or hang before ...*) and in `/api/get_status` (`unclean`),
+* checks its databases (`PRAGMA quick_check`). A power cut can break a file on an SD card: a broken photo index (`photo_db_file`) or statistics database (`stats_db_file`) is renamed to `<name>.broken-<date>-<time>` and created again (the photos are indexed again, the statistics start over). A broken users database is only reported in the log, as without it the WebUI and the API would be open: restore it from a backup, or remove it and add the users again with `epiframe users`.
+
+Unplugging the frame is not a safe way to turn it off: use *Power Off* on the *Tools* page of the WebUI or `sudo poweroff`, and unplug it when the green LED of the Raspberry Pi stays off.
 
 ## Debugging
 
