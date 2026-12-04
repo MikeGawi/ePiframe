@@ -32,6 +32,10 @@ On each:
       service; a second `--update` says "up to date"
 - [ ] Wi-Fi power saving is off (`iw wlan0 get power_save`), also after a reboot;
       `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave.conf` exists, an edited one is kept by `--update`
+- [ ] Network recovery: with `network_recovery_after=1`, turn the Wi-Fi off (`sudo nmcli radio wifi off`, SSH
+      over Wi-Fi drops): after 2-3 minutes the log shows `restarting it (attempt 1)` and the frame is back by
+      itself; with only the router's internet unplugged it shows
+      `No internet connection, but the Wi-Fi works` and nothing is restarted
 - [ ] `sudo ./install.sh --uninstall` removes the service, the command, the sudoers rule and the Wi-Fi power
       saving file, keeps the folder
 - [ ] DEB: `sudo apt install ./epiframe_<version>_<arch>.deb` (armhf on 32-bit, arm64 on 64-bit) on a card

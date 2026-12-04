@@ -175,6 +175,7 @@ def test_sudoers_rule_names_the_device_systemctl(bash: Bash) -> None:
 
     assert "epiframe ALL=(root) NOPASSWD: /usr/bin/systemctl reboot," in rules
     assert "\nepiframe ALL=(root) NOPASSWD: /usr/bin/fbi, /usr/bin/pkill" in rules
+    assert "\nepiframe ALL=(root) NOPASSWD: /usr/bin/nmcli radio wifi off," in rules
 
 
 def test_copy_code_takes_only_runtime_files(bash: Bash, tmp_path: Path) -> None:

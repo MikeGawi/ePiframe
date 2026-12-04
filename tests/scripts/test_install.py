@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from epiframe.core import system
+from epiframe.core import wifi as core_wifi
 from epiframe.display import hdmi
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -447,7 +448,8 @@ def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
     rules = bash(
         "function systemctl_path { echo /usr/bin/systemctl; };"
         " function fbi_path { echo /usr/bin/fbi; };"
-        " function pkill_path { echo /usr/bin/pkill; }; sudoers_rules pi"
+        " function pkill_path { echo /usr/bin/pkill; };"
+        " function nmcli_path { echo /usr/bin/nmcli; }; sudoers_rules pi"
     ).stdout
 
     lines = [line for line in rules.splitlines() if not line.startswith("#")]
@@ -457,6 +459,8 @@ def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
         " /usr/bin/systemctl --no-block restart ePiframe.service",
         # no wildcards in the arguments (sudo-rs refuses them)
         "pi ALL=(root) NOPASSWD: /usr/bin/fbi, /usr/bin/pkill -KILL -x fbi",
+        "pi ALL=(root) NOPASSWD: /usr/bin/nmcli radio wifi off,"
+        " /usr/bin/nmcli radio wifi on",
     ]
 
 
@@ -474,6 +478,9 @@ def test_sudoers_rules_follow_epiframe_core_system() -> None:
     # and the HDMI viewer: fbi (the default fbi_bin_path), pkill -KILL -x fbi
     assert hdmi.SUDO_VIEWER == "fbi"
     assert '["pkill", "-KILL", "-x",' in Path(hdmi.__file__).read_text()
+    # and the Wi-Fi restart of the network recovery
+    assert core_wifi.WIFI_OFF == ["nmcli", "radio", "wifi", "off"]
+    assert core_wifi.WIFI_ON == ["nmcli", "radio", "wifi", "on"]
 
 
 def test_command_script_runs_epiframe_in_its_folder(bash: Bash, tmp_path: Path) -> None:

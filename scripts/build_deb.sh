@@ -58,6 +58,10 @@ function pkill_path {
 	echo /usr/bin/pkill
 }
 
+function nmcli_path {
+	echo /usr/bin/nmcli
+}
+
 # --------------------------------------------------------------------- arguments
 
 function show_build_help {

@@ -25,6 +25,7 @@
       * [Display](#display)
    * [Command line](#command-line)
    * [Service control](#service-control)
+      * [Network recovery](#network-recovery)
    * [Debugging](#debugging)
       * [Known issues](#known-issues)
 <!--te-->
@@ -68,7 +69,8 @@ The script:
   is not changed; prebuilt packages from [piwheels](https://www.piwheels.org/) on 32-bit Raspberry Pi OS),
 * downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
 * enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
-  reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
+  reboot, power off, restart ePiframe, use the HDMI viewer and restart the Wi-Fi (see
+  [network recovery](#network-recovery)) without a password (`/etc/sudoers.d/epiframe`),
 * turns Wi-Fi power saving off (see [below](#wi-fi-power-saving)),
 * installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
   [Google Drive](#google-drive-source) setup and shows the next steps.
@@ -128,7 +130,8 @@ and the DEB package write `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave
 turn power saving off at once, without reconnecting. Check it with `iw wlan0 get power_save`.
 
 The installer never replaces an existing file: to keep power saving on, change the value in it to `3`. Uninstalling
-ePiframe removes the file (power saving comes back after a reboot).
+ePiframe removes the file (power saving comes back after a reboot). If the Wi-Fi drops anyway, the service restarts
+it (see [network recovery](#network-recovery)).
 
 ### Manual installation
 
@@ -169,8 +172,8 @@ sudo systemctl enable ePiframe.service
 ```
 * Copy `src/epiframe/config/config.default` to `config.cfg` in the ePiframe folder and use
   `~/ePiframe/.venv/bin/epiframe` (run it in the ePiframe folder) as the `epiframe` command.
-* Reboot, the restart button of the WebUI and HDMI displays need the rules of `sudoers_rules` in `install.sh`
-  in `/etc/sudoers.d/`.
+* Reboot, the restart button of the WebUI, HDMI displays and the [network recovery](#network-recovery) need the
+  rules of `sudoers_rules` in `install.sh` in `/etc/sudoers.d/`.
 * Optionally turn [Wi-Fi power saving](#wi-fi-power-saving) off: the file of `wifi_powersave_config` in
   `install.sh`.
 
@@ -492,6 +495,16 @@ epiframe service telegram       # the Telegram bot only
 **_NOTE_** - With only the WebUI or the bot, the photo changes only on request (e.g. *Next Photo*), not by the schedule.
 
 **_NOTE_** - In a terminal a WebUI port below 1024 needs root (`sudo epiframe service web` runs it as the user of the frame, so use another port for the test or the service).
+
+### Network recovery
+
+The service checks the internet connection every minute and logs when it goes away (`No internet connection!`) and comes back. When the connection is down for `network_recovery_after` minutes (10 by default, `[General]` section) and the frame's own Wi-Fi doesn't work (NetworkManager says it is not connected, or the router doesn't answer a ping), the service restarts the Wi-Fi (`nmcli radio wifi off`, then `on`: the interface goes down, comes up and connects again), and does it again after the same time while the Wi-Fi stays broken. So a frame whose Wi-Fi hung comes back without anybody unplugging it. It is on by default, `network_recovery=0` turns it off.
+
+Nothing is restarted when the Wi-Fi works and only the internet is gone (the router or the provider has a problem: `No internet connection, but the Wi-Fi works`), on a frame without a Wi-Fi device or NetworkManager (e.g. on Ethernet), and before the connection worked once since the service started (a frame that has no network on purpose is left alone).
+
+With `network_reboot=1` (off by default) the Raspberry Pi reboots when the Wi-Fi still doesn't work after 3 restarts, at most once in 6 hours: it only reboots when it has been running for 6 hours, so a Wi-Fi that never comes back doesn't make it reboot in a loop. The log of the service shows every restart and reboot (`restarting it (attempt N)`, `rebooting the Raspberry Pi`).
+
+The Wi-Fi restart runs `nmcli` with `sudo` (the rule in `/etc/sudoers.d/epiframe`). After an update from an older version, `install.sh --update` and the DEB package add the rule.
 
 ## Debugging
 
