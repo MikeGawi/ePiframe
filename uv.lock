@@ -848,7 +848,7 @@ wheels = [
 
 [[package]]
 name = "epiframe"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "cffi", version = "2.1.1", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'armv6l' and platform_machine != 'armv7l'" },
