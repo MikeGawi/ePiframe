@@ -1,6 +1,6 @@
 """The ePiframe service (``epiframe service``).
 
-It runs in the foreground (systemd ``Type=simple``, or a terminal for tests) and
+It runs in the foreground (systemd ``Type=notify``, or a terminal for tests) and
 stops cleanly on SIGTERM or Ctrl+C. Its threads:
 
 - the photo scheduler (:mod:`epiframe.service.scheduler`), which runs
@@ -18,7 +18,11 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (photo changes meanwhile use the photos indexed so far); the job has no time
   limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
   and resumes (local folder) or starts over (Drive) later;
-- the service threads of the plugins (``Plugin.service_thread``).
+- the service threads of the plugins (``Plugin.service_thread``);
+- the systemd watchdog (:mod:`epiframe.service.watchdog`, when the unit asks
+  for it): it tells systemd that the service is alive only while :meth:`Service.health`
+  finds its threads running and no photo change hanging past its time limits,
+  so systemd restarts a service that stopped working.
 
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
 error after a failed one (until a photo is shown), offline while the internet
@@ -33,6 +37,7 @@ the bot (photo changes then only on request).
 ``ePiframe_service.py`` process on the machine when it started.
 """
 
+import faulthandler
 import signal
 import sys
 import threading
@@ -48,12 +53,20 @@ from epiframe.config.property import ConfigError
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.core.network import check_internet
 from epiframe.display.icons import Icon
+from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.display.process import DisplayProcess, PhotoDisplay
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
-from epiframe.service.refresh import Refresher
+from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
 from epiframe.service.scheduler import PREFIX, PhotoScheduler
+from epiframe.service.watchdog import (
+    READY,
+    STOPPING,
+    Watchdog,
+    notify,
+    watchdog_interval,
+)
 from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
@@ -71,6 +84,13 @@ INDEX_CHECK = 60  # seconds between the checks for a due full scan
 INDEX_RETRY = 600  # seconds after a failed background indexing
 INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
 INDEX_NICE = 19  # its priority: the lowest
+# seconds a photo change may take on top of the slide interval (the time limit of
+# the update) before the watchdog calls the service unhealthy: stopping the update,
+# then up to three display processes (busy icon, photo, error icon), each stopped
+# after its own time limit, and a margin
+UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 3 * DISPLAY_TIMEOUT + 300
+# the threads that run until the stop: one that ends is a bug (plugin threads may end)
+ESSENTIAL_THREADS = ("scheduler", "indexer", "stats", "web", "telegram", "network")
 
 STARTED = PREFIX + "STARTED"
 STOPPED = PREFIX + "STOPPED"
@@ -127,6 +147,8 @@ class Service:
         self.threads: list[threading.Thread] = []
         self.bot: TelegramBot | None = None
         self.online: bool | None = None  # unknown until checked
+        # monotonic time by which the running photo change should end
+        self.update_deadline: float | None = None
 
     def trigger(self, trigger: Trigger) -> None:
         self.scheduler.trigger(trigger)
@@ -136,8 +158,13 @@ class Service:
     def start_update(self, arguments: Sequence[str]) -> None:
         """Run the update (``epiframe prepare``) with ``arguments`` and show the
         photo; an update that hangs is stopped after the slide interval."""
-        self.icons(on=(Icon.BUSY,))
-        self.updated(self.refresher.run(arguments, self.frame.slide_interval))
+        interval = self.frame.slide_interval
+        self.update_deadline = time.monotonic() + interval + UPDATE_EXTRA
+        try:
+            self.icons(on=(Icon.BUSY,))
+            self.updated(self.refresher.run(arguments, interval))
+        finally:
+            self.update_deadline = None
 
     def updated(self, code: int | None) -> None:
         """Show the photo prepared by the update that ended with exit ``code``."""
@@ -186,6 +213,33 @@ class Service:
         self._spawn("network", self.watch_network)
         for plugin in self.frame.plugins.with_hook("service_thread"):
             self._spawn(f"plugin {plugin.folder}", self._plugin_target(plugin))
+        notify(READY)
+        interval = watchdog_interval()
+        if interval is not None:
+            watchdog = Watchdog(interval, self.health, self.stopping)
+            self._spawn("watchdog", watchdog.run)
+
+    def health(self, now: float | None = None) -> str | None:
+        """``None`` if the service works, otherwise what is wrong."""
+        if self.stopping.is_set():
+            return None
+        stopped = self._stopped_threads()
+        if stopped:
+            return f"the {stopped[0]} thread stopped"
+        return "a photo change runs past its time limit" if self._late(now) else None
+
+    def _late(self, now: float | None) -> bool:
+        """Whether the running photo change should have ended before ``now``."""
+        deadline = self.update_deadline
+        return deadline is not None and (now or time.monotonic()) > deadline
+
+    def _stopped_threads(self) -> list[str]:
+        """The names of the essential threads that are not running."""
+        return [
+            thread.name
+            for thread in self.threads
+            if thread.name in ESSENTIAL_THREADS and not thread.is_alive()
+        ]
 
     def stop(self) -> None:
         """Ask the service to stop (safe in a signal handler)."""
@@ -194,6 +248,7 @@ class Service:
     def shutdown(self) -> None:
         """Stop the threads; wait :data:`STOP_TIMEOUT` seconds at most."""
         self.stopping.set()
+        notify(STOPPING)
         self.scheduler.stop()
         self.refresher.stop()  # the scheduler may wait for it
         self.indexer.stop()
@@ -357,5 +412,8 @@ def run(part: str | None = None) -> int:
     # a terminal shows the log too; under systemd only the file gets it
     setup_logging(service.frame.config.get("log_files"), console=sys.stdout.isatty())
     handle_signals(service)
+    # a fatal signal (SIGABRT of the systemd watchdog, a crash of a native
+    # library) writes the stack of every thread to stderr: the journal
+    faulthandler.enable(all_threads=True)
     service.run()
     return 0

@@ -7,14 +7,20 @@ After=network.target network-online.target
 ; spi, gpio and i2c groups) and the installation folder
 [Service]
 User=@USER@
-# the service runs in the foreground and stops cleanly on SIGTERM
-Type=simple
+# the service runs in the foreground, tells systemd when it is ready and stops
+# cleanly on SIGTERM
+Type=notify
+# it tells systemd every minute that it works; a service that stops working
+# (a stopped thread, a photo change hanging past its time limits) is restarted
+WatchdogSec=120
+# the start on a Raspberry Pi Zero takes a while
+TimeoutStartSec=300
 ExecStart=@DIR@/.venv/bin/epiframe service
 # the configuration and data paths are relative to the installation folder
 WorkingDirectory=@DIR@
 # the WebUI may listen on a port below 1024 (web_port=80 by default)
 AmbientCapabilities=CAP_NET_BIND_SERVICE
-# the Telegram bot may take a long poll (20 s) to stop
+# the Telegram bot may take a long poll (5 s) to stop
 TimeoutStopSec=30
 Restart=on-failure
 RestartSec=5s
