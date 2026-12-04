@@ -14,8 +14,8 @@ dropped, otherwise the averages would stop until that time.
 
 A connection is opened per operation: the service adds samples from one thread
 while the WebUI reads them from another. Every write is a transaction with an
-fsync (about 38 KiB written to the SD card), so the samples are written in
-batches (:mod:`epiframe.stats.recorder`).
+fsync (some 100 KiB written to the SD card, mostly changed pages), so the samples
+are written in batches (:mod:`epiframe.stats.recorder`).
 """
 
 import sqlite3
