@@ -30,7 +30,10 @@ On each:
 - [ ] `sudo ~/ePiframe/scripts/smoke_install.sh` passes
 - [ ] `sudo ./install.sh --update` from the previous release keeps `config.cfg` and the users, starts the
       service; a second `--update` says "up to date"
-- [ ] `sudo ./install.sh --uninstall` removes the service, the command and the sudoers rule, keeps the folder
+- [ ] Wi-Fi power saving is off (`iw wlan0 get power_save`), also after a reboot;
+      `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave.conf` exists, an edited one is kept by `--update`
+- [ ] `sudo ./install.sh --uninstall` removes the service, the command, the sudoers rule and the Wi-Fi power
+      saving file, keeps the folder
 - [ ] DEB: `sudo apt install ./epiframe_<version>_<arch>.deb` (armhf on 32-bit, arm64 on 64-bit) on a card
       without `install.sh` (after `install.sh --uninstall` on the same card: `hash -r` first), then the smoke test from a checkout of the release (the package doesn't contain it):
       `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
