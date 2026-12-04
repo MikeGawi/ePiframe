@@ -20,6 +20,10 @@ UNIT_FILE="/etc/systemd/system/$SERVICE"
 UNIT_TEMPLATE="misc/ePiframe.service.org"
 SUDOERS_FILE="/etc/sudoers.d/epiframe"
 COMMAND_FILE="/usr/local/bin/epiframe"
+# NetworkManager (Raspberry Pi OS Bookworm and newer) and the network interfaces
+NM_DIR="/etc/NetworkManager"
+WIFI_POWERSAVE_FILE="$NM_DIR/conf.d/99-epiframe-wifi-powersave.conf"
+NET_CLASS_DIR="/sys/class/net"
 BIN_DIR="/usr/local/bin"
 SYSTEM_PYTHON="/usr/bin/python3"
 DEFAULT_CONFIG="src/epiframe/config/config.default"
@@ -580,6 +584,65 @@ function enable_interfaces {
 	done
 }
 
+# wifi_interfaces: the wireless network interfaces (wlan0 on a Raspberry Pi)
+function wifi_interfaces {
+	local interface
+	for interface in "$NET_CLASS_DIR"/*; do
+		[[ -d $interface/wireless ]] && echo "${interface##*/}"
+	done
+	return 0
+}
+
+function wifi_powersave_config {
+	cat << EOF
+# ePiframe (install.sh): Wi-Fi power saving off. The frame runs on mains power all
+# the time, and with power saving the Wi-Fi of some Raspberry Pis (brcmfmac, e.g.
+# the Zero W) may drop the connection until a reboot.
+# The installer never replaces this file: change the value to keep your own choice
+# (3 = power saving on). Uninstalling ePiframe removes it.
+[connection]
+wifi.powersave = 2
+EOF
+}
+
+function write_wifi_powersave_config {
+	install -d -m 0755 "${WIFI_POWERSAVE_FILE%/*}" \
+		&& wifi_powersave_config > "$WIFI_POWERSAVE_FILE" \
+		&& chmod 0644 "$WIFI_POWERSAVE_FILE"
+}
+
+# wifi_powersave_off INTERFACE...: turn power saving off now, without reconnecting
+# (the installation may run over SSH); NetworkManager reads the new file for the
+# next connections
+function wifi_powersave_off {
+	if command -v nmcli > /dev/null; then
+		nmcli general reload conf || true
+	fi
+	command -v iw > /dev/null || return 0
+	local interface
+	for interface in "$@"; do
+		iw dev "$interface" set power_save off || return 1
+	done
+}
+
+# disable_wifi_powersave: Wi-Fi power saving off for good (a NetworkManager
+# configuration file) on a Raspberry Pi whose Wi-Fi NetworkManager manages; an
+# existing file is kept (the user's choice)
+function disable_wifi_powersave {
+	(( HARDWARE )) || return 0
+	[[ -d $NM_DIR && ! -e $WIFI_POWERSAVE_FILE ]] || return 0
+	local interfaces
+	mapfile -t interfaces < <(wifi_interfaces)
+	(( ${#interfaces[@]} )) || return 0
+	header "Turning Wi-Fi power saving off"
+	if ! try_step "Writing ${WIFI_POWERSAVE_FILE##*/}" write_wifi_powersave_config; then
+		warn "Can't write $WIFI_POWERSAVE_FILE, Wi-Fi power saving stays on"
+		return 0
+	fi
+	try_step "Turning it off now" wifi_powersave_off "${interfaces[@]}" \
+		|| warn "Wi-Fi power saving goes off after a reboot"
+}
+
 function user_groups {
 	local groups=("${USER_GROUPS[@]}") group existing=()
 	(( HARDWARE )) && groups+=("${USER_PI_GROUPS[@]}")
@@ -885,7 +948,7 @@ function show_next_steps {
 
 function show_uninstalled {
 	header "ePiframe was uninstalled"
-	info "The service, the epiframe command and the sudoers rule were removed"
+	info "The service, the epiframe command, the sudoers rule and the Wi-Fi power saving setting were removed"
 	info "The ePiframe folder (configuration, photos, Python environment) was kept: ${INSTALL_DIR:-unknown}"
 	info "uv ($BIN_DIR/uv) and the system packages were kept"
 }
@@ -903,6 +966,7 @@ function install_frame {
 	install_python_environment
 	install_display_libraries
 	enable_interfaces
+	disable_wifi_powersave
 	install_service
 }
 
@@ -973,7 +1037,7 @@ function run_uninstall {
 		stop_service
 		step "Disabling $SERVICE" systemctl disable --quiet "$SERVICE"
 	fi
-	rm -f "$UNIT_FILE" "$SUDOERS_FILE" "$COMMAND_FILE"
+	rm -f "$UNIT_FILE" "$SUDOERS_FILE" "$COMMAND_FILE" "$WIFI_POWERSAVE_FILE"
 	systemctl daemon-reload
 	show_uninstalled
 }

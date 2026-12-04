@@ -6,6 +6,7 @@
       * [Prepare the Raspberry Pi](#prepare-the-raspberry-pi)
       * [Install with install.sh](#install-with-installsh)
       * [Install the DEB package](#install-the-deb-package)
+      * [Wi-Fi power saving](#wi-fi-power-saving)
       * [Manual installation](#manual-installation)
       * [Upgrading from ePiframe 1.x](#upgrading-from-epiframe-1x)
    * [Next steps](#next-steps)
@@ -68,6 +69,7 @@ The script:
 * downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
 * enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
   reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
+* turns Wi-Fi power saving off (see [below](#wi-fi-power-saving)),
 * installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
   [Google Drive](#google-drive-source) setup and shows the next steps.
 
@@ -108,11 +110,25 @@ The package uses the standard system places and runs as its own `epiframe` user:
 The `epiframe` command runs as the `epiframe` user (through `sudo` for other users), in `/var/lib/epiframe`:
 relative paths in the configuration and file arguments of the commands are relative to it.
 
+Like `install.sh`, the package enables SPI/I2C and turns [Wi-Fi power saving](#wi-fi-power-saving) off on a
+Raspberry Pi.
+
 Move to [next steps](#next-steps).
 
 **_NOTE_** - `install.sh` and the DEB package don't mix: remove one installation before installing the other
 (the package warns about a service left by `install.sh`). After `install.sh --uninstall` run `hash -r` (or log in
 again): the shell remembers the removed `/usr/local/bin/epiframe` instead of the package's `/usr/bin/epiframe`.
+
+### Wi-Fi power saving
+
+A frame runs on mains power all the time, and with Wi-Fi power saving on, the Wi-Fi of some Raspberry Pis (e.g.
+the Zero W) may drop the connection and not come back until a reboot: no photos from Google Drive, no SSH, WebUI or
+Telegram. So on a Raspberry Pi with NetworkManager (Raspberry Pi OS Bookworm and newer) the installer, `--update`
+and the DEB package write `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave.conf` (`wifi.powersave = 2`) and
+turn power saving off at once, without reconnecting. Check it with `iw wlan0 get power_save`.
+
+The installer never replaces an existing file: to keep power saving on, change the value in it to `3`. Uninstalling
+ePiframe removes the file (power saving comes back after a reboot).
 
 ### Manual installation
 
@@ -155,6 +171,8 @@ sudo systemctl enable ePiframe.service
   `~/ePiframe/.venv/bin/epiframe` (run it in the ePiframe folder) as the `epiframe` command.
 * Reboot, the restart button of the WebUI and HDMI displays need the rules of `sudoers_rules` in `install.sh`
   in `/etc/sudoers.d/`.
+* Optionally turn [Wi-Fi power saving](#wi-fi-power-saving) off: the file of `wifi_powersave_config` in
+  `install.sh`.
 
 </details>
 
@@ -376,7 +394,7 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 ```
 sudo ./install.sh --uninstall
 ```
-It stops and removes the service, the `epiframe` command and the sudoers rule. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
+It stops and removes the service, the `epiframe` command, the sudoers rule and the [Wi-Fi power saving](#wi-fi-power-saving) setting. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
 
 **DEB package** - `sudo apt remove epiframe` keeps the configuration and the data (`/etc/epiframe`, `/var/lib/epiframe`); `sudo apt purge epiframe` removes them too.
 
@@ -496,6 +514,21 @@ If the problem still occurs, please [create an issue](https://github.com/MikeGaw
   sudo apt-mark hold firmware-brcm80211
   sudo reboot
   ```
+* **The frame loses Wi-Fi and gets it back only after a reboot** (the log shows `No internet connection!`, the
+  offline and error icons are on, SSH doesn't answer) - check that Wi-Fi power saving is off (`iw wlan0 get
+  power_save`, see [Wi-Fi power saving](#wi-fi-power-saving)). If it still says `on` after a reboot, turn it off in
+  the Wi-Fi connection itself: `nmcli -t -f NAME,TYPE connection show` shows its name, then
+  `sudo nmcli connection modify "<name>" 802-11-wireless.powersave 2`. A Raspberry Pi Zero W on Trixie also needs
+  the firmware fix below. `vcgencmd get_throttled` other than `throttled=0x0` means the power supply was too weak.
+* **The system log is gone after a reboot** - Raspberry Pi OS keeps it in memory only, so the reason of a problem
+  that ended with a power cycle (e.g. a lost Wi-Fi) is lost. Keep it on the SD card:
+  ```
+  sudo mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' | sudo tee /etc/systemd/journald.conf.d/99-persistent.conf
+  sudo systemctl restart systemd-journald
+  ```
+  After the next problem and a reboot, `journalctl -b -1` shows the log of the previous boot (e.g.
+  `journalctl -b -1 | grep -iE "brcmfmac|wlan0|NetworkManager"` for Wi-Fi).
 * **No picture on an HDMI screen connected after boot** - the Raspberry Pi doesn't enable a screen it didn't see at boot. Force the output in `/boot/firmware/cmdline.txt`, e.g. add `video=HDMI-A-1:1920x1080@60D` to the line, and reboot.
 * **Raspberry Pi Imager without the user and Wi-Fi settings** - an old Imager (e.g. 1.8.5 from the Ubuntu repository) doesn't write them for Trixie: use the official Imager 2.x.
 * **DEB package stops working after a system upgrade to a new Python version** - recreate its Python environment: `sudo dpkg-reconfigure epiframe`.
