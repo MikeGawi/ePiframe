@@ -65,6 +65,8 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   "indexing": "",
   "load": "0.84 0.68 0.44",
   "mem": "39%",
+  "new_version": "v2.1.0",
+  "new_version_url": "https://github.com/MikeGawi/ePiframe/releases/tag/v2.1.0",
   "original": 1764582806.73,
   "service": "Running",
   "state": "Idle",
@@ -81,6 +83,8 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
 * `indexing` - the progress of background photo indexing (a full scan of a big library), empty: none
 * `unclean` - the last unclean stop of the service in the last 7 days, e.g. `Power cut or hang before 2026-12-04
   15:14` or `Service crash before ...`, empty: none (see [INSTALL.md](../INSTALL.md#unclean-stops))
+* `new_version`, `new_version_url` - a newer ePiframe release and its page on GitHub (checked once a day, see
+  [INSTALL.md](../INSTALL.md#new-version-notice)), empty: none or `check_new_version=0`
 * `load`, `mem`, `temp`, `uptime` - system load (1, 5, 15 minutes), used memory, CPU temperature in the configured
   units, time since the system start
 * `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo)

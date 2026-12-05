@@ -4,12 +4,15 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import requests
+
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
-from epiframe.core import system, wifi
+from epiframe.core import releases, system, wifi
 from epiframe.core.network import CONNECTIVITY_TIMEOUT, CONNECTIVITY_URL, check_internet
 from epiframe.diagnostics.model import Finding, error, ok, skipped, warning
 from epiframe.service import unclean
+from epiframe.version import VERSION
 
 GIBIBYTE = 1024**3
 DISK_LOW = GIBIBYTE  # free bytes: a warning below
@@ -198,6 +201,21 @@ def service_watchdog(config: ConfigManager) -> Finding:
     if value in OFF_VALUES:
         return warning("Off (an old service unit)", UPDATE_HINT)
     return ok(f"On ({value})")
+
+
+def version(config: ConfigManager) -> Finding:
+    if not config.getint("check_new_version"):
+        return skipped("Not checked (check_new_version is off)")
+    try:
+        release = releases.newest(releases.fetch())
+    except (requests.RequestException, ValueError) as exception:
+        return skipped(f"Can't check: {exception}")
+    if release is None:
+        return ok(f"{VERSION} is the newest")
+    return warning(
+        f"{release.tag} is available ({VERSION} installed)",
+        releases.update_hint(release),
+    )
 
 
 def last_stop(config: ConfigManager) -> Finding:

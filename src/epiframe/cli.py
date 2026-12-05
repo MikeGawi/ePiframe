@@ -26,6 +26,7 @@ from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.service import daemon
 from epiframe.service.daemon import PARTS
+from epiframe.service.status_console import StatusConsole
 from epiframe.sources.drive_setup_console import ConsoleSetup
 from epiframe.update import UpdateError
 from epiframe.update.commands import FileCommands
@@ -323,6 +324,11 @@ def build_parser() -> argparse.ArgumentParser:
         " in 15 minutes",
     )
     drive.set_defaults(handler=setup_drive)
+    commands.add_parser(
+        "status",
+        help="show the status of the frame (as the WebUI status bar) and a new"
+        " ePiframe version",
+    ).set_defaults(handler=lambda arguments: StatusConsole().run())
     support = commands.add_parser(
         "support-bundle",
         help="save a ZIP file to attach to a GitHub issue: diagnostics, system,"

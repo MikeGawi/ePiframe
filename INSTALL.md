@@ -21,6 +21,7 @@
       * [API](#api)
    * [Plugins](#plugins)
    * [Update](#update)
+      * [New version notice](#new-version-notice)
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
@@ -359,7 +360,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
-* The status bar shows the state of the frame, the next photo change and the system values; light and dark theme (`[Web interface]->dark_theme`)
+* The status bar shows the state of the frame, the next photo change, the system values and a [new ePiframe version](#new-version-notice); light and dark theme (`[Web interface]->dark_theme`)
 
 To configure:
 * Enable `[Web interface]->use_web=1`
@@ -410,6 +411,17 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 **DEB package** - download the new package and install it the same way: `sudo apt install ./epiframe_<version>_<architecture>.deb`.
 
 **_NOTE_** - The configuration is backward compatible: an older `config.cfg` works with a newer ePiframe, new options get their default values.
+
+### New version notice
+
+The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.1.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
+
+* in the status bar of the WebUI (*Update: v2.1.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
+* by `epiframe status`, with how to update (install.sh or the DEB package),
+* by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
+* once in the log of the service (`ePiframe v2.1.0 is available: ...`).
+
+Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
 
 ## Uninstalling
 
@@ -465,6 +477,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 
 * (no command) - changes the photo now: gets, converts and shows the next photo
 * `check-config` - checks the configuration file (and the configuration of the plugins)
+* `status` - shows the status bar of the WebUI in the console: the state, the service, the next photo change (known while the service runs as the system service), the system values and a [new ePiframe version](#new-version-notice) with how to update
 * `doctor` - checks the whole frame (display, photo sources, network, power supply, service) and shows how to fix the problems, see [Diagnostics](#diagnostics)
 * `support-bundle [file]` - saves the [support bundle](#support-bundle) (a ZIP file for a GitHub issue) to `file`, by default `epiframe-support-<time>.zip` in the current folder
 * `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
@@ -590,7 +603,7 @@ If the problem still occurs, please [create an issue](https://github.com/MikeGaw
 | Photos | ImageMagick runs; the local folder exists, can be read and has files; every Google Drive folder can be read with the key (without counting the photos) |
 | Network | the internet connection (the address the service checks); the Wi-Fi is connected, the router answers and the signal is good (a warning below -70 dBm, a problem below -80 dBm); [Wi-Fi power saving](#wi-fi-power-saving) is off |
 | System | free space on the disk of the databases (a warning below 1 GiB, a problem below 100 MiB); the clock is synchronised (NTP); no under-voltage or throttling since the system start (`vcgencmd get_throttled`); the CPU temperature (a warning from 70°C, a problem from 80°C); the [hardware watchdog](#hardware-watchdog) is on |
-| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)) |
+| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)); the installed version is the newest ([New version notice](#new-version-notice), skipped with `check_new_version=0`) |
 
 `epiframe doctor` ends with exit code 1 when it finds a problem (warnings don't count), 0 otherwise. The Internet and Google Drive checks wait for the network: the checks take a few seconds, longer when the frame is offline.
 

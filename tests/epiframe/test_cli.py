@@ -486,3 +486,13 @@ def test_support_bundle(
     with zipfile.ZipFile(saved) as archive:
         assert "config.cfg" in archive.namelist()
     assert quick_checks[0].get("use_drive") == "1"
+
+
+def test_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    console = MagicMock()
+    console.return_value.run.return_value = 0
+    monkeypatch.setattr(cli, "StatusConsole", console)
+
+    assert cli.main(["status"]) == 0
+
+    console.return_value.run.assert_called_once_with()

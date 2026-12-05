@@ -87,6 +87,11 @@ HDMI:
       it goes to `/tmp`) and *Support bundle* on the Diagnostics page; the ZIP has the diagnostics, system.txt
       (device, library commits, plugins), config.cfg without the token / API key / coordinates / chat ids, the
       logs of 7 days and journal.txt
+- [ ] New version notice: on a frame with an older release (e.g. the previous tag) the service logs
+      `ePiframe vX is available` within a minute of the start; the WebUI status bar shows *Update: vX available*
+      (the link opens the release), `epiframe status` shows it with the install.sh / DEB update steps, the
+      *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
+      `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart

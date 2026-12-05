@@ -89,6 +89,7 @@ def _general_settings() -> list[ConfigProperty]:
             min_value=1,
         ),
         ConfigProperty("network_reboot", BOOLEAN, dependency="network_recovery"),
+        ConfigProperty("check_new_version", BOOLEAN),
     ]
 
 

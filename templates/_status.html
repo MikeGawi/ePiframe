@@ -10,6 +10,9 @@
 		{% if status.unclean %}
 		<div><dt>Last stop:</dt> <dd class="unclean text-warning">{{ status.unclean }}</dd></div>
 		{% endif %}
+		{% if status.new_version %}
+		<div><dt>Update:</dt> <dd class="new-version"><a href="{{ status.new_version_url }}" target="_blank" rel="noopener">{{ status.new_version }} available</a></dd></div>
+		{% endif %}
 	</dl>
 	<dl class="mb-0 d-none d-md-grid">
 		<div><dt>Load:</dt> <dd>{{ status.load }}</dd></div>

@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 
 from epiframe.core.logs import get_logger
 from epiframe.service.frame import Frame, Trigger, timestamp_text
+from epiframe.service.published import publish
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
 IDLE_CHECK = 60  # seconds between the checks out of the working hours
@@ -101,6 +102,7 @@ class PhotoScheduler:
         if trigger is not None or not self.multiplied():
             changed = self.change(trigger)
         self.frame.schedule_next()
+        publish(self.frame.next_update)  # for epiframe status
         if not changed:
             return IDLE_CHECK
         when = self.frame.next_update

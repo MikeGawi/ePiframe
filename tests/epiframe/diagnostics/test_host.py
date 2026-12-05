@@ -3,11 +3,13 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+import requests
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
-from epiframe.core import system, wifi
+from epiframe.core import releases, system, wifi
 from epiframe.core.network import CONNECTIVITY_TIMEOUT, CONNECTIVITY_URL
+from epiframe.core.releases import Release
 from epiframe.core.system import Throttled, Throttling, Usage
 from epiframe.diagnostics import host
 from epiframe.diagnostics.host import (
@@ -27,6 +29,7 @@ from epiframe.diagnostics.host import (
 from epiframe.diagnostics.model import Finding, Level, error, ok, skipped, warning
 from epiframe.service import unclean
 from epiframe.users.store import Users
+from epiframe.version import VERSION
 
 GIB = 1024**3
 
@@ -367,6 +370,43 @@ def test_service_not_installed(
     not_installed = skipped("Not installed as a system service")
     assert host.service(config) == not_installed
     assert host.service_watchdog(config) == not_installed
+
+
+def test_version_not_checked(config: ConfigManager) -> None:
+    config.set("check_new_version", "0")
+
+    assert host.version(config) == skipped("Not checked (check_new_version is off)")
+
+
+def test_version_newest(config: ConfigManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(releases, "fetch", lambda: [Release("v0.0.1", "url")])
+
+    assert host.version(config) == ok(f"{VERSION} is the newest")
+
+
+def test_version_available(
+    config: ConfigManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    newer = Release("v999.0.0", "https://example.com/v999.0.0")
+    monkeypatch.setattr(releases, "fetch", lambda: [newer])
+
+    assert host.version(config) == warning(
+        f"v999.0.0 is available ({VERSION} installed)", releases.update_hint(newer)
+    )
+
+
+@pytest.mark.parametrize(
+    "problem", [requests.ConnectionError("offline"), ValueError("Not a list")]
+)
+def test_version_unknown(
+    config: ConfigManager, monkeypatch: pytest.MonkeyPatch, problem: Exception
+) -> None:
+    def fetch() -> list[Release]:
+        raise problem
+
+    monkeypatch.setattr(releases, "fetch", fetch)
+
+    assert host.version(config) == skipped(f"Can't check: {problem}")
 
 
 def test_last_stop_clean(config: ConfigManager) -> None:
