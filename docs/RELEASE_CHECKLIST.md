@@ -126,5 +126,7 @@ HDMI:
 - [ ] The README install command (`wget .../master/install.sh` + `sudo bash install.sh`) installs this release
       on a fresh card (for `v2.0.0` and later)
 - [ ] The README badges show the release (version, tests, coverage)
+- [ ] The docs workflow published the site from `master` (https://mikegawi.github.io/ePiframe/ shows the
+      documentation of this release)
 - [ ] The plugin repositories (`ePiframe_plugin` and the example plugins) are released together when the Plugin
       API changed (their `master` matches this release)

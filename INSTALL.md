@@ -588,7 +588,7 @@ When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the 
 * Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
 * Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
 
-If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) and attach the [support bundle](#support-bundle).
+If the problem still occurs, please [report a bug](https://github.com/MikeGawi/ePiframe/issues/new/choose) and attach the [support bundle](#support-bundle). Questions and ideas are welcome in [Discussions](https://github.com/MikeGawi/ePiframe/discussions).
 
 **_NOTE_** - Display issues like shadowing or distorted images often come from bad or too weak power supplies, so make sure you provide a stable 5V/3A.
 
@@ -609,7 +609,7 @@ If the problem still occurs, please [create an issue](https://github.com/MikeGaw
 
 #### Support bundle
 
-*Support bundle* on the WebUI Diagnostics page, `epiframe support-bundle` or `/api/get_support_bundle` give one ZIP file to attach to a [GitHub issue](https://github.com/MikeGawi/ePiframe/issues):
+*Support bundle* on the WebUI Diagnostics page, `epiframe support-bundle` or `/api/get_support_bundle` give one ZIP file to attach to a [bug report](https://github.com/MikeGawi/ePiframe/issues/new/choose):
 
 * `diagnostics.txt` and `diagnostics.json` - the results of the checks above
 * `system.txt` - the device, the system, the ePiframe and Python versions, the display library versions, the plugins and the Python packages

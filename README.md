@@ -124,7 +124,9 @@ epiframe test-display            # show it on the display
 sudo systemctl start ePiframe    # start the frame (it starts on boot too)
 ```
 
-The full installation, configuration and usage documentation is in **[INSTALL.md](INSTALL.md)**.
+The full installation, configuration and usage documentation is in **[INSTALL.md](INSTALL.md)**, also on the
+**[documentation site](https://mikegawi.github.io/ePiframe/)** (searchable). How the frame works inside is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Upgrading from ePiframe 1.x
 
@@ -148,11 +150,14 @@ for the documentation, a tutorial, examples and the list of available plugins.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) for the development
-environment, the checks and the code guidelines.
+Bug reports (with the [support bundle](INSTALL.md#support-bundle)) go to
+[issues](https://github.com/MikeGawi/ePiframe/issues/new/choose), questions and ideas to
+[Discussions](https://github.com/MikeGawi/ePiframe/discussions). Pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md) for the development environment, the checks and the code guidelines, and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code fits together.
 
 ## Resources
 
 This project uses:
 
-[Official Waveshare e-Paper libraries](https://github.com/waveshare/e-Paper) :white_small_square: [Official Pimoroni e-Paper libraries](https://github.com/pimoroni/inky) :white_small_square: [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) :white_small_square: [ImageMagick](https://imagemagick.org/) :white_small_square: [Pillow](https://python-pillow.github.io/) :white_small_square: [Google Drive API](https://developers.google.com/workspace/drive/api) :white_small_square: [OpenWeather API](https://openweathermap.org/api) :white_small_square: [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI) :white_small_square: [Requests](https://requests.readthedocs.io/) :white_small_square: [SQLite](https://www.sqlite.org) :white_small_square: [Flask](https://flask.palletsprojects.com/) :white_small_square: [Flask-Login](https://flask-login.readthedocs.io/) :white_small_square: [Flask-WTF](https://flask-wtf.readthedocs.io/) :white_small_square: [WTForms](https://wtforms.readthedocs.io/) :white_small_square: [htmx](https://htmx.org/) :white_small_square: [Bootstrap](https://getbootstrap.com/) :white_small_square: [Bootstrap Icons](https://icons.getbootstrap.com/) :white_small_square: [Inter](https://rsms.me/inter/) :white_small_square: [JetBrains Mono](https://www.jetbrains.com/lp/mono/) :white_small_square: [RapiDoc](https://rapidocweb.com/) :white_small_square: [jQuery](https://jquery.com/) :white_small_square: [uPlot](https://github.com/leeoniya/uPlot) :white_small_square: [uv](https://docs.astral.sh/uv/)
+[Official Waveshare e-Paper libraries](https://github.com/waveshare/e-Paper) :white_small_square: [Official Pimoroni e-Paper libraries](https://github.com/pimoroni/inky) :white_small_square: [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) :white_small_square: [ImageMagick](https://imagemagick.org/) :white_small_square: [Pillow](https://python-pillow.github.io/) :white_small_square: [Google Drive API](https://developers.google.com/workspace/drive/api) :white_small_square: [OpenWeather API](https://openweathermap.org/api) :white_small_square: [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI) :white_small_square: [Requests](https://requests.readthedocs.io/) :white_small_square: [SQLite](https://www.sqlite.org) :white_small_square: [Flask](https://flask.palletsprojects.com/) :white_small_square: [Flask-Login](https://flask-login.readthedocs.io/) :white_small_square: [Flask-WTF](https://flask-wtf.readthedocs.io/) :white_small_square: [WTForms](https://wtforms.readthedocs.io/) :white_small_square: [htmx](https://htmx.org/) :white_small_square: [Bootstrap](https://getbootstrap.com/) :white_small_square: [Bootstrap Icons](https://icons.getbootstrap.com/) :white_small_square: [Inter](https://rsms.me/inter/) :white_small_square: [JetBrains Mono](https://www.jetbrains.com/lp/mono/) :white_small_square: [RapiDoc](https://rapidocweb.com/) :white_small_square: [jQuery](https://jquery.com/) :white_small_square: [uPlot](https://github.com/leeoniya/uPlot) :white_small_square: [uv](https://docs.astral.sh/uv/) :white_small_square: [Zensical](https://zensical.org/) :white_small_square: [Mermaid](https://mermaid.js.org/) :white_small_square: [archify](https://github.com/tt-a1i/archify)

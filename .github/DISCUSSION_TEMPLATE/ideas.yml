@@ -1,0 +1,20 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Some ideas fit a [plugin](https://github.com/MikeGawi/ePiframe_plugin) better
+        (new photo sources, photo processing, buttons and pages in the WebUI): say if you would write one.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What for
+      description: What you want the frame to do, and why the current features don't do it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it could work (settings, WebUI, Telegram, API, hardware).
+    validations:
+      required: false

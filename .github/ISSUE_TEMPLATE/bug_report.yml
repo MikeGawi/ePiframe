@@ -1,0 +1,113 @@
+name: Bug report
+description: ePiframe doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem! Before you start:
+
+        * run `epiframe doctor` (or open *Diagnostics* in the WebUI): its hints fix many problems on the spot,
+        * look at [Debugging](https://github.com/MikeGawi/ePiframe/blob/master/INSTALL.md#debugging) and the
+          [Known issues](https://github.com/MikeGawi/ePiframe/blob/master/INSTALL.md#known-issues),
+        * questions and ideas go to [Discussions](https://github.com/MikeGawi/ePiframe/discussions).
+
+        Problems of a plugin go to the repository of that plugin.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+      placeholder: |
+        After the update the e-Paper display stays white; the log says ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Set `display_type` to ...
+        2. Run `epiframe test-display`
+        3. ...
+    validations:
+      required: false
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Support bundle
+      description: |
+        Drag the ZIP file here: *Support bundle* on the Diagnostics page of the WebUI, or
+        `epiframe support-bundle` (see [Support bundle](https://github.com/MikeGawi/ePiframe/blob/master/INSTALL.md#support-bundle)).
+        It has the diagnostics, the versions, the configuration without secrets and the logs. If you can't make
+        one (e.g. the installation failed), say why and paste the installation log (`/tmp/epiframe-install.*.log`)
+        or the error below.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ePiframe version
+      description: "`epiframe --version`, or the release you tried to install"
+      placeholder: ePiframe v2.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - install.sh
+        - DEB package
+        - Manual installation
+        - Don't know
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options:
+        - Raspberry Pi Zero W
+        - Raspberry Pi Zero 2 W
+        - Raspberry Pi 3
+        - Raspberry Pi 4
+        - Raspberry Pi 5
+        - Other (say which in the description)
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Raspberry Pi OS Trixie, 32-bit
+        - Raspberry Pi OS Trixie, 64-bit
+        - Raspberry Pi OS Bookworm, 32-bit
+        - Raspberry Pi OS Bookworm, 64-bit
+        - Other (say which in the description)
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Display
+      description: The model, as in the configuration
+      placeholder: Waveshare 7.5" e-Paper V2 (epd7in5_V2), Pimoroni Inky Impression 7.3", HDMI monitor
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or error output
+      description: The lines around the error, if they are not in the support bundle.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I looked through the support bundle before attaching it (its logs name my photo files and folders).
+          required: true
