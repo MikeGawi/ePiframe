@@ -482,6 +482,18 @@ def test_icon_with_partial_refresh(
     )
 
 
+def test_icons_wait_for_the_lock_as_long_as_asked(
+    make_controller: MakeController, lock_file: Path
+) -> None:
+    controller = make_controller(**ICONS_ON)
+
+    with (
+        held(lock_file),
+        pytest.raises(DisplayError, match=r"still busy after 0 seconds"),
+    ):
+        controller.change_icons(on=[Icon.BUSY], lock_timeout=0)
+
+
 def test_busy_becomes_error(
     make_controller: MakeController,
     partial_display: MagicMock,

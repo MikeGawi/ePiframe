@@ -114,6 +114,37 @@ def uptime(proc: Path = PROC_DIR) -> timedelta | None:
         return None
 
 
+def running_for(pattern: str, proc: Path = PROC_DIR) -> list[timedelta]:
+    """How long each process whose command line contains ``pattern`` runs."""
+    up = uptime(proc)
+    if up is None:
+        return []
+    ages = (_process_age(folder, pattern, up) for folder in _processes(proc))
+    return [age for age in ages if age is not None]
+
+
+def _processes(proc: Path) -> list[Path]:
+    try:
+        return [folder for folder in proc.iterdir() if folder.name.isdigit()]
+    except OSError:
+        return []
+
+
+def _process_age(folder: Path, pattern: str, up: timedelta) -> timedelta | None:
+    """The age of the process in ``folder`` if its command line has ``pattern``."""
+    try:
+        command = (folder / "cmdline").read_bytes().replace(b"\0", b" ").decode()
+        # the fields after the command name (it may contain spaces); the start
+        # time (clock ticks after boot) is field 22, the 20th of them
+        fields = (folder / "stat").read_text().rpartition(")")[2].split()
+        started = int(fields[19]) / os.sysconf("SC_CLK_TCK")
+    except (OSError, UnicodeDecodeError, IndexError, ValueError):
+        return None
+    if pattern not in command:
+        return None
+    return max(up - timedelta(seconds=started), timedelta())
+
+
 def load_average(proc: Path = PROC_DIR) -> tuple[float, float, float] | None:
     """System load averaged over 1, 5 and 15 minutes."""
     text = _read(proc / "loadavg")

@@ -1,5 +1,6 @@
 import faulthandler
 import logging
+import os
 import runpy
 import signal
 import subprocess
@@ -114,6 +115,27 @@ def test_show_runs_a_process_and_logs_its_output(
     assert {record.name for record in caplog.records} == {"epiframe.display"}
 
 
+def test_icon_changes_get_less_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    # a short refresh, and the photo change waits for the busy icon
+    assert process.ICON_TIMEOUT == process.ICON_LOCK_TIMEOUT + 60 == 120
+    monkeypatch.setenv("HANG", "1")
+    monkeypatch.setattr(process, "ICON_TIMEOUT", 1)
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+
+    with pytest.raises(DisplayError, match=r"hung: stopped after 1 seconds$"):
+        make(Icon.BUSY).change_icons(on=(Icon.BUSY,))
+
+
+def test_icon_changes_never_get_more_than_the_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HANG", "1")
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+
+    with pytest.raises(DisplayError, match=r"hung: stopped after 0.5 seconds$"):
+        make(Icon.BUSY, timeout=0.5).change_icons(on=(Icon.BUSY,))
+
+
 def test_change_icons_arguments(caplog: pytest.LogCaptureFixture) -> None:
     make(Icon.BUSY).change_icons(on=(Icon.ERROR,), off=(Icon.BUSY, Icon.OFFLINE))
 
@@ -219,11 +241,20 @@ def stack_dumps(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 @pytest.fixture
+def priorities(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """``os.nice``: the tests keep their priority."""
+    mock = MagicMock()
+    monkeypatch.setattr(os, "nice", mock)
+    return mock
+
+
+@pytest.fixture
 def controller(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     handlers: MagicMock,
     stack_dumps: MagicMock,
+    priorities: MagicMock,
 ) -> Iterator[MagicMock]:
     """The display controller class, for the frame in ``tmp_path``."""
     monkeypatch.setattr(paths, "CONFIG_FILE", str(tmp_path / "config.cfg"))
@@ -234,7 +265,10 @@ def controller(
 
 
 def test_main_show(
-    controller: MagicMock, handlers: MagicMock, stack_dumps: MagicMock
+    controller: MagicMock,
+    handlers: MagicMock,
+    stack_dumps: MagicMock,
+    priorities: MagicMock,
 ) -> None:
     assert process.main(["show", "/frame/photo.bmp"]) == 0
 
@@ -245,6 +279,19 @@ def test_main_show(
     handlers.assert_called_once_with(signal.SIGTERM, signal.SIG_IGN)
     # a hung refresh logs its stack when the service asks
     stack_dumps.assert_called_once_with(signal.SIGUSR1, all_threads=True)
+    # a driver waiting for the panel in a loop doesn't starve the service
+    priorities.assert_called_once_with(process.NICE)
+    assert process.NICE == 10
+
+
+def test_main_without_lower_priority(
+    controller: MagicMock, priorities: MagicMock
+) -> None:
+    priorities.side_effect = PermissionError("not allowed")
+
+    assert process.main(["show", "/frame/photo.bmp"]) == 0
+
+    controller.return_value.show.assert_called_once()
 
 
 def test_main_icons(controller: MagicMock) -> None:
@@ -253,7 +300,7 @@ def test_main_icons(controller: MagicMock) -> None:
     assert process.main(arguments) == 0
 
     controller.return_value.change_icons.assert_called_once_with(
-        [Icon.BUSY], [Icon.ERROR, Icon.OFFLINE]
+        [Icon.BUSY], [Icon.ERROR, Icon.OFFLINE], lock_timeout=60
     )
 
 

@@ -205,16 +205,21 @@ class DisplayController:
         log.info("Success!")  # a hung refresh shows as a missing line
 
     def change_icons(
-        self, on: Collection[Icon] = (), off: Collection[Icon] = ()
+        self,
+        on: Collection[Icon] = (),
+        off: Collection[Icon] = (),
+        *,
+        lock_timeout: float = LOCK_TIMEOUT,
     ) -> None:
         """Turn the status icons ``on`` and ``off``; show the change (if the
-        icons are enabled and the display has the partial refresh)."""
+        icons are enabled and the display has the partial refresh). The display
+        lock is awaited ``lock_timeout`` seconds at most."""
         config = self.settings()
         icons = IconSettings.from_config(config)
         if not icons.enabled:
             return  # no icons wanted: the state isn't even read
         self._check_spi(config)
-        with display_lock(self.lock_file or paths.DISPLAY_LOCK_FILE):
+        with display_lock(self.lock_file or paths.DISPLAY_LOCK_FILE, lock_timeout):
             state = self.state.read()
             state.icons = (state.icons | frozenset(on)) - frozenset(off)
             wanted = state.icons & icons.enabled

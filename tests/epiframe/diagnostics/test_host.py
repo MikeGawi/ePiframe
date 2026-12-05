@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,36 @@ def test_no_internet(config: ConfigManager, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(host, "check_internet", lambda url, timeout: "DNS failed")
 
     assert host.internet(config) == error("DNS failed", NETWORK_HINT)
+
+
+@pytest.mark.parametrize(
+    ("ages", "hint"),
+    [
+        ([], NETWORK_HINT),
+        ([timedelta(seconds=59)], NETWORK_HINT),
+        (
+            [timedelta(seconds=10), timedelta(minutes=5, seconds=30)],
+            host.DISPLAY_HINT.format(minutes=5, limit=8),
+        ),
+    ],
+)
+def test_no_internet_while_a_display_refresh_hangs(
+    config: ConfigManager,
+    monkeypatch: pytest.MonkeyPatch,
+    ages: list[timedelta],
+    hint: str,
+) -> None:
+    patterns = []
+
+    def running_for(pattern: str) -> list[timedelta]:
+        patterns.append(pattern)
+        return ages
+
+    monkeypatch.setattr(host, "check_internet", lambda url, timeout: "SSL EOF")
+    monkeypatch.setattr(system, "running_for", running_for)
+
+    assert host.internet(config) == error("SSL EOF", hint)
+    assert patterns == ["-m epiframe.display.process"]
 
 
 class FakeWifi:
