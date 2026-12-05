@@ -5,8 +5,8 @@
 # the epiframe system user and its folders (/etc/epiframe, /var/lib/epiframe), the
 # Python environment (/opt/epiframe/.venv from uv.lock with the system Python; uv
 # and the packages are downloaded, so it needs the internet), installs the
-# plugins' packages, enables SPI/I2C and turns Wi-Fi power saving off on a
-# Raspberry Pi and enables the service.
+# plugins' packages, enables SPI/I2C and the hardware watchdog and turns Wi-Fi
+# power saving off on a Raspberry Pi, and enables the service.
 # It reuses the functions of install.sh, which is part of the package.
 #
 # Run it again with: sudo dpkg-reconfigure epiframe (e.g. after adding a plugin
@@ -153,6 +153,7 @@ function configure {
 	install_python_environment
 	enable_interfaces
 	disable_wifi_powersave
+	enable_hardware_watchdog
 	header "Installing the ePiframe service"
 	step "Compiling the Python code" compile_code
 	step "Setting up $SERVICE" setup_service "$previous"

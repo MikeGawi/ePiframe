@@ -7,6 +7,7 @@
       * [Install with install.sh](#install-with-installsh)
       * [Install the DEB package](#install-the-deb-package)
       * [Wi-Fi power saving](#wi-fi-power-saving)
+      * [Hardware watchdog](#hardware-watchdog)
       * [Manual installation](#manual-installation)
       * [Upgrading from ePiframe 1.x](#upgrading-from-epiframe-1x)
    * [Next steps](#next-steps)
@@ -69,9 +70,9 @@ The script:
   is not changed; prebuilt packages from [piwheels](https://www.piwheels.org/) on 32-bit Raspberry Pi OS),
 * downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
 * enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
-  reboot, power off, restart ePiframe, use the HDMI viewer and restart the Wi-Fi (see
-  [network recovery](#network-recovery)) without a password (`/etc/sudoers.d/epiframe`),
-* turns Wi-Fi power saving off (see [below](#wi-fi-power-saving)),
+  reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
+* turns Wi-Fi power saving off and the hardware watchdog on (see [Wi-Fi power saving](#wi-fi-power-saving) and
+  [Hardware watchdog](#hardware-watchdog)),
 * installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
   [Google Drive](#google-drive-source) setup and shows the next steps.
 
@@ -112,8 +113,8 @@ The package uses the standard system places and runs as its own `epiframe` user:
 The `epiframe` command runs as the `epiframe` user (through `sudo` for other users), in `/var/lib/epiframe`:
 relative paths in the configuration and file arguments of the commands are relative to it.
 
-Like `install.sh`, the package enables SPI/I2C and turns [Wi-Fi power saving](#wi-fi-power-saving) off on a
-Raspberry Pi.
+Like `install.sh`, the package enables SPI/I2C and the [hardware watchdog](#hardware-watchdog) and turns
+[Wi-Fi power saving](#wi-fi-power-saving) off on a Raspberry Pi.
 
 Move to [next steps](#next-steps).
 
@@ -132,6 +133,20 @@ turn power saving off at once, without reconnecting. Check it with `iw wlan0 get
 The installer never replaces an existing file: to keep power saving on, change the value in it to `3`. Uninstalling
 ePiframe removes the file (power saving comes back after a reboot). If the Wi-Fi drops anyway, the service restarts
 it (see [network recovery](#network-recovery)).
+
+### Hardware watchdog
+
+The Raspberry Pi has a hardware watchdog: once systemd starts resetting it, the Raspberry Pi restarts by itself
+when the whole system hangs (e.g. out of memory or a kernel problem) and stops resetting it for 15 seconds. A hung
+frame then comes back without anybody unplugging it. On a Raspberry Pi with a watchdog (`/dev/watchdog`) the
+installer, `--update` and the DEB package write `/etc/systemd/system.conf.d/99-epiframe-watchdog.conf`
+(`RuntimeWatchdogSec=15`, and `RebootWatchdogSec=10min` for a reboot that hangs) and make systemd read it at once
+(`systemctl daemon-reexec`). Check it with `systemctl show -p RuntimeWatchdogUSec` (`15s`). Nothing is changed
+when you set a watchdog up yourself.
+
+The installer never replaces an existing file: to keep the watchdog off, comment its lines out (after a reboot).
+Uninstalling ePiframe removes the file (the watchdog goes off after a reboot). The service itself is watched by
+systemd too, see [Service control](#service-control).
 
 ### Manual installation
 
@@ -172,10 +187,10 @@ sudo systemctl enable ePiframe.service
 ```
 * Copy `src/epiframe/config/config.default` to `config.cfg` in the ePiframe folder and use
   `~/ePiframe/.venv/bin/epiframe` (run it in the ePiframe folder) as the `epiframe` command.
-* Reboot, the restart button of the WebUI, HDMI displays and the [network recovery](#network-recovery) need the
-  rules of `sudoers_rules` in `install.sh` in `/etc/sudoers.d/`.
-* Optionally turn [Wi-Fi power saving](#wi-fi-power-saving) off: the file of `wifi_powersave_config` in
-  `install.sh`.
+* Reboot, the restart button of the WebUI and HDMI displays need the rules of `sudoers_rules` in `install.sh`
+  in `/etc/sudoers.d/`.
+* Optionally turn [Wi-Fi power saving](#wi-fi-power-saving) off and the [hardware watchdog](#hardware-watchdog)
+  on: the files of `wifi_powersave_config` and `watchdog_config` in `install.sh`.
 
 </details>
 
@@ -397,7 +412,7 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 ```
 sudo ./install.sh --uninstall
 ```
-It stops and removes the service, the `epiframe` command, the sudoers rule and the [Wi-Fi power saving](#wi-fi-power-saving) setting. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
+It stops and removes the service, the `epiframe` command, the sudoers rule and the [Wi-Fi power saving](#wi-fi-power-saving) and [hardware watchdog](#hardware-watchdog) settings. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
 
 **DEB package** - `sudo apt remove epiframe` keeps the configuration and the data (`/etc/epiframe`, `/var/lib/epiframe`); `sudo apt purge epiframe` removes them too.
 

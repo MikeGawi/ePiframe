@@ -24,6 +24,12 @@ COMMAND_FILE="/usr/local/bin/epiframe"
 NM_DIR="/etc/NetworkManager"
 WIFI_POWERSAVE_FILE="$NM_DIR/conf.d/99-epiframe-wifi-powersave.conf"
 NET_CLASS_DIR="/sys/class/net"
+# the hardware watchdog: systemd resets it, the Raspberry Pi restarts when the
+# system hangs; the Raspberry Pi's watchdog allows 15 seconds at most
+SYSTEMD_RUN_DIR="/run/systemd/system"
+WATCHDOG_DEVICE="/dev/watchdog"
+WATCHDOG_FILE="/etc/systemd/system.conf.d/99-epiframe-watchdog.conf"
+WATCHDOG_SECONDS=15
 BIN_DIR="/usr/local/bin"
 SYSTEM_PYTHON="/usr/bin/python3"
 DEFAULT_CONFIG="src/epiframe/config/config.default"
@@ -605,10 +611,10 @@ wifi.powersave = 2
 EOF
 }
 
-function write_wifi_powersave_config {
-	install -d -m 0755 "${WIFI_POWERSAVE_FILE%/*}" \
-		&& wifi_powersave_config > "$WIFI_POWERSAVE_FILE" \
-		&& chmod 0644 "$WIFI_POWERSAVE_FILE"
+# write_config_file FILE FUNCTION: write the output of FUNCTION to the system
+# configuration FILE (its folder is created)
+function write_config_file {
+	install -d -m 0755 "${1%/*}" && "$2" > "$1" && chmod 0644 "$1"
 }
 
 # wifi_powersave_off INTERFACE...: turn power saving off now, without reconnecting
@@ -635,12 +641,51 @@ function disable_wifi_powersave {
 	mapfile -t interfaces < <(wifi_interfaces)
 	(( ${#interfaces[@]} )) || return 0
 	header "Turning Wi-Fi power saving off"
-	if ! try_step "Writing ${WIFI_POWERSAVE_FILE##*/}" write_wifi_powersave_config; then
+	if ! try_step "Writing ${WIFI_POWERSAVE_FILE##*/}" \
+		write_config_file "$WIFI_POWERSAVE_FILE" wifi_powersave_config; then
 		warn "Can't write $WIFI_POWERSAVE_FILE, Wi-Fi power saving stays on"
 		return 0
 	fi
 	try_step "Turning it off now" wifi_powersave_off "${interfaces[@]}" \
 		|| warn "Wi-Fi power saving goes off after a reboot"
+}
+
+function watchdog_config {
+	cat << EOF
+# ePiframe (install.sh): the hardware watchdog restarts the Raspberry Pi when the
+# whole system hangs (systemd stops resetting it), so the frame comes back without
+# a power cycle. RebootWatchdogSec: the longest a hanging reboot may take.
+# The installer never replaces this file: comment the lines out to keep the
+# watchdog off (after a reboot). Uninstalling ePiframe removes it.
+[Manager]
+RuntimeWatchdogSec=$WATCHDOG_SECONDS
+RebootWatchdogSec=10min
+EOF
+}
+
+# runtime_watchdog_enabled: whether systemd already resets a hardware watchdog
+# (set up by the user: nothing to do)
+function runtime_watchdog_enabled {
+	local value
+	value=$(systemctl show -P RuntimeWatchdogUSec 2> /dev/null) || return 1
+	[[ -n $value && $value != 0 ]]
+}
+
+# enable_hardware_watchdog: systemd resets the hardware watchdog (a systemd
+# configuration file) on a Raspberry Pi that has one; an existing file is kept
+# (the user's choice), as is a watchdog the user set up
+function enable_hardware_watchdog {
+	(( HARDWARE )) || return 0
+	[[ -d $SYSTEMD_RUN_DIR && -e $WATCHDOG_DEVICE && ! -e $WATCHDOG_FILE ]] || return 0
+	runtime_watchdog_enabled && return 0
+	header "Turning the hardware watchdog on"
+	if ! try_step "Writing ${WATCHDOG_FILE##*/}" write_config_file "$WATCHDOG_FILE" watchdog_config; then
+		warn "Can't write $WATCHDOG_FILE, the hardware watchdog stays off"
+		return 0
+	fi
+	# systemd reads its own configuration when it starts again
+	try_step "Turning it on now" systemctl daemon-reexec \
+		|| warn "The hardware watchdog goes on after a reboot"
 }
 
 function user_groups {
@@ -956,7 +1001,7 @@ function show_next_steps {
 
 function show_uninstalled {
 	header "ePiframe was uninstalled"
-	info "The service, the epiframe command, the sudoers rule and the Wi-Fi power saving setting were removed"
+	info "The service, the epiframe command, the sudoers rule and the Wi-Fi power saving and hardware watchdog settings were removed"
 	info "The ePiframe folder (configuration, photos, Python environment) was kept: ${INSTALL_DIR:-unknown}"
 	info "uv ($BIN_DIR/uv) and the system packages were kept"
 }
@@ -975,6 +1020,7 @@ function install_frame {
 	install_display_libraries
 	enable_interfaces
 	disable_wifi_powersave
+	enable_hardware_watchdog
 	install_service
 }
 
@@ -1045,7 +1091,7 @@ function run_uninstall {
 		stop_service
 		step "Disabling $SERVICE" systemctl disable --quiet "$SERVICE"
 	fi
-	rm -f "$UNIT_FILE" "$SUDOERS_FILE" "$COMMAND_FILE" "$WIFI_POWERSAVE_FILE"
+	rm -f "$UNIT_FILE" "$SUDOERS_FILE" "$COMMAND_FILE" "$WIFI_POWERSAVE_FILE" "$WATCHDOG_FILE"
 	systemctl daemon-reload
 	show_uninstalled
 }
