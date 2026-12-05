@@ -19,6 +19,7 @@ from epiframe.display.controller import DisplayController
 from epiframe.display.icons import Icon
 from epiframe.display.process import (
     ERROR_PREFIX,
+    DisplayHung,
     DisplayProcess,
     copy_output,
     error_line,
@@ -29,6 +30,10 @@ from epiframe.display.process import (
 SCRIPT = f"""
 import faulthandler, os, signal, sys, time
 print("2026-11-28 22:10:18 : Sending to display...")
+marker = os.environ.get("HANG_ONCE")
+if marker and not os.path.exists(marker):
+    open(marker, "w").close()
+    os.environ["HANG"] = "1"
 if os.environ.get("HANG"):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     faulthandler.register(signal.SIGUSR1, all_threads=True)
@@ -50,6 +55,7 @@ class Settings:
 
     def __init__(self, *enabled: Icon) -> None:
         self.values = {icon.setting: str(int(icon in enabled)) for icon in Icon}
+        self.values |= {"display_type": "SPI", "display": "epd7in5_V2"}
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -62,7 +68,7 @@ class Settings:
 def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / f"{MODULE}.py").write_text(SCRIPT)
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
-    for name in ("ERROR", "EXIT_CODE", "HANG"):
+    for name in ("ERROR", "EXIT_CODE", "HANG", "HANG_ONCE"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -184,6 +190,74 @@ def test_a_hung_process_logs_its_stack_and_is_killed(
     # where it hung, from faulthandler
     assert "most recent call first" in logged
     assert f"{MODULE}.py" in logged
+
+
+def test_a_hung_photo_is_tried_again(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("HANG_ONCE", str(tmp_path / "hung"))
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+    display = make(timeout=2)
+
+    display.show(Path("photo.bmp"))
+
+    logged = messages(caplog)
+    assert "Trying the display again..." in logged
+    assert logged[-1].startswith("arguments: ['show'")
+    assert len(display.durations) == 1  # the successful attempt only
+
+
+def test_a_photo_that_hangs_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HANG", "1")
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+    display = make(timeout=0.5)
+
+    with pytest.raises(DisplayHung, match=r"stopped after 0\.5 seconds"):
+        display.show(Path("photo.bmp"))
+
+    assert process.PHOTO_ATTEMPTS == 2
+    assert not display.durations
+
+
+def test_photo_timeout_follows_the_refreshes() -> None:
+    config = Settings()
+    display = DisplayProcess(lambda: config, module=MODULE)
+
+    # nothing measured yet: the full time
+    assert display.photo_timeout() == process.TIMEOUT
+    display.durations.extend([10, 25, 12])
+    # five times the longest
+    assert display.photo_timeout() == 125
+    display.durations.clear()
+    display.durations.append(3)
+    assert display.photo_timeout() == process.MIN_TIMEOUT == 120
+    display.durations.append(200)
+    assert display.photo_timeout() == process.TIMEOUT
+    # the last ten only: a full refresh among them (full_refresh_every)
+    display.durations.extend([5] * 10)
+    assert display.photo_timeout() == process.MIN_TIMEOUT
+
+
+def test_photo_timeout_after_a_change_of_the_display() -> None:
+    config = Settings()
+    display = DisplayProcess(lambda: config, module=MODULE)
+    display.photo_timeout()
+    display.durations.append(10)
+    config.values["display"] = "epd13in3E"
+
+    assert display.photo_timeout() == process.TIMEOUT
+    assert not display.durations
+
+
+def test_show_measures_the_refresh() -> None:
+    display = make()
+
+    display.show(Path("photo.bmp"))
+
+    (duration,) = display.durations
+    assert 0 < duration < 60
 
 
 def test_a_hung_process_that_ends_after_the_stack_signal(

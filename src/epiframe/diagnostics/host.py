@@ -36,8 +36,8 @@ DISPLAY_HINT = (
     "A display refresh has been running for {minutes} min: a display driver"
     " waiting for a panel that doesn't answer can take all the CPU of a"
     " Raspberry Pi Zero, so the connections time out. The service stops it after"
-    " {limit} min; check the display cable and the power supply if it happens"
-    " again."
+    " {limit} min at most and tries again; check the display cable and the"
+    " power supply if it happens often."
 )
 SIGNAL_HINT = "Move the frame or the router, or add a Wi-Fi repeater."
 POWER_SAVE_HINT = (

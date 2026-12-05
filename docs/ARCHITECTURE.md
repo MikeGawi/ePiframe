@@ -138,9 +138,10 @@ both processes write it in short transactions, so neither blocks the other for l
   ([`display/controller.py`](../src/epiframe/display/controller.py)).
 * **A process per refresh:** the vendor libraries (Waveshare, Pimoroni) claim the GPIO lines when they are
   imported and keep them until the process ends. The service runs for days, so every refresh runs in its own
-  process ([`display/process.py`](../src/epiframe/display/process.py)); one that hangs is stopped after
-  8 minutes (a status icon change after 2: the photo change waits for the busy icon), with the stack of its
-  threads in the log. It runs at a lower priority (nice 10): some drivers wait for the panel in a loop without a
+  process ([`display/process.py`](../src/epiframe/display/process.py)). One that hangs is stopped, with the
+  stack of its threads in the log: a photo after 5 times its usual refresh time (2 to 8 minutes; 8 before the
+  first refresh is measured), then tried once more; a status icon change after 2 minutes (the photo change waits
+  for the busy icon). It runs at a lower priority (nice 10): some drivers wait for the panel in a loop without a
   pause (Waveshare `ReadBusy`), which would take all the CPU of a Raspberry Pi Zero, and the network
   connections of the service would time out.
 * **Status icons:** busy, error and offline are drawn on the last photo and shown with a partial refresh where the

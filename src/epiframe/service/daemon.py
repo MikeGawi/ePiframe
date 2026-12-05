@@ -65,8 +65,12 @@ from epiframe.core.network import (
 )
 from epiframe.core.releases import ReleaseCheck
 from epiframe.display.icons import Icon
-from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
-from epiframe.display.process import DisplayProcess, PhotoDisplay
+from epiframe.display.process import (
+    ICON_TIMEOUT,
+    PHOTO_TIME_LIMIT,
+    DisplayProcess,
+    PhotoDisplay,
+)
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
@@ -100,9 +104,9 @@ INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
 INDEX_NICE = 19  # its priority: the lowest
 # seconds a photo change may take on top of the slide interval (the time limit of
 # the update) before the watchdog calls the service unhealthy: stopping the update,
-# then up to three display processes (busy icon, photo, error icon), each stopped
-# after its own time limit, and a margin
-UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 3 * DISPLAY_TIMEOUT + 300
+# then the display processes (busy icon, the photo with its second attempt, error
+# icon), each stopped after its own time limit, and a margin
+UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 2 * ICON_TIMEOUT + PHOTO_TIME_LIMIT + 300
 # the threads that run until the stop: one that ends is a bug (plugin threads may end)
 ESSENTIAL_THREADS = ("scheduler", "indexer", "stats", "web", "telegram", "network")
 
