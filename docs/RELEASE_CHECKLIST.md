@@ -83,6 +83,10 @@ HDMI:
       e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page and
       `/api/get_diagnostics` show the same; turning SPI off (or a wrong `display`) gives a problem with a hint
       and exit code 1
+- [ ] Support bundle: `epiframe support-bundle` (install.sh and DEB: in a folder the `epiframe` user can't write,
+      it goes to `/tmp`) and *Support bundle* on the Diagnostics page; the ZIP has the diagnostics, system.txt
+      (device, library commits, plugins), config.cfg without the token / API key / coordinates / chat ids, the
+      logs of 7 days and journal.txt
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
