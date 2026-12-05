@@ -204,6 +204,7 @@ def test_broken_config_file(
         ("setup-drive --web", "SetupServer"),
         ("test-telegram", "TelegramTest"),
         ("test-weather", "WeatherTest"),
+        ("doctor", "Doctor"),
     ],
 )
 def test_tools(

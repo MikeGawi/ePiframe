@@ -35,6 +35,9 @@ MENU = (
     MenuEntry("Stats", "/stats", "stats-menu", "bi bi-graph-up"),
     MenuEntry("Settings", "/settings", "settings-menu", "bi bi-gear"),
     MenuEntry("Tools", "/tools", "tools-menu", "bi bi-tools"),
+    MenuEntry(
+        "Diagnostics", "/diagnostics", "diagnostics-menu", "bi bi-clipboard-check"
+    ),
     MenuEntry("Plugins", "/plugins", "plugins-menu", "bi bi-plug"),
 )
 STATS_MENU = "/stats"
