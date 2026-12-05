@@ -58,7 +58,11 @@ from epiframe.bot.telegram import TelegramBot
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
 from epiframe.core.logs import get_logger, setup_logging
-from epiframe.core.network import check_internet
+from epiframe.core.network import (
+    CONNECTIVITY_TIMEOUT,
+    CONNECTIVITY_URL,
+    check_internet,
+)
 from epiframe.display.icons import Icon
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.display.process import DisplayProcess, PhotoDisplay
@@ -86,9 +90,8 @@ RETRY = 60  # seconds between the checks / start attempts of the WebUI and the b
 WEB_POLL = 0.5  # seconds: how fast the WebUI server notices the stop
 STOP_TIMEOUT = 10  # seconds to wait for the threads when stopping
 NETWORK_CHECK = 60  # seconds between the internet connection checks
-NETWORK_TIMEOUT = 10  # seconds
-# answers with an empty page (HTTP 204), made for connection checks
-NETWORK_URL = "https://connectivitycheck.gstatic.com/generate_204"
+NETWORK_TIMEOUT = CONNECTIVITY_TIMEOUT
+NETWORK_URL = CONNECTIVITY_URL
 INDEX_CHECK = 60  # seconds between the checks for a due full scan
 INDEX_RETRY = 600  # seconds after a failed background indexing
 INDEX_IDLE = 600  # seconds without progress (a log line) that stop it

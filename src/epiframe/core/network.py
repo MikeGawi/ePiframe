@@ -8,6 +8,9 @@ from pathlib import Path
 import requests
 
 CHUNK_SIZE = 64 * 1024
+# answers with an empty page (HTTP 204), made for connection checks
+CONNECTIVITY_URL = "https://connectivitycheck.gstatic.com/generate_204"
+CONNECTIVITY_TIMEOUT = 10  # seconds
 
 
 def check_internet(url: str, timeout: float) -> str | None:

@@ -211,3 +211,70 @@ def test_restart_wifi_reports_a_failed_on(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert restart_wifi(lambda seconds: None) is False
     assert results == []
+
+
+WIRELESS = """\
+Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
+ face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22
+wlan1: 0000    0.    0.  -256        0      0      0      0      0        0
+wlan0: 0000   45.  -65.  -256        0      0      0      0      0        0
+broken: 0000
+"""
+
+
+def test_interfaces(tmp_path: Path) -> None:
+    for name in ("wlan1", "wlan0"):
+        (tmp_path / name / "wireless").mkdir(parents=True)
+    (tmp_path / "eth0").mkdir()
+
+    assert wifi.interfaces(tmp_path) == ["wlan0", "wlan1"]
+
+
+@pytest.mark.parametrize(
+    ("interface", "level"),
+    [("wlan0", -65), ("wlan1", None), ("broken", None), ("wlan9", None)],
+)
+def test_signal_level(tmp_path: Path, interface: str, level: int | None) -> None:
+    path = tmp_path / "wireless"
+    path.write_text(WIRELESS)
+
+    assert wifi.signal_level(interface, path) == level
+
+
+def test_signal_level_without_file(tmp_path: Path) -> None:
+    assert wifi.signal_level("wlan0", tmp_path / "missing") is None
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [("Power save: on\n", True), ("Power save: off\n", False), ("other\n", None)],
+)
+def test_power_save(
+    monkeypatch: pytest.MonkeyPatch,
+    commands: list[list[str]],
+    stdout: str,
+    expected: bool | None,
+) -> None:
+    monkeypatch.setattr(wifi, "tool", lambda name: f"/usr/sbin/{name}")
+    answer(monkeypatch, completed(stdout=stdout))
+
+    assert wifi.power_save("wlan0") is expected
+
+
+def test_power_save_command(
+    monkeypatch: pytest.MonkeyPatch, commands: list[list[str]]
+) -> None:
+    monkeypatch.setattr(wifi, "tool", lambda name: f"/usr/sbin/{name}")
+
+    wifi.power_save("wlan0")
+
+    assert commands == [["/usr/sbin/iw", "dev", "wlan0", "get", "power_save"]]
+
+
+def test_power_save_without_iw(
+    monkeypatch: pytest.MonkeyPatch, commands: list[list[str]]
+) -> None:
+    monkeypatch.setattr(wifi, "tool", lambda name: None)
+
+    assert wifi.power_save("wlan0") is None
+    assert commands == []

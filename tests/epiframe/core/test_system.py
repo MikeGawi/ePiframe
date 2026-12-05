@@ -262,3 +262,140 @@ def test_service_running_without_systemctl(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(system, "SYSTEMCTL", "/nonexistent/systemctl")
 
     assert system.service_running() is False
+
+
+def fake_output(
+    monkeypatch: pytest.MonkeyPatch, outputs: dict[str, str | None]
+) -> list[list[str]]:
+    """``system.output`` answering by the first word after the program."""
+    calls: list[list[str]] = []
+
+    def output(command: list[str]) -> str | None:
+        calls.append(command)
+        return outputs.get(command[1])
+
+    monkeypatch.setattr(system, "output", output)
+    return calls
+
+
+def test_tool_finds_system_tools_outside_the_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    program = tmp_path / "tool"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    monkeypatch.setattr(system, "SYSTEM_PATH", str(tmp_path))
+
+    assert system.tool("tool") == str(program)
+    assert system.tool("missing-tool") is None
+
+
+def test_tool_without_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("PATH")
+    monkeypatch.setattr(system, "SYSTEM_PATH", str(tmp_path))
+
+    assert system.tool("missing-tool") is None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ([sys.executable, "-c", "print('out')"], "out\n"),
+        ([sys.executable, "-c", "raise SystemExit(1)"], None),
+        (["/nonexistent/program"], None),
+    ],
+)
+def test_output(command: list[str], expected: str | None) -> None:
+    assert system.output(command) == expected
+
+
+def test_output_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(command: list[str], **_: object) -> None:
+        raise subprocess.TimeoutExpired(command, 30)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert system.output(["sleep", "60"]) is None
+
+
+def test_systemd_property(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = fake_output(monkeypatch, {"show": "15s\n"})
+
+    assert system.systemd_property("RuntimeWatchdogUSec") == "15s"
+    assert system.systemd_property("ActiveState", "a.service") == "15s"
+    assert calls == [
+        ["systemctl", "show", "--property", "RuntimeWatchdogUSec", "--value"],
+        ["systemctl", "show", "--property", "ActiveState", "--value", "a.service"],
+    ]
+
+
+def test_systemd_property_without_systemd(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_output(monkeypatch, {})
+
+    assert system.systemd_property("RuntimeWatchdogUSec") is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), [("yes\n", True), ("no\n", False), ("", None), (None, None)]
+)
+def test_clock_synchronized(
+    monkeypatch: pytest.MonkeyPatch, text: str | None, expected: bool | None
+) -> None:
+    calls = fake_output(monkeypatch, {"show": text})
+
+    assert system.clock_synchronized() is expected
+    assert calls == [
+        ["timedatectl", "show", "--property", "NTPSynchronized", "--value"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "now", "since_boot"),
+    [
+        ("throttled=0x0\n", 0, 0),
+        ("throttled=0x50005\n", 0x5, 0x5),
+        ("throttled=0xe0008\n", 0x8, 0xE),
+    ],
+)
+def test_throttled_parse(text: str, now: int, since_boot: int) -> None:
+    assert system.Throttled.parse(text) == system.Throttled(
+        system.Throttling(now), system.Throttling(since_boot)
+    )
+
+
+@pytest.mark.parametrize("text", ["", "throttled=", "throttled=0xzz", "other=0x1"])
+def test_throttled_parse_invalid(text: str) -> None:
+    assert system.Throttled.parse(text) is None
+
+
+def test_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "tool", lambda name: f"/usr/bin/{name}")
+    calls = fake_output(monkeypatch, {"get_throttled": "throttled=0x10000\n"})
+
+    assert system.throttled() == system.Throttled(
+        system.Throttling(0), system.Throttling.UNDER_VOLTAGE
+    )
+    assert calls == [["/usr/bin/vcgencmd", "get_throttled"]]
+
+
+def test_throttled_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "tool", lambda name: f"/usr/bin/{name}")
+    fake_output(monkeypatch, {})
+
+    assert system.throttled() is None
+
+
+def test_throttled_without_vcgencmd(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "tool", lambda name: None)
+    calls = fake_output(monkeypatch, {})
+
+    assert system.throttled() is None
+    assert calls == []
+
+
+def test_has_devices(tmp_path: Path) -> None:
+    (tmp_path / "i2c-1").touch()
+
+    assert system.has_devices("i2c-*", tmp_path) is True
+    assert system.has_devices("watchdog", tmp_path) is False

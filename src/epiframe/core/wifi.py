@@ -18,11 +18,15 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from epiframe.core.system import COMMAND_TIMEOUT, privileged, run
+from epiframe.core.system import COMMAND_TIMEOUT, output, privileged, run, tool
 
 NMCLI = "nmcli"
 PING = "ping"
+IW = "iw"
 ROUTE_FILE = Path("/proc/net/route")
+NET_DIR = Path("/sys/class/net")
+WIRELESS_FILE = Path("/proc/net/wireless")
+POWER_SAVE = {"Power save: on": True, "Power save: off": False}
 PING_TIMEOUT = 3  # seconds
 RADIO_PAUSE = 5  # seconds between turning the radio off and on
 RTF_GATEWAY = 0x2  # route flag: through a gateway
@@ -39,26 +43,10 @@ class LinkState(enum.Enum):
     BROKEN = "broken"  # Wi-Fi not connected, no gateway or it doesn't answer
 
 
-def _output(command: list[str]) -> str | None:
-    """The output of ``command``, ``None`` if it can't run or fails."""
-    try:
-        result = subprocess.run(  # noqa: S603 - argument list, no shell
-            command,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=COMMAND_TIMEOUT,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return result.stdout if result.returncode == 0 else None
-
-
 def wifi_connected() -> bool | None:
     """Whether a Wi-Fi device is connected; ``None`` without NetworkManager or
     without a Wi-Fi device."""
-    states = _wifi_states(_output([NMCLI, "-t", "-f", "TYPE,STATE", "device"]))
+    states = _wifi_states(output([NMCLI, "-t", "-f", "TYPE,STATE", "device"]))
     return "connected" in states if states else None
 
 
@@ -126,3 +114,39 @@ def restart_wifi(pause: Callable[[float], object]) -> bool:
         return False
     pause(RADIO_PAUSE)
     return run(privileged(WIFI_ON))
+
+
+def interfaces(net_dir: Path = NET_DIR) -> list[str]:
+    """The names of the Wi-Fi interfaces, e.g. ``["wlan0"]``."""
+    return sorted(path.parent.name for path in net_dir.glob("*/wireless"))
+
+
+def signal_level(interface: str, wireless_file: Path = WIRELESS_FILE) -> int | None:
+    """The signal level of ``interface`` in dBm (e.g. ``-60``), ``None`` if the
+    kernel doesn't report it."""
+    try:
+        lines = wireless_file.read_text().splitlines()[2:]  # two header lines
+    except OSError:
+        return None
+    for line in lines:
+        name, _, values = line.partition(":")
+        if name.strip() == interface:
+            return _level(values.split())
+    return None
+
+
+def _level(fields: list[str]) -> int | None:
+    """The level of the fields ``status link level noise ...`` (``-65.``)."""
+    try:
+        level = int(float(fields[2]))
+    except (IndexError, ValueError):
+        return None
+    return level if level < 0 else None  # 0: not measured
+
+
+def power_save(interface: str) -> bool | None:
+    """Whether Wi-Fi power saving is on for ``interface``; ``None`` if it can't
+    be read (no ``iw``)."""
+    path = tool(IW)
+    text = output([path, "dev", interface, "get", "power_save"]) if path else None
+    return POWER_SAVE.get((text or "").strip())

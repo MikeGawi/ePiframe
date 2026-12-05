@@ -51,6 +51,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`) |
 | `GET /api/get_log` | The log of the frame |
 | `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
+| `GET /api/get_diagnostics` | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
 | `GET /api/openapi.json` | The OpenAPI document |
 
 Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value) and `0`/`false`/`no`/`off`.
@@ -95,6 +96,27 @@ Metrics: `load1`, `load5`, `load15` (system load), `cpu` (%), `memory_total`, `m
 The answer has the `period`, `step` (seconds between the points), `time` (Unix times of the points) and `metrics`
 (`name`, `label`, `unit` and `values`: one value per point, `null` where nothing was measured).
 
+### Diagnostics
+
+```json
+{
+  "level": "warning",
+  "results": [
+    {"group": "Display", "name": "SPI", "level": "ok", "message": "Enabled", "hint": ""},
+    {"group": "Network", "name": "Wi-Fi power saving", "level": "warning", "message": "On (wlan0)",
+     "hint": "It drops the Wi-Fi of a Raspberry Pi: see INSTALL.md 'Wi-Fi power saving' (the installer turns it off)."}
+  ],
+  "time": 1764946000,
+  "version": "v2.1.0"
+}
+```
+
+* `level` - the worst result: `ok`, `warning` or `error`
+* `results` - one per check, in the order of the WebUI page: `group`, `name`, `level` (`ok`, `warning`, `error` or
+  `skipped`: doesn't apply to this frame), `message` (what was found) and `hint` (how to fix it, empty: nothing to
+  fix); the checks are described in [INSTALL.md](../INSTALL.md#diagnostics)
+* `time` - when the checks ran (Unix time); `version` - the ePiframe version
+
 ## Examples
 
 ```sh
@@ -118,6 +140,9 @@ curl -H "Authorization: Basic $KEY" "$FRAME/api/display_power=off"
 
 # the loads of the last week
 curl "$FRAME/api/get_stats?period=week&metrics=load1,load5,load15&api_key=$KEY"
+
+# the problems the diagnostics find
+curl -s "$FRAME/api/get_diagnostics?api_key=$KEY" | jq '.results[] | select(.level == "error" or .level == "warning")'
 ```
 
 ## Plugin endpoints

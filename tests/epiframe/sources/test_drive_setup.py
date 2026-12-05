@@ -214,6 +214,19 @@ def test_check(fake: FakeDrive) -> None:
     assert fake.queries == [[ROOT], ["second"]]
 
 
+def test_check_without_counting(fake: FakeDrive) -> None:
+    report = check(fake, [ROOT, "missing"], KEY, extensions=None)
+
+    assert report.folders == (
+        FolderCheck(ROOT, "Photos"),
+        FolderCheck(
+            "missing",
+            problem=f"Not found or not shared: share it with {ACCOUNT} as Viewer.",
+        ),
+    )
+    assert fake.queries == []  # nothing listed
+
+
 def test_check_folder_problems(fake: FakeDrive) -> None:
     fake.files["trashed"] = DriveFile("trashed", "Old", FOLDER_TYPE, trashed=True)
 
