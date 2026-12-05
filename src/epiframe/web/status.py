@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from epiframe.core import system
+from epiframe.service import unclean
 from epiframe.service.frame import Frame
 from epiframe.update.sources import indexing_text
 from epiframe.version import VERSION
@@ -74,6 +75,14 @@ class Status:
             "Background photo indexing (a full scan of a big library), empty: none"
         ),
     )
+    unclean: str = field(
+        default="",
+        metadata=doc(
+            "The last unclean stop of the service in the last 7 days (a power cut,"
+            " a hang or a crash), e.g. Power cut or hang before 2026-12-04 15:14;"
+            " empty: none"
+        ),
+    )
 
 
 def read_status(frame: Frame) -> Status:
@@ -90,4 +99,9 @@ def read_status(frame: Frame) -> Status:
         uptime=uptime_text(system.uptime()),
         version=VERSION,
         indexing=indexing_text(frame.config.get("photo_db_file")),
+        unclean=unclean_text(unclean.last_unclean()),
     )
+
+
+def unclean_text(last: unclean.Unclean | None) -> str:
+    return last.text() if last else ""

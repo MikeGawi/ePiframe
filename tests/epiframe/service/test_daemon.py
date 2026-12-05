@@ -26,7 +26,7 @@ from epiframe.display.icons import Icon
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.display.process import DisplayProcess
 from epiframe.plugins.base import Plugin
-from epiframe.service import daemon
+from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
     BOT_START,
     INDEX_CHECK,
@@ -49,6 +49,7 @@ from epiframe.service.daemon import (
 from epiframe.service.frame import Frame, Trigger
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
+from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
 from epiframe.service.watchdog import ALIVE, READY, STOPPING
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from tests.epiframe.service.conftest import WORKING, write_config
@@ -520,6 +521,77 @@ def test_only_the_bot(make_service: MakeService) -> None:
         "telegram",
         "network",
     ]
+
+
+def marker_exists() -> bool:
+    return Path(paths.SERVICE_MARKER_FILE).exists()
+
+
+def test_clean_stop_of_the_whole_service(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+
+    service.start()
+    assert marker_exists()
+    service.shutdown()
+
+    assert not marker_exists()
+    assert SYSTEM_WARNING not in messages(caplog)
+    assert SERVICE_WARNING not in messages(caplog)
+
+
+def test_parts_leave_the_marker_alone(make_service: MakeService) -> None:
+    unclean.started(boot="other")  # the whole service runs
+    service = make_service(PARTS["web"])
+
+    service.start()
+    service.shutdown()
+
+    assert marker_exists()
+    assert unclean.last_unclean() is None
+
+
+def test_unclean_stop_checks_the_databases(
+    make_service: MakeService, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    unclean.started(boot="before the power cut")
+    service = make_service()
+    photos = Path(service.frame.config.get("photo_db_file")).absolute()
+    photos.write_bytes(b"garbage" * 1000)
+    stats = service.frame.stats_file.absolute()
+    stats.write_bytes(b"garbage" * 1000)
+
+    service.check_last_stop()
+
+    assert SYSTEM_WARNING in messages(caplog)
+    assert not photos.exists()
+    assert not stats.exists()
+    assert len(list(tmp_path.glob("*.broken-*"))) == 2
+    assert unclean.last_unclean() is not None
+
+
+def test_stop_checks_never_stop_the_service(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(unclean, "started", fail)
+    monkeypatch.setattr(unclean, "stopped", fail)
+    service = make_service()
+
+    service.start()
+    service.shutdown()
+
+    assert (
+        messages(caplog).count(
+            "Error checking the stops of the service! read-only file system"
+        )
+        == 2
+    )
 
 
 def test_webui_start_is_retried(
