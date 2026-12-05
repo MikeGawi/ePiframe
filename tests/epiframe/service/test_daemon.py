@@ -47,6 +47,7 @@ from epiframe.service.daemon import (
     run,
 )
 from epiframe.service.frame import Frame, Trigger
+from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
 from epiframe.service.watchdog import ALIVE, READY, STOPPING
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
@@ -299,19 +300,82 @@ def test_offline_icon_follows_the_connection(
         call((Icon.OFFLINE,), ()),
         call((), (Icon.OFFLINE,)),
     ]
-    assert messages(caplog) == [ONLINE, f"{OFFLINE} timed out", ONLINE]
+    # no "back" on the first check
+    assert messages(caplog) == [f"{OFFLINE} timed out", ONLINE]
 
 
-def test_no_check_without_the_offline_icon(
-    make_service: MakeService, display: MagicMock, connection: list[str | None]
+def test_check_without_the_offline_icon(
+    make_service: MakeService,
+    display: MagicMock,
+    connection: list[str | None],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     service = make_service(offline_icon="0")
-    service.online = False
+    connection.extend(["timed out", None])
 
-    service.check_network()  # no result in connection: not called
+    service.check_network()
+    service.check_network()
 
-    assert online(service) is None  # checked again once enabled
+    assert online(service) is True
+    assert messages(caplog) == [f"{OFFLINE} timed out", ONLINE]
     display.change_icons.assert_not_called()
+
+
+def test_offline_icon_shown_once_enabled(
+    make_service: MakeService,
+    display: MagicMock,
+    connection: list[str | None],
+    tmp_path: Path,
+) -> None:
+    service = make_service(offline_icon="0")
+    connection.extend(["timed out", "timed out"])
+    service.check_network()
+    service.frame.config.set("offline_icon", "1")
+
+    service.check_network()
+
+    display.change_icons.assert_called_once_with((Icon.OFFLINE,), ())
+
+
+@pytest.mark.parametrize(
+    ("entries", "settings"),
+    [
+        ({}, RecoverySettings()),
+        (
+            {
+                "network_recovery": "0",
+                "network_recovery_after": "5",
+                "network_reboot": "1",
+            },
+            RecoverySettings(enabled=False, minutes=5, reboot=True),
+        ),
+    ],
+)
+def test_network_check_drives_the_recovery(
+    make_service: MakeService,
+    connection: list[str | None],
+    entries: dict[str, str],
+    settings: RecoverySettings,
+) -> None:
+    service = make_service(**entries)
+    recovery = MagicMock(spec=NetworkRecovery)
+    service.recovery = recovery
+    connection.extend(["timed out", None])
+
+    service.check_network()
+    service.check_network()
+
+    assert recovery.check.call_args_list == [
+        call(False, settings),
+        call(True, settings),
+    ]
+
+
+def test_recovery_pauses_until_the_stop(make_service: MakeService) -> None:
+    service = make_service()
+    service.stop()
+
+    assert service.recovery.pause(100) is True  # the stop event's wait
 
 
 def online(service: Service) -> bool | None:

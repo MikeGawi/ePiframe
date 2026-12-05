@@ -12,7 +12,9 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   of the display between refreshes;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
-- the internet connection check for the offline status icon;
+- the internet connection check (every minute): it logs the changes, shows the
+  offline status icon (if enabled) and restarts the Wi-Fi of a frame that lost
+  its connection (:mod:`epiframe.service.recovery`);
 - the background indexing: when a full scan of the local folder or a full
   listing of Google Drive is due, it runs ``epiframe index`` at a low priority
   (photo changes meanwhile use the photos indexed so far); the job has no time
@@ -58,6 +60,7 @@ from epiframe.display.process import DisplayProcess, PhotoDisplay
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
+from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
 from epiframe.service.scheduler import PREFIX, PhotoScheduler
 from epiframe.service.watchdog import (
@@ -147,6 +150,8 @@ class Service:
         self.threads: list[threading.Thread] = []
         self.bot: TelegramBot | None = None
         self.online: bool | None = None  # unknown until checked
+        self.offline_icon: bool | None = None  # unknown until shown or hidden
+        self.recovery = NetworkRecovery(self.stopping.wait)
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
@@ -308,7 +313,7 @@ class Service:
 
     def watch_network(self) -> None:
         """Check the internet connection every :data:`NETWORK_CHECK` seconds
-        (if the offline icon is enabled) until the stop."""
+        until the stop."""
         while not self.stopping.is_set():
             try:
                 self.check_network()
@@ -317,21 +322,40 @@ class Service:
             self.stopping.wait(NETWORK_CHECK)
 
     def check_network(self) -> None:
-        """Turn the offline icon on or off when the connection changes."""
+        """Log the connection changes, show the offline icon and let the network
+        recovery act."""
         self.frame.refresh()
-        if not self.frame.config.getint(Icon.OFFLINE.setting):
-            self.online = None  # checked again once enabled
-            return
         error = check_internet(NETWORK_URL, NETWORK_TIMEOUT)
-        if (error is None) == self.online:
+        online = error is None
+        if online != self.online:
+            if not online:
+                log.warning(f"{OFFLINE} {error}")
+            elif self.online is not None:  # not on the first check
+                log.info(ONLINE)
+            self.online = online
+        self.show_offline_icon()
+        config = self.frame.config
+        settings = RecoverySettings(
+            enabled=bool(config.getint("network_recovery")),
+            minutes=config.getint("network_recovery_after"),
+            reboot=bool(config.getint("network_reboot")),
+        )
+        self.recovery.check(online, settings)
+
+    def show_offline_icon(self) -> None:
+        """Turn the offline icon on or off when the connection changes (if it is
+        enabled)."""
+        if not self.frame.config.getint(Icon.OFFLINE.setting):
+            self.offline_icon = None  # shown or hidden again once enabled
             return
-        self.online = error is None
-        if self.online:
-            log.info(ONLINE)
-            self.icons(off=(Icon.OFFLINE,))
-        else:
-            log.warning(f"{OFFLINE} {error}")
+        offline = not self.online
+        if offline == self.offline_icon:
+            return
+        self.offline_icon = offline
+        if offline:
             self.icons(on=(Icon.OFFLINE,))
+        else:
+            self.icons(off=(Icon.OFFLINE,))
 
     def run_indexing(self) -> None:
         """Run the background indexing when a full scan is due, until the stop."""

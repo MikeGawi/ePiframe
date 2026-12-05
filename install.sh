@@ -719,19 +719,27 @@ function pkill_path {
 	type -P pkill || echo /usr/bin/pkill
 }
 
+function nmcli_path {
+	type -P nmcli || echo /usr/bin/nmcli
+}
+
 # sudoers_rules USER: what the service user may run as root without a password
-# (epiframe.core.system and epiframe.display.hdmi run them with sudo -n)
+# (epiframe.core.system, epiframe.core.wifi and epiframe.display.hdmi run them
+# with sudo -n)
 function sudoers_rules {
-	local systemctl fbi pkill
+	local systemctl fbi pkill nmcli
 	systemctl=$(systemctl_path)
 	fbi=$(fbi_path)
 	pkill=$(pkill_path)
+	nmcli=$(nmcli_path)
 	cat << EOF
 # ePiframe (install.sh): the service user may reboot, power off and restart ePiframe
 $1 ALL=(root) NOPASSWD: $systemctl reboot, $systemctl poweroff, $systemctl --no-block restart $SERVICE
 # and show photos on an HDMI screen: fbi takes over a console, which needs root
 # (no wildcards in arguments: sudo-rs refuses them; fbi only shows images)
 $1 ALL=(root) NOPASSWD: $fbi, $pkill -KILL -x fbi
+# and restart the Wi-Fi when the frame lost its connection (network_recovery)
+$1 ALL=(root) NOPASSWD: $nmcli radio wifi off, $nmcli radio wifi on
 EOF
 }
 
@@ -787,7 +795,7 @@ function install_command {
 function install_service {
 	header "Installing the ePiframe service"
 	step "Adding $EPI_USER to the device groups" add_user_groups
-	step "Allowing reboot, restart and HDMI" install_sudoers
+	step "Allowing reboot, restart, HDMI and Wi-Fi restart" install_sudoers
 	step "Installing $SERVICE" install_unit
 	step "Installing the epiframe command" install_command
 }

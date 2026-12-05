@@ -101,6 +101,25 @@ pid_file=pid
 # Default: time
 interval_mult_file=time
 
+# Restart the Wi-Fi when the internet connection is down for a while and the
+# frame's own Wi-Fi doesn't work (not connected, or the router doesn't answer),
+# again while it stays broken, each time after twice the previous wait (e.g. 10,
+# 20, 40 minutes), at most an hour apart. Nothing is restarted while the Wi-Fi
+# works (the router has no internet) or before the connection worked once since
+# ePiframe started. The internet connection is checked every minute.
+# Default: 1 (on)
+network_recovery=1
+
+# Minutes without the internet connection before the Wi-Fi is restarted.
+# Value >= 1.
+# Default: 10
+network_recovery_after=10
+
+# Reboot the Raspberry Pi when the Wi-Fi still doesn't work after 3 restarts.
+# At most once in 6 hours (it waits until the Raspberry Pi runs that long).
+# Default: 0 (off)
+network_reboot=0
+
 [Display]
 
 # Type of the connected display: SPI (e-Paper) or HDMI (also Composite).

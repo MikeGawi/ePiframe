@@ -26,6 +26,7 @@
       * [Display](#display)
    * [Command line](#command-line)
    * [Service control](#service-control)
+      * [Network recovery](#network-recovery)
    * [Debugging](#debugging)
       * [Known issues](#known-issues)
 <!--te-->
@@ -130,7 +131,8 @@ and the DEB package write `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave
 turn power saving off at once, without reconnecting. Check it with `iw wlan0 get power_save`.
 
 The installer never replaces an existing file: to keep power saving on, change the value in it to `3`. Uninstalling
-ePiframe removes the file (power saving comes back after a reboot).
+ePiframe removes the file (power saving comes back after a reboot). If the Wi-Fi drops anyway, the service restarts
+it (see [network recovery](#network-recovery)).
 
 ### Hardware watchdog
 
@@ -508,6 +510,16 @@ epiframe service telegram       # the Telegram bot only
 **_NOTE_** - With only the WebUI or the bot, the photo changes only on request (e.g. *Next Photo*), not by the schedule.
 
 **_NOTE_** - In a terminal a WebUI port below 1024 needs root (`sudo epiframe service web` runs it as the user of the frame, so use another port for the test or the service).
+
+### Network recovery
+
+The service checks the internet connection every minute and logs when it goes away (`No internet connection!`) and comes back. When the connection is down for `network_recovery_after` minutes (10 by default, `[General]` section) and the frame's own Wi-Fi doesn't work (NetworkManager says it is not connected, or the router doesn't answer a ping), the service restarts the Wi-Fi (`nmcli radio wifi off`, then `on`: the interface goes down, comes up and connects again), and does it again while the Wi-Fi stays broken, each time after twice the previous wait (10, 20, 40 minutes, then every hour; a longer `network_recovery_after` is never doubled). So a frame whose Wi-Fi hung comes back without anybody unplugging it. It is on by default, `network_recovery=0` turns it off.
+
+Nothing is restarted when the Wi-Fi works and only the internet is gone (the router or the provider has a problem: `No internet connection, but the Wi-Fi works`, logged once), on a frame without a Wi-Fi device or NetworkManager (e.g. on Ethernet), and before the connection worked once since the service started (a frame that has no network on purpose is left alone).
+
+With `network_reboot=1` (off by default) the Raspberry Pi reboots when the Wi-Fi still doesn't work after 3 restarts (about 2 hours after the connection went away, with the default 10 minutes), at most once in 6 hours: it only reboots when it has been running for 6 hours, so a Wi-Fi that never comes back doesn't make it reboot in a loop. The log of the service shows every restart and reboot (`restarting it (attempt N)`, `rebooting the Raspberry Pi`).
+
+The Wi-Fi restart runs `nmcli` with `sudo` (the rule in `/etc/sudoers.d/epiframe`). After an update from an older version, `install.sh --update` and the DEB package add the rule.
 
 ## Debugging
 
