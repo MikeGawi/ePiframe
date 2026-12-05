@@ -1,10 +1,13 @@
 """Records the samples: one every :data:`SAMPLE_INTERVAL`, written in batches.
 
-A write is a transaction with an fsync; writing every sample (every 10 seconds)
-would write about 38 KiB each time, some 330 MB a day, to the SD card. The
-samples of a batch (a minute by default) are written at once: about 8.5 KiB per
-sample, 75 MB a day (measured on a desktop SSD, 2026-11-24). The WebUI sees them
-up to a minute later and a power cut loses at most that minute.
+A write is a transaction with an fsync, and most of what it writes to the SD card
+are the pages of the database it changes (and their copies in the rollback
+journal), whatever the number of samples. The samples of a batch (5 minutes) are
+written at once: with a full day of samples in the database an hour of
+statistics writes about 1.3 MiB, some 31 MiB a day; batches of a minute wrote
+115 MiB a day (measured on ext4, 2026-12-04; the WAL journal mode wrote more:
+every page twice, and each connection's close checkpoints). The WebUI sees the
+samples up to 5 minutes later and a power cut loses at most those 5 minutes.
 """
 
 import time
@@ -12,7 +15,7 @@ import time
 from epiframe.stats.metrics import SAMPLE_INTERVAL, Sample, Sampler
 from epiframe.stats.store import MetricsStore
 
-BATCH = 60 // SAMPLE_INTERVAL
+BATCH = 300 // SAMPLE_INTERVAL
 
 
 class Recorder:

@@ -442,7 +442,9 @@ web_host=0.0.0.0
 web_port=80
 
 # Gather statistics (load, CPU, memory, temperature, disk) and show them in the WebUI.
-# The cost is hardly noticeable, but it can be switched off.
+# The cost is hardly noticeable, but it can be switched off. They are written to
+# the SD card every 5 minutes (about 30 MB a day), so the WebUI shows the last
+# minutes a bit later.
 # Default: 1 (on)
 show_stats=1
 

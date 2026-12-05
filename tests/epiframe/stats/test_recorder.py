@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, create_autospec
 import pytest
 
 from epiframe.stats import recorder
-from epiframe.stats.metrics import Sampler
+from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore, Period
 
@@ -56,5 +56,5 @@ def test_failed_write_drops_the_batch(sampler: Sampler) -> None:
     store.add_many.assert_called_with([(T0 + 10, {"a": 1})])
 
 
-def test_default_batch_is_a_minute() -> None:
-    assert recorder.BATCH == 6
+def test_default_batch_is_5_minutes() -> None:
+    assert recorder.BATCH * SAMPLE_INTERVAL == 300
