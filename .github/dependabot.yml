@@ -1,0 +1,64 @@
+# Dependabot version updates: weekly pull requests that update uv.lock and the GitHub
+# Actions of the workflows. Security updates (Dependabot alerts) come on their own, when
+# they are turned on in the repository settings.
+#
+# The pull requests target the default branch (master). Updates of the runtime packages
+# need a test on a Raspberry Pi before a release (docs/RELEASE_CHECKLIST.md): the ARM
+# wheels of the packages with C extensions come from piwheels (pyproject.toml).
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    # new versions only after a week: piwheels builds the ARM wheels and broken
+    # releases get yanked meanwhile
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    groups:
+      # the tools of the dependency groups (tests, linters, pre-commit): one pull
+      # request, nothing of it gets to the frames (installed with --no-dev)
+      dev-tools:
+        patterns:
+          - "fastjsonschema"
+          - "genbadge"
+          - "mypy"
+          - "pre-commit"
+          - "pytest*"
+          - "radon"
+          - "requests-mock"
+          - "ruff"
+          - "types-*"
+          - "xenon"
+          # their dependencies
+          - "filelock"
+          - "virtualenv"
+          - "python-discovery"
+          - "coverage"
+        update-types:
+          - "minor"
+          - "patch"
+      # what runs on the frames: minor and patch updates together, a major update
+      # gets its own pull request
+      runtime:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns:
+          - "*"
