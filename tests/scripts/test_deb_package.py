@@ -295,6 +295,7 @@ CONFIGURE_STEPS = (
     "install_python_environment",
     "enable_interfaces",
     "disable_wifi_powersave",
+    "enable_hardware_watchdog",
     "compile_code",
     "setup_service",
     "show_package_next_steps",
@@ -375,6 +376,7 @@ def moved(script: str, tmp_path: Path, user: str = "epiframe") -> str:
         "/var/lib/epiframe",
         "/var/cache/epiframe",
         "/etc/NetworkManager",
+        "/etc/systemd/system.conf.d",
     ):
         script = script.replace(path, f"{tmp_path}{path}")
     script = script.replace("/run/systemd/system", f"{tmp_path}/run/systemd/system")
@@ -436,7 +438,13 @@ def installed(tmp_path: Path) -> Path:
         (tmp_path / folder).mkdir(parents=True)
     wifi_powersave_file(tmp_path).parent.mkdir(parents=True)
     wifi_powersave_file(tmp_path).write_text("[connection]\nwifi.powersave = 2\n")
+    watchdog_file(tmp_path).parent.mkdir(parents=True)
+    watchdog_file(tmp_path).write_text("[Manager]\nRuntimeWatchdogSec=15\n")
     return code
+
+
+def watchdog_file(tmp_path: Path) -> Path:
+    return tmp_path / "etc/systemd/system.conf.d/99-epiframe-watchdog.conf"
 
 
 def wifi_powersave_file(tmp_path: Path) -> Path:
@@ -488,6 +496,7 @@ def test_postrm_remove(
     assert not (installed / ".venv").exists()
     assert not (installed / "bin").exists()
     assert not wifi_powersave_file(tmp_path).exists()
+    assert not watchdog_file(tmp_path).exists()
     # dpkg removed the package's files already in reality
     assert (installed / "src").exists()
     assert (tmp_path / "etc" / "epiframe").exists()
@@ -515,6 +524,7 @@ def test_postrm_upgrade_keeps_everything(
     assert run_script("postrm", tmp_path, fake_bin, "upgrade", "2.0.0").returncode == 0
     assert (installed / ".venv").exists()
     assert wifi_powersave_file(tmp_path).exists()
+    assert watchdog_file(tmp_path).exists()
     assert calls(tmp_path) == []
 
 
