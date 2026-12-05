@@ -580,7 +580,7 @@ The boot partition stays read-only when the overlay is turned off. That doesn't 
 ## Debugging
 
 When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the display, the power supply and the internet connection, and try to reboot the device. If that doesn't help:
-* Run `epiframe doctor` (or open *Diagnostics* in the WebUI) and follow the hints of the problems it finds, see [Diagnostics](#diagnostics)
+* Run `epiframe doctor` (or *Run diagnostics* on the *Diagnostics* page of the WebUI) and follow the hints of the problems it finds, see [Diagnostics](#diagnostics)
 * Check the log: *Logs* in the WebUI, or the file in `log_files` (`~/ePiframe/logs/ePiframe.log`, DEB package: `/var/lib/epiframe/logs/ePiframe.log`, readable with `sudo`). Errors of the service itself: `journalctl -u ePiframe`
 * [Check the configuration](#configuration)
 * Do a test with `epiframe test` without sending the photo to the display and read the detailed log of what is happening
@@ -594,7 +594,7 @@ If the problem still occurs, please [report a bug](https://github.com/MikeGawi/e
 
 ### Diagnostics
 
-`epiframe doctor`, *Diagnostics* in the WebUI and `/api/get_diagnostics` run the same checks. Each one says what it found (OK, a warning or a problem) and, for a warning or a problem, how to fix it; a check that doesn't apply to the frame is skipped (e.g. SPI with an HDMI display, Google Drive when it isn't used, the power supply on a computer that is not a Raspberry Pi). The checks only read: nothing is changed or started.
+`epiframe doctor`, *Diagnostics* in the WebUI and `/api/get_diagnostics` run the same checks. Each one says what it found (OK, a warning or a problem) and, for a warning or a problem, how to fix it; a check that doesn't apply to the frame is skipped (e.g. SPI with an HDMI display, Google Drive when it isn't used, the power supply on a computer that is not a Raspberry Pi). The checks only read: nothing is changed or started. They take up to a minute on a Raspberry Pi Zero, so the *Diagnostics* page runs them only when you click *Run diagnostics* (then *Run again*).
 
 | Group | Checks |
 |---|---|

@@ -80,8 +80,8 @@ HDMI:
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
 - [ ] WebUI on port 80 by the service (no root)
 - [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
-      e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page and
-      `/api/get_diagnostics` show the same; turning SPI off (or a wrong `display`) gives a problem with a hint
+      e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing
+      runs before *Run diagnostics*, *Run again* is disabled until then) and `/api/get_diagnostics` show the same; turning SPI off (or a wrong `display`) gives a problem with a hint
       and exit code 1
 - [ ] Support bundle: `epiframe support-bundle` (install.sh and DEB: in a folder the `epiframe` user can't write,
       it goes to `/tmp`) and *Support bundle* on the Diagnostics page; the ZIP has the diagnostics, system.txt
