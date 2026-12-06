@@ -10,6 +10,7 @@ from flask.testing import FlaskClient
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
+from epiframe.core.releases import Release
 from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
@@ -51,6 +52,18 @@ def test_tools_buttons(client: FlaskClient) -> None:
     assert "hx-confirm=\"Are you sure you want to run 'Reboot'?\"" in page
     assert 'data-done="Power Off: requested."' in page
     assert "jquery" not in page
+
+
+@pytest.mark.parametrize("release_available", [False, True])
+def test_tools_update_button(client: FlaskClient, release_available: bool) -> None:
+    url = "https://github.com/MikeGawi/ePiframe/releases/tag/v9.0.0"
+    release = Release("v9.0.0", url) if release_available else None
+    with patch("epiframe.web.pages.new_version", return_value=release):
+        response = client.get("/tools")
+    assert response.status_code == HTTPStatus.OK
+    assert ("Update ePiframe</summary>" in response.text) is release_available
+    assert ("sudo ./install.sh --update" in response.text) is release_available
+    assert (url in response.text) is release_available
 
 
 def test_stats_choices(client: FlaskClient) -> None:

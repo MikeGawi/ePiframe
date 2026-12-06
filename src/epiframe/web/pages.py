@@ -23,6 +23,7 @@ from wtforms import ValidationError
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
+from epiframe.core.releases import update_hint
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
 from epiframe.stats.metrics import GROUPS
@@ -33,6 +34,7 @@ from epiframe.web.api import ApiError, login_required
 from epiframe.web.context import context
 from epiframe.web.endpoints import save_upload
 from epiframe.web.forms import apply_form, reset_needed, settings_form
+from epiframe.web.status import new_version
 
 PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
 # the API docs page loads fonts and data only from the frame
@@ -83,11 +85,17 @@ def index() -> Any:
 
 @login_required
 def tools() -> Any:
-    actions = context().actions
+    ctx = context()
+    actions = ctx.actions
+    release = new_version(ctx.frame)
     buttons = [action for action in actions.values() if action.button]
     # the page shows it apart from the other buttons
     return render_template(
-        "tools.html", actions=buttons, power_off=actions.get(POWER_OFF)
+        "tools.html",
+        actions=buttons,
+        power_off=actions.get(POWER_OFF),
+        release=release,
+        update_instructions=update_hint(release) if release else "",
     )
 
 
