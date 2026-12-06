@@ -20,6 +20,8 @@ ExecStart=@DIR@/.venv/bin/epiframe service
 WorkingDirectory=@DIR@
 # the WebUI may listen on a port below 1024 (web_port=80 by default)
 AmbientCapabilities=CAP_NET_BIND_SERVICE
+# epiframe status reads the next photo change there (/run/epiframe, in RAM)
+RuntimeDirectory=epiframe
 # the Telegram bot may take a long poll (5 s) to stop
 TimeoutStopSec=30
 Restart=on-failure

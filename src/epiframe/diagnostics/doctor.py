@@ -28,6 +28,7 @@ CHECKS = (
     Check("System", "Hardware watchdog", host.hardware_watchdog),
     Check("Service", "Service", host.service),
     Check("Service", "Service watchdog", host.service_watchdog),
+    Check("Service", "Version", host.version),
     Check("Service", "Last stop", host.last_stop),
     Check("Service", "WebUI login", host.web_login),
 )

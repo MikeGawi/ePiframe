@@ -20,6 +20,7 @@ import requests
 from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
 from epiframe.config import paths
 from epiframe.core.logs import get_logger, setup_logging
+from epiframe.core.releases import ReleaseCheck
 from epiframe.display.controller import DisplayController
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.icons import Icon
@@ -37,6 +38,7 @@ from epiframe.service.daemon import (
     OFFLINE,
     ONLINE,
     PARTS,
+    RELEASE_CHECK,
     STARTED,
     STOPPED,
     UPDATE_EXTRA,
@@ -117,6 +119,7 @@ def make_service(
             frame_factory=factory,
         )
         service.indexer = indexer()  # never a real background process in tests
+        service.releases = create_autospec(ReleaseCheck, instance=True)  # no GitHub
         services.append(service)
         return service
 
@@ -383,6 +386,43 @@ def online(service: Service) -> bool | None:
     return service.online
 
 
+@pytest.mark.parametrize(("enabled", "runs"), [("1", 1), ("0", 0)])
+def test_release_check(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: str,
+    runs: int,
+) -> None:
+    service = make_service(check_new_version=enabled)
+    waits: list[float] = []
+
+    def wait(seconds: float) -> bool:
+        waits.append(seconds)
+        service.stop()
+        return True
+
+    monkeypatch.setattr(service.stopping, "wait", wait)
+    service.watch_releases()
+
+    assert service.releases.run.call_count == runs  # type: ignore[attr-defined]
+    assert waits == [RELEASE_CHECK]
+
+
+def test_release_check_error_is_logged(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+
+    def broken() -> None:
+        service.stop()
+        raise OSError("disk full")
+
+    service.releases.run.side_effect = broken  # type: ignore[attr-defined]
+    service.watch_releases()
+
+    assert messages(caplog) == ["Error checking for a new ePiframe version! disk full"]
+
+
 def test_network_check_error_is_logged(
     make_service: MakeService,
     monkeypatch: pytest.MonkeyPatch,
@@ -502,6 +542,7 @@ def test_run_serves_the_webui_until_stopped(
         "web",
         "telegram",
         "network",
+        "releases",
     ]
     assert not any(thread.is_alive() for thread in service.threads)
     # the first statistics sample is written when the service stops
@@ -520,6 +561,7 @@ def test_only_the_bot(make_service: MakeService) -> None:
         "indexer",  # the bot triggers photo changes too
         "telegram",
         "network",
+        "releases",
     ]
 
 

@@ -9,7 +9,11 @@ Without them the 1.x layout is used: ``config.cfg`` in the ePiframe directory,
 ``misc/display.lock`` (taken by whoever drives the display) and
 ``misc/display.json`` (refresh counter), see :mod:`epiframe.display.controller`,
 ``misc/service.running`` (there while the service runs) and ``misc/unclean.json``
-(its last unclean stop), see :mod:`epiframe.service.unclean`.
+(its last unclean stop), see :mod:`epiframe.service.unclean`, and
+``misc/release.json`` (the newest release found), see
+:mod:`epiframe.core.releases`. The service tells ``epiframe status`` the next
+photo change in ``/run/epiframe/status.json`` (in RAM: the systemd
+``RuntimeDirectory`` of the service, ``RUNTIME_DIRECTORY`` in its environment).
 The display libraries (Waveshare ``waveshare_epd``, Pimoroni ``inky``) are looked
 up in ``EPIFRAME_LIBRARY_DIR``, by default in ``lib`` of the ePiframe directory,
 the plugins in ``EPIFRAME_PLUGINS_DIR`` (default ``plugins`` there). The values
@@ -32,6 +36,8 @@ DATA_DIR_ENV = "EPIFRAME_DATA_DIR"
 LIBRARY_DIR_ENV = "EPIFRAME_LIBRARY_DIR"
 PLUGINS_DIR_ENV = "EPIFRAME_PLUGINS_DIR"
 CALLER_DIR_ENV = "EPIFRAME_CALLER_DIR"
+RUNTIME_DIR_ENV = "RUNTIME_DIRECTORY"  # set by systemd for the service
+DEFAULT_RUNTIME_DIR = "/run/epiframe"
 
 LEGACY_CONFIG_DIR = ""
 LEGACY_DATA_DIR = "misc"
@@ -54,6 +60,10 @@ DISPLAY_LOCK_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.loc
 DISPLAY_STATE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.json")
 SERVICE_MARKER_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "service.running")
 UNCLEAN_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "unclean.json")
+RELEASE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "release.json")
+# in RAM, kept by systemd while the service runs (RuntimeDirectory=epiframe)
+RUNTIME_DIR = Path(os.environ.get(RUNTIME_DIR_ENV) or DEFAULT_RUNTIME_DIR)
+STATUS_FILE = str(RUNTIME_DIR / "status.json")
 LIBRARY_DIR = str(_directory(LIBRARY_DIR_ENV, LEGACY_LIBRARY_DIR))
 PLUGINS_DIR = str(_directory(PLUGINS_DIR_ENV, LEGACY_PLUGINS_DIR))
 

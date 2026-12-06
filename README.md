@@ -118,6 +118,7 @@ Then:
 nano ~/ePiframe/config.cfg       # the photo source and the display at least
 epiframe check-config            # check the configuration
 epiframe doctor                  # check the display, photos, network, power supply and service
+epiframe status                  # the state, the next photo change and a new ePiframe version
 epiframe test                    # prepare a photo without the display
 epiframe test-display            # show it on the display
 sudo systemctl start ePiframe    # start the frame (it starts on boot too)

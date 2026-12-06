@@ -63,6 +63,7 @@ from epiframe.core.network import (
     CONNECTIVITY_URL,
     check_internet,
 )
+from epiframe.core.releases import ReleaseCheck
 from epiframe.display.icons import Icon
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.display.process import DisplayProcess, PhotoDisplay
@@ -93,6 +94,7 @@ NETWORK_CHECK = 60  # seconds between the internet connection checks
 NETWORK_TIMEOUT = CONNECTIVITY_TIMEOUT
 NETWORK_URL = CONNECTIVITY_URL
 INDEX_CHECK = 60  # seconds between the checks for a due full scan
+RELEASE_CHECK = 3600  # seconds between the looks whether a release check is due
 INDEX_RETRY = 600  # seconds after a failed background indexing
 INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
 INDEX_NICE = 19  # its priority: the lowest
@@ -161,6 +163,7 @@ class Service:
         self.online: bool | None = None  # unknown until checked
         self.offline_icon: bool | None = None  # unknown until shown or hidden
         self.recovery = NetworkRecovery(self.stopping.wait)
+        self.releases = ReleaseCheck()
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
@@ -226,6 +229,7 @@ class Service:
         if self.parts.telegram:
             self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
         self._spawn("network", self.watch_network)
+        self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):
             self._spawn(f"plugin {plugin.folder}", self._plugin_target(plugin))
         notify(READY)
@@ -373,6 +377,18 @@ class Service:
             reboot=bool(config.getint("network_reboot")),
         )
         self.recovery.check(online, settings)
+
+    def watch_releases(self) -> None:
+        """Check for a new ePiframe release once a day (``check_new_version``)
+        until the stop."""
+        while not self.stopping.is_set():
+            try:
+                self.frame.refresh()
+                if self.frame.config.getint("check_new_version"):
+                    self.releases.run()
+            except Exception as error:
+                log.error(f"Error checking for a new ePiframe version! {error}")
+            self.stopping.wait(RELEASE_CHECK)
 
     def show_offline_icon(self) -> None:
         """Turn the offline icon on or off when the connection changes (if it is

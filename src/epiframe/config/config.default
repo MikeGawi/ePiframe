@@ -120,6 +120,11 @@ network_recovery_after=10
 # Default: 0 (off)
 network_reboot=0
 
+# Check once a day whether a new ePiframe version is released (a request to the
+# GitHub API); the WebUI status bar and epiframe status then show it.
+# Default: 1 (on)
+check_new_version=1
+
 [Display]
 
 # Type of the connected display: SPI (e-Paper) or HDMI (also Composite).
