@@ -21,6 +21,9 @@
 			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('drive_setup.page') }}" id="drive-setup">Set up Google Drive</a>
 		</div>
 		{% endif %}
+		{% if display_calibration %}
+		<p><a class="btn btn-outline-primary" href="{{ url_for('calibrate_display') }}">Calibrate display margins</a></p>
+		{% endif %}
 		{{ settings_form(form, reset_needed, unsaved) }}
 
 		<section class="settings-backup mt-5" aria-labelledby="backup-title">

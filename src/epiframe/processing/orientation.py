@@ -97,6 +97,16 @@ class SafeMargins:
     def from_config(cls, config: Settings) -> Self:
         return cls(*(config.getint(name) for name in SAFE_MARGIN_ENTRIES))
 
+    def stored(self, rotation: int) -> "SafeMargins":
+        """Convert viewer-side insets to the stored photo's orientation."""
+        if rotation == 90:
+            return SafeMargins(self.bottom, self.left, self.top, self.right)
+        if rotation == 270:
+            return SafeMargins(self.top, self.right, self.bottom, self.left)
+        if rotation == 180:
+            return SafeMargins(self.right, self.bottom, self.left, self.top)
+        return self
+
     def bounds(self, size: tuple[int, int], padding: int = 0) -> tuple[int, int, int, int]:
         width, height = size
         return (

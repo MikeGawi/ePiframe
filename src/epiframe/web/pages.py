@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +24,11 @@ from wtforms import ValidationError
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
+from epiframe.config.property import ConfigError
+from epiframe.display.base import DisplayError
+from epiframe.display.calibration import calibration_image
+from epiframe.display.process import DisplayProcess
+from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES, Orientation, SafeMargins
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
 from epiframe.stats.metrics import GROUPS
@@ -180,12 +186,71 @@ def settings(section: str) -> Any:
         "settings.html",
         form=settings_form(config, names),
         drive_setup=section == DRIVE_SECTION,
+        display_calibration=section == "Display",
         section=section,
         sections=config.get_sections(),
         reset_needed=reset_needed(config, names),
         unsaved=config.unsaved,
         version=VERSION,
     )
+
+
+@login_required
+def calibrate_display() -> Any:
+    """Preview a physical safe-area border without saving the submitted values."""
+    frame = context().frame
+    frame.refresh()
+    config = frame.config
+    names = (*SAFE_MARGIN_ENTRIES, "safe_margin_image")
+    values = {name: config.getint(name) for name in names}
+    if request.method == "POST":
+        check_csrf()
+        action = request.form.get("action")
+        if frame.busy:
+            flash("Wait for the current photo change to finish, then try again.")
+        elif config.unsaved:
+            flash("Save or discard your pending settings changes first.")
+        elif action == "restore":
+            photo = frame.current_file()
+            try:
+                if photo is not None:
+                    DisplayProcess(lambda: config).show(photo)
+                return redirect(url_for("settings", section="Display"))
+            except DisplayError as error:
+                flash(f"Could not restore photo: {error}")
+        elif action in ("preview", "save"):
+            try:
+                values = {name: int(request.form[name]) for name in SAFE_MARGIN_ENTRIES}
+                values["safe_margin_image"] = int("safe_margin_image" in request.form)
+                margins = SafeMargins(*(values[name] for name in SAFE_MARGIN_ENTRIES))
+                size = (config.getint("image_width"), config.getint("image_height"))
+                orientation = Orientation.from_config(config)
+                preview = calibration_image(size, orientation, margins)
+                if action == "preview":
+                    path = Path(config.get("photo_convert_path")) / "safe-margin-calibration.bmp"
+                    # Use the normal display process (with its hardware lock and timeout).
+                    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".bmp", delete=False) as temp:
+                        temporary = Path(temp.name)
+                    try:
+                        preview.save(temporary)
+                        os.replace(temporary, path)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+                    DisplayProcess(lambda: config).show(path)
+                    flash("Calibration box displayed. Check all four sides on the frame.")
+                else:
+                    apply_form(config, names, {**{name: str(value) for name, value in values.items()},
+                                              "safe_margin_image": "y" if values["safe_margin_image"] else "",
+                                              "action": "save"})
+                    if not config.unsaved:
+                        frame.redisplay()
+                        return redirect(url_for("settings", section="Display"))
+                    flash("Settings could not be saved. Check the Display settings.")
+            except (ConfigError, DisplayError, KeyError, ValueError, OSError) as error:
+                flash(f"Calibration failed: {error}")
+        else:
+            abort(400)
+    return render_template("calibration.html", values=values, names=SAFE_MARGIN_ENTRIES)
 
 
 @login_required
@@ -343,6 +408,7 @@ def register(app: Flask) -> None:
         ("/api-docs/public", api_docs_public, ("GET",)),
         ("/settings", settings_home, ("GET",)),
         ("/settings/<section>", settings, GET_POST),
+        ("/calibrate-display", calibrate_display, GET_POST),
         ("/plugins", plugins, ("GET",)),
         ("/plugins/order", plugin_order, GET_POST),
         ("/plugins/<folder>", plugin_settings, GET_POST),

@@ -217,6 +217,10 @@ safe_margin_right=0
 # Extra pixels reserved at the bottom of the display. Default: 0.
 safe_margin_bottom=0
 
+# Fit photos within the safe margins, filling hidden edges with the background color.
+# Off: only overlays respect the margins. Default: 0 (off).
+safe_margin_image=0
+
 # The status icons on an e-Paper display: after this many partial refreshes in a
 # row, the next icon change uses a full refresh to clear the ghosting the partial
 # ones leave (HDMI shows every change as a new image).
