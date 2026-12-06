@@ -123,6 +123,20 @@ def test_indent_lists(text: str, expected: str) -> None:
     assert docs_site.indent_lists(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('<div align="center">\n', '<div align="center" markdown>\n'),
+        ("<div>\n", "<div markdown>\n"),
+        ('<div markdown="1">\n', '<div markdown="1">\n'),  # kept
+        ("<divider>\n", "<divider>\n"),
+        ("text <div>\n", "text <div>\n"),  # inline: not a block
+    ],
+)
+def test_markdown_in_html(text: str, expected: str) -> None:
+    assert docs_site.markdown_in_html(text) == expected
+
+
 def test_page_text_drops_the_table_of_contents() -> None:
     text = lines(
         "# Title",

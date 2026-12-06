@@ -67,3 +67,7 @@ pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]
 pymdownx.tasklist.custom_checkbox = true
+# GitHub's :shortcode: emoji (e.g. :white_small_square: in the README), written
+# as the Unicode character: no images from a CDN
+pymdownx.emoji.emoji_index = "pymdownx.emoji.gemoji"
+pymdownx.emoji.emoji_generator = "pymdownx.emoji.to_alt"
