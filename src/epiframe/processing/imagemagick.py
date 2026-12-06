@@ -13,7 +13,7 @@ didn't read the error output, so a failed conversion went unnoticed.
 import os
 import subprocess
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol, Self
 
 from epiframe.core.logs import get_logger
@@ -85,7 +85,9 @@ class ConvertSettings:
     colors: int | None = None  # color limit (HDMI)
     bilevel: bool = True  # black & white e-Paper: dithered to two colors
     grays: bool = False  # 4-gray e-Paper: dithered to four grays
-    margins: SafeMargins = SafeMargins()  # in stored photo orientation
+    margins: SafeMargins = field(
+        default_factory=SafeMargins
+    )  # in stored photo orientation
 
     @classmethod
     def from_config(cls, config: Settings, hdmi: bool) -> Self:
@@ -106,8 +108,7 @@ class ConvertSettings:
             colors=flag("colors_num") if hdmi and config.get("colors_num") else None,
             bilevel=not hdmi and _color(config) == ColorMode.BW.lower(),
             grays=not hdmi and _color(config) == ColorMode.GRAY4.lower(),
-            margins=(SafeMargins.from_config(config).stored(_rotation(config))
-                     if flag("safe_margin_image") else SafeMargins()),
+            margins=_image_margins(config),
         )
 
     @property
@@ -119,6 +120,12 @@ class ConvertSettings:
         """Color of the empty area (none is left by a photo background or a crop)."""
         filled = self.background in (Background.PHOTO, Background.CROP)
         return Background.WHITE if filled else self.background
+
+
+def _image_margins(config: Settings) -> SafeMargins:
+    if not config.getint("safe_margin_image"):
+        return SafeMargins()
+    return SafeMargins.from_config(config).stored(_rotation(config))
 
 
 def _color(config: Settings) -> str:
@@ -247,13 +254,16 @@ def convert_arguments(
     rotation = ["-rotate", str(settings.rotation)] if settings.rotation else []
     before, after = _colors(settings)
     original_thumbnail, converted_thumbnail = _thumbnails(settings, thumbnails)
-    left, top, right, bottom = settings.margins.bounds((settings.width, settings.height))
+    left, top, right, bottom = settings.margins.bounds(
+        (settings.width, settings.height)
+    )
     if right <= left or bottom <= top:
         raise ImageMagickError("Safe margins leave no visible image area")
     visible = replace(settings, width=right - left, height=bottom - top)
     canvas = (
         ["-gravity", "NorthWest", "-extent", f"{settings.size}{-left:+d}{-top:+d}"]
-        if settings.margins != SafeMargins() else []
+        if settings.margins != SafeMargins()
+        else []
     )
     return [
         *(source, "-limit", "thread", "1", *original_thumbnail, "(", "+clone"),

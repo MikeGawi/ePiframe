@@ -122,7 +122,8 @@ class Pipeline:
         self, path: Path, photo: Photo | None, size: tuple[int, int] | None = None
     ) -> PhotoFile:
         width, height = size or (
-            self.config.getint("image_width"), self.config.getint("image_height")
+            self.config.getint("image_width"),
+            self.config.getint("image_height"),
         )
         return PhotoFile(
             path=path,
@@ -154,19 +155,23 @@ class Pipeline:
             return
         margins = SafeMargins.from_config(self.config)
         if margins == SafeMargins():
-            self._run_plugins("postprocess_photo", plugins, self._photo_file(path, photo))
+            self._run_plugins(
+                "postprocess_photo", plugins, self._photo_file(path, photo)
+            )
             return
-        orientation = Orientation.from_config(self.config)
-        rotation = (
-            (180 if orientation.turned else 0)
-            if orientation.horizontal else orientation.rotation
-        )
+        self._postprocess_region(path, photo, plugins, margins)
+
+    def _postprocess_region(
+        self,
+        path: Path,
+        photo: Photo | None,
+        plugins: list[Plugin],
+        margins: SafeMargins,
+    ) -> None:
         with Image.open(path) as source:
             image = source.copy()
             image_format = source.format
-        bounds = margins.stored(rotation).bounds(image.size)
-        if bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
-            raise UpdateError("Safe margins leave no visible area for photo plugins")
+        bounds = self._plugin_bounds(image.size, margins)
         with TemporaryDirectory(dir=path.parent) as folder:
             region = Path(folder) / path.name
             crop = image.crop(bounds)
@@ -175,20 +180,45 @@ class Pipeline:
             self._run_plugins(
                 "postprocess_photo", plugins, self._photo_file(region, photo, crop.size)
             )
-            if region.read_bytes() == before:
-                return
-            with Image.open(region) as edited:
-                if edited.size != crop.size:
-                    raise UpdateError("A postprocessing plugin changed the size of the visible photo")
-                if image.mode != edited.mode or (
-                    image.mode == "P" and image.getpalette() != edited.getpalette()
-                ):
-                    image = image.convert("RGB")
-                    edited = edited.convert("RGB")
-                image.paste(edited, bounds[:2])
-            output = Path(folder) / ("full_" + path.name)
-            image.save(output, format=image_format)
-            output.replace(path)
+            if region.read_bytes() != before:
+                result = self._merge_plugin_region(image, region, bounds)
+                output = Path(folder) / ("full_" + path.name)
+                result.save(output, format=image_format)
+                output.replace(path)
+
+    def _plugin_bounds(
+        self, size: tuple[int, int], margins: SafeMargins
+    ) -> tuple[int, int, int, int]:
+        orientation = Orientation.from_config(self.config)
+        rotation = (
+            (180 if orientation.turned else 0)
+            if orientation.horizontal
+            else orientation.rotation
+        )
+        bounds = margins.stored(rotation).bounds(size)
+        if bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+            raise UpdateError("Safe margins leave no visible area for photo plugins")
+        return bounds
+
+    @staticmethod
+    def _merge_plugin_region(
+        image: Image.Image, region: Path, bounds: tuple[int, int, int, int]
+    ) -> Image.Image:
+        left, top, right, bottom = bounds
+        with Image.open(region) as source:
+            if source.size != (right - left, bottom - top):
+                raise UpdateError(
+                    "A postprocessing plugin changed the size of the visible photo"
+                )
+            if image.mode != source.mode or (
+                image.mode == "P" and image.getpalette() != source.getpalette()
+            ):
+                image = image.convert("RGB")
+                edited = source.convert("RGB")
+            else:
+                edited = source
+            image.paste(edited, (left, top))
+        return image
 
     def _weather(self, target: Path) -> None:
         # the stamp is optional: any failure is logged, the photo is shown anyway

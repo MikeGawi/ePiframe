@@ -190,11 +190,25 @@ def test_check_corner(values: list[str], same: bool) -> None:
 
 
 @pytest.mark.parametrize("position", list(Position))
-def test_safe_margins(position):
+def test_safe_margins(position: Position) -> None:
     photo = gray_photo()
     margins = SafeMargins(15, 12, 25, 18)
-    result = draw_icons(photo, set(Icon), IconSettings(frozenset(Icon), position, 20, Orientation(), margins))
+    result = draw_icons(
+        photo,
+        set(Icon),
+        IconSettings(frozenset(Icon), position, 20, Orientation(), margins),
+    )
     left, top, right, bottom = margins.bounds(photo.size, MARGIN)
     x = right - 70 if position.right else left
     y = bottom - 20 if position.bottom else top
     assert changed_box(photo, result) == (x, y, x + 70, y + 20)
+
+
+def test_icons_skip_an_area_that_is_too_small() -> None:
+    photo = gray_photo()
+    margins = SafeMargins(left=photo.width - 1)
+    settings = IconSettings(
+        frozenset(Icon), Position.TOP_LEFT, 20, Orientation(), margins
+    )
+    result = draw_icons(photo, set(Icon), settings)
+    assert result.tobytes() == photo.tobytes()

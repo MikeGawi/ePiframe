@@ -11,9 +11,9 @@ def calibration_image(
     """Draw the border in the viewer's orientation and return a stored image."""
     image = orientation.upright(Image.new("RGB", size, "white"))
     left, top, right, bottom = margins.bounds(image.size)
-    if left < 0 or top < 0 or right > image.width or bottom > image.height:
+    if min(margins.left, margins.top, margins.right, margins.bottom) < 0:
         raise ValueError("Safe margins must be nonnegative")
-    if right <= left or bottom <= top:
+    if min(right - left, bottom - top) <= 0:
         raise ValueError("Safe margins must leave a visible display area")
     draw = ImageDraw.Draw(image)
     draw.rectangle((left, top, right - 1, bottom - 1), outline="black")

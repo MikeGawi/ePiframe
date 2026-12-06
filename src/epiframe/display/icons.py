@@ -8,7 +8,7 @@ black and white, never dithered: they look the same on every display.
 """
 
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cache
 from typing import Protocol, Self
@@ -77,7 +77,7 @@ class IconSettings:
     position: Position
     size: int
     orientation: Orientation
-    margins: SafeMargins = SafeMargins()
+    margins: SafeMargins = field(default_factory=SafeMargins)
 
     @classmethod
     def from_config(cls, config: Settings) -> Self:
@@ -124,11 +124,15 @@ def _places(
     gap = max(3, size // 4)
     left, top, right, bottom = settings.margins.bounds(image_size, MARGIN)
     row_width = count * size + (count - 1) * gap
-    if settings.margins != SafeMargins() and (row_width > right - left or size > bottom - top):
+    if not _row_fits(settings.margins, right - left - row_width, bottom - top - size):
         return []
     x = right - row_width if settings.position.right else left
     y = bottom - size if settings.position.bottom else top
     return [(x + index * (size + gap), y) for index in range(count)]
+
+
+def _row_fits(margins: SafeMargins, spare_width: int, spare_height: int) -> bool:
+    return margins == SafeMargins() or min(spare_width, spare_height) >= 0
 
 
 @cache

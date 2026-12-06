@@ -107,7 +107,9 @@ class SafeMargins:
             return SafeMargins(self.right, self.bottom, self.left, self.top)
         return self
 
-    def bounds(self, size: tuple[int, int], padding: int = 0) -> tuple[int, int, int, int]:
+    def bounds(
+        self, size: tuple[int, int], padding: int = 0
+    ) -> tuple[int, int, int, int]:
         width, height = size
         return (
             self.left + padding,

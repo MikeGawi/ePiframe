@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from epiframe.processing.orientation import Orientation, Position
+from epiframe.processing.orientation import Orientation, Position, check_safe_margins
 
 
 class Config:
@@ -61,3 +61,23 @@ def test_upright_and_back(
     assert upright.getpixel(mark) == 255
     assert upright is not image  # always a copy
     assert orientation.stored(upright).tobytes() == image.tobytes()
+
+
+@pytest.mark.parametrize(
+    ("horizontal", "left", "top", "invalid"),
+    [
+        ("1", "70", "10", False),
+        ("0", "70", "10", True),
+        ("1", "10", "60", True),
+        ("0", "10", "60", False),
+    ],
+)
+def test_validate_safe_area(
+    horizontal: str, left: str, top: str, invalid: bool
+) -> None:
+    values = [left, top, "0", "0", "80", "60", horizontal]
+    if invalid:
+        with pytest.raises(ValueError, match="visible display area"):
+            check_safe_margins(values)
+    else:
+        check_safe_margins(values)

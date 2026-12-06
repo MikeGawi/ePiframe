@@ -1,7 +1,7 @@
 """Draws the weather (icon and temperature) in a corner of the converted photo."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, Self
@@ -73,7 +73,7 @@ class StampSettings:
     rotation: int = 90  # of a vertical frame: 90 or 270
     turned: bool = False  # a horizontal frame mounted upside down
 
-    margins: SafeMargins = SafeMargins()
+    margins: SafeMargins = field(default_factory=SafeMargins)
 
     @classmethod
     def from_config(cls, config: Settings) -> Self:
@@ -108,6 +108,31 @@ def temperature_text(temperature: float, units: str) -> str:
     return f"{degrees}{DEGREES}{'C' if Units.is_metric(units) else 'F'}"
 
 
+def _safe_position(
+    position: Position,
+    area: tuple[int, int, int, int],
+    box: tuple[float, float, float, float],
+) -> tuple[float, float] | None:
+    left, top, right, bottom = area
+    if min(right - left - (box[2] - box[0]), bottom - top - (box[3] - box[1])) < 0:
+        return None
+    return (
+        right - box[2] if position.right else left - box[0],
+        bottom - box[3] if position.bottom else top - box[1],
+    )
+
+
+def _default_position(
+    image: Image.Image, width: float, settings: StampSettings
+) -> tuple[float, float]:
+    return (
+        image.width - width - MARGIN if settings.position.right else MARGIN,
+        image.height - MARGIN - settings.font_size
+        if settings.position.bottom
+        else MARGIN,
+    )
+
+
 def draw_stamp(
     path: Path | str, weather: Weather, units: str, settings: StampSettings
 ) -> None:
@@ -124,23 +149,25 @@ def draw_stamp(
     text = temperature_text(weather.temperature, units)
     icon_width = draw.textlength(glyph, font=icon_font)
     width = icon_width + SPACE + draw.textlength(text, font=text_font)
-    x = image.width - width - MARGIN if settings.position.right else MARGIN
-    y = (
-        image.height - MARGIN - settings.font_size
-        if settings.position.bottom
-        else MARGIN
-    )
+    x, y = _default_position(image, width, settings)
     if settings.margins != SafeMargins():
         left, top, right, bottom = settings.margins.bounds(image.size, MARGIN)
-        icon_box = draw.textbbox((0, 0), glyph, font=icon_font, stroke_width=STROKE_WIDTH)
-        text_box = draw.textbbox((icon_width + SPACE, 0), text, font=text_font,
-                                stroke_width=STROKE_WIDTH)
-        box = (min(icon_box[0], text_box[0]), min(icon_box[1], text_box[1]),
-               max(icon_box[2], text_box[2]), max(icon_box[3], text_box[3]))
-        if box[2] - box[0] > right - left or box[3] - box[1] > bottom - top:
+        icon_box = draw.textbbox(
+            (0, 0), glyph, font=icon_font, stroke_width=STROKE_WIDTH
+        )
+        text_box = draw.textbbox(
+            (icon_width + SPACE, 0), text, font=text_font, stroke_width=STROKE_WIDTH
+        )
+        box = (
+            min(icon_box[0], text_box[0]),
+            min(icon_box[1], text_box[1]),
+            max(icon_box[2], text_box[2]),
+            max(icon_box[3], text_box[3]),
+        )
+        position = _safe_position(settings.position, (left, top, right, bottom), box)
+        if position is None:
             return
-        x = right - box[2] if settings.position.right else left - box[0]
-        y = bottom - box[3] if settings.position.bottom else top - box[1]
+        x, y = position
     fill = ImageColor.getcolor(settings.color, image.mode)
     outline = ImageColor.getcolor(settings.color.opposite, image.mode)
     for position, value, font in (
