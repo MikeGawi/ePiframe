@@ -72,7 +72,7 @@ class PhotoFile:
 
     path: Path
     photo: Photo | None  # None for the test-convert / convert commands
-    width: int  # display size (image_width / image_height)
+    width: int  # stored display size, or visible area for postprocessing
     height: int
     horizontal: bool  # False: vertical frame, the file is stored turned
     rotation: int  # of a vertical frame: 90 or 270

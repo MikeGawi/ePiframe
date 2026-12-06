@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
-from epiframe.processing.orientation import Position
+from epiframe.processing.orientation import Position, SafeMargins
 from epiframe.weather.openweather import Weather, WeatherError
 from epiframe.weather.stamp import (
     ICONS,
@@ -35,7 +35,7 @@ OPENWEATHER_ICONS = {
 
 class Config:
     def __init__(self, **values: str) -> None:
-        self.values = values
+        self.values = dict.fromkeys(("safe_margin_left", "safe_margin_top", "safe_margin_right", "safe_margin_bottom"), "0") | values
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -214,3 +214,21 @@ def test_turned_frame_gets_the_stamp_upside_down(tmp_path: Path) -> None:
 
     with Image.open(normal) as upright, Image.open(turned) as stored:
         assert stored.rotate(180).tobytes() == upright.tobytes()
+
+
+@pytest.mark.parametrize("position", list(Position))
+@pytest.mark.parametrize(("horizontal", "rotation", "turned"), [(True, 90, False), (True, 90, True), (False, 90, False), (False, 270, False)])
+def test_safe_margins(tmp_path, position, horizontal, rotation, turned):
+    path = tmp_path / "photo.bmp"
+    before = Image.new("RGB", (300, 200), "gray")
+    before.save(path)
+    margins = SafeMargins(35, 25, 45, 30)
+    settings = StampSettings(24, FontColor.WHITE, position, horizontal, rotation, turned, margins)
+    draw_stamp(path, Weather(21, "01d"), "metric", settings)
+    with Image.open(path) as after:
+        diff = ImageChops.difference(settings.orientation.upright(before), settings.orientation.upright(after))
+        box = diff.getbbox()
+        assert box is not None
+        left, top, right, bottom = margins.bounds(diff.size)
+        assert left <= box[0] < box[2] <= right
+        assert top <= box[1] < box[3] <= bottom

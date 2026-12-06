@@ -13,11 +13,12 @@ didn't read the error output, so a failed conversion went unnoticed.
 import os
 import subprocess
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol, Self
 
 from epiframe.core.logs import get_logger
 from epiframe.display.options import Background, ColorMode
+from epiframe.processing.orientation import SafeMargins
 
 log = get_logger("processing")
 
@@ -84,6 +85,7 @@ class ConvertSettings:
     colors: int | None = None  # color limit (HDMI)
     bilevel: bool = True  # black & white e-Paper: dithered to two colors
     grays: bool = False  # 4-gray e-Paper: dithered to four grays
+    margins: SafeMargins = SafeMargins()  # in stored photo orientation
 
     @classmethod
     def from_config(cls, config: Settings, hdmi: bool) -> Self:
@@ -104,6 +106,8 @@ class ConvertSettings:
             colors=flag("colors_num") if hdmi and config.get("colors_num") else None,
             bilevel=not hdmi and _color(config) == ColorMode.BW.lower(),
             grays=not hdmi and _color(config) == ColorMode.GRAY4.lower(),
+            margins=(SafeMargins.from_config(config).stored(_rotation(config))
+                     if flag("safe_margin_image") else SafeMargins()),
         )
 
     @property
@@ -243,14 +247,22 @@ def convert_arguments(
     rotation = ["-rotate", str(settings.rotation)] if settings.rotation else []
     before, after = _colors(settings)
     original_thumbnail, converted_thumbnail = _thumbnails(settings, thumbnails)
+    left, top, right, bottom = settings.margins.bounds((settings.width, settings.height))
+    if right <= left or bottom <= top:
+        raise ImageMagickError("Safe margins leave no visible image area")
+    visible = replace(settings, width=right - left, height=bottom - top)
+    canvas = (
+        ["-gravity", "NorthWest", "-extent", f"{settings.size}{-left:+d}{-top:+d}"]
+        if settings.margins != SafeMargins() else []
+    )
     return [
         *(source, "-limit", "thread", "1", *original_thumbnail, "(", "+clone"),
         *rotation,
-        *_scaling(settings, original_size),
+        *_scaling(visible, original_size),
         *_enhancements(settings),
         *before,
         *("-background", settings.fill, "-gravity", "center"),
-        *("-extent", settings.size, *after, "-write", target, ")"),
+        *("-extent", visible.size, *canvas, *after, "-write", target, ")"),
         *converted_thumbnail,
         "NULL:",
     ]

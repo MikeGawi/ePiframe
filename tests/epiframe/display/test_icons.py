@@ -12,7 +12,7 @@ from epiframe.display.icons import (
     enabled_icons,
     render,
 )
-from epiframe.processing.orientation import Orientation, Position
+from epiframe.processing.orientation import Orientation, Position, SafeMargins
 
 WIDTH, HEIGHT = 200, 100
 
@@ -28,6 +28,10 @@ class Config:
             "horizontal": "0",
             "turned": "1",
             "rotation": "270",
+            "safe_margin_left": "0",
+            "safe_margin_top": "0",
+            "safe_margin_right": "0",
+            "safe_margin_bottom": "0",
         } | values
 
     def get(self, name: str) -> str:
@@ -183,3 +187,14 @@ def test_check_corner(values: list[str], same: bool) -> None:
             check_corner(values)
     else:
         check_corner(values)
+
+
+@pytest.mark.parametrize("position", list(Position))
+def test_safe_margins(position):
+    photo = gray_photo()
+    margins = SafeMargins(15, 12, 25, 18)
+    result = draw_icons(photo, set(Icon), IconSettings(frozenset(Icon), position, 20, Orientation(), margins))
+    left, top, right, bottom = margins.bounds(photo.size, MARGIN)
+    x = right - 70 if position.right else left
+    y = bottom - 20 if position.bottom else top
+    assert changed_box(photo, result) == (x, y, x + 70, y + 20)

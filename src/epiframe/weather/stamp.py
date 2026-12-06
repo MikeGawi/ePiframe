@@ -8,7 +8,7 @@ from typing import Protocol, Self
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from epiframe.processing.orientation import Orientation, Position
+from epiframe.processing.orientation import Orientation, Position, SafeMargins
 from epiframe.weather.openweather import Units, Weather, WeatherError
 
 FONTS = Path(__file__).with_name("fonts")
@@ -73,6 +73,8 @@ class StampSettings:
     rotation: int = 90  # of a vertical frame: 90 or 270
     turned: bool = False  # a horizontal frame mounted upside down
 
+    margins: SafeMargins = SafeMargins()
+
     @classmethod
     def from_config(cls, config: Settings) -> Self:
         return cls(
@@ -82,6 +84,7 @@ class StampSettings:
             horizontal=bool(config.getint("horizontal")),
             rotation=config.getint("rotation"),
             turned=Orientation.from_config(config).turned,
+            margins=SafeMargins.from_config(config),
         )
 
     @property
@@ -127,6 +130,17 @@ def draw_stamp(
         if settings.position.bottom
         else MARGIN
     )
+    if settings.margins != SafeMargins():
+        left, top, right, bottom = settings.margins.bounds(image.size, MARGIN)
+        icon_box = draw.textbbox((0, 0), glyph, font=icon_font, stroke_width=STROKE_WIDTH)
+        text_box = draw.textbbox((icon_width + SPACE, 0), text, font=text_font,
+                                stroke_width=STROKE_WIDTH)
+        box = (min(icon_box[0], text_box[0]), min(icon_box[1], text_box[1]),
+               max(icon_box[2], text_box[2]), max(icon_box[3], text_box[3]))
+        if box[2] - box[0] > right - left or box[3] - box[1] > bottom - top:
+            return
+        x = right - box[2] if settings.position.right else left - box[0]
+        y = bottom - box[3] if settings.position.bottom else top - box[1]
     fill = ImageColor.getcolor(settings.color, image.mode)
     outline = ImageColor.getcolor(settings.color.opposite, image.mode)
     for position, value, font in (

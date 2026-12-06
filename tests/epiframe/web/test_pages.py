@@ -579,3 +579,29 @@ def test_plugin_not_loaded_in_the_order(
 )
 def test_moved(move: str, expected: list[str]) -> None:
     assert moved(["a", "b", "c"], move) == expected
+
+
+def test_calibration_preview_does_not_save(client, frame):
+    before = frame.config.path.read_bytes()
+    data = {"safe_margin_left": "20", "safe_margin_top": "10",
+            "safe_margin_right": "30", "safe_margin_bottom": "15", "action": "preview"}
+    with patch("epiframe.web.pages.DisplayProcess") as display:
+        response = client.post("/calibrate-display", data=data)
+    assert response.status_code == HTTPStatus.OK
+    assert display.return_value.show.call_count == 1
+    assert frame.config.path.read_bytes() == before
+    assert 'value="20"' in response.text
+
+
+def test_calibration_rejects_invalid_margins(client):
+    data = {"safe_margin_left": "-1", "safe_margin_top": "0",
+            "safe_margin_right": "0", "safe_margin_bottom": "0", "action": "preview"}
+    with patch("epiframe.web.pages.DisplayProcess") as display:
+        response = client.post("/calibrate-display", data=data)
+    assert response.status_code == HTTPStatus.OK
+    display.assert_not_called()
+
+
+def test_calibration_requires_login(secured):
+    response = secured.app.test_client().get("/calibrate-display")
+    assert response.location.startswith("/login")
