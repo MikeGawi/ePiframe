@@ -12,7 +12,10 @@ GitHub and Zensical (Python-Markdown) read differently, and runs
 - nested lists indented by 2 or 3 spaces get 4 per level (Python-Markdown nests
   only by 4);
 - the hand-made tables of contents (``<!--ts-->`` … ``<!--te-->``, with their
-  heading) are dropped: every page of the site shows its own.
+  heading) are dropped: every page of the site shows its own;
+- HTML blocks (``<div>``) get the ``markdown`` attribute: GitHub reads the
+  Markdown inside them (e.g. the centered table of the README), Python-Markdown
+  only with it (``md_in_html``).
 
 The docs workflow runs it for every pull request and publishes the site from
 master::
@@ -57,6 +60,8 @@ TOC = re.compile(
     r"(?:^#+ Table of Contents\n+)?^<!--ts-->$.*?^<!--te-->\n", re.M | re.S
 )
 INDENT = 4  # spaces per list level for Python-Markdown
+# an opening <div ...> tag without the markdown attribute
+HTML_BLOCK = re.compile(r"^(<div\b(?![^>]*\bmarkdown\b)[^>]*)>", re.M)
 
 
 def site_link(target: str, source: str) -> str:
@@ -163,9 +168,14 @@ def indent_lists(text: str) -> str:
     return "".join(indenter.line(line) for line in text.splitlines(keepends=True))
 
 
+def markdown_in_html(text: str) -> str:
+    """``text`` with the Markdown inside its ``<div>`` blocks read on the site."""
+    return HTML_BLOCK.sub(r"\1 markdown>", text)
+
+
 def page_text(text: str, source: str) -> str:
     """The repository file ``source`` with the content ``text`` as a page."""
-    return indent_lists(rewrite_links(TOC.sub("", text), source))
+    return indent_lists(markdown_in_html(rewrite_links(TOC.sub("", text), source)))
 
 
 def stage(repository: Path, staging: Path) -> list[str]:
