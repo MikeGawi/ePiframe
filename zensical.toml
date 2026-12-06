@@ -1,0 +1,69 @@
+# The docs site on GitHub Pages: https://mikegawi.github.io/ePiframe/
+# The pages are the Markdown docs of the repository, copied and adapted by
+# scripts/docs_site.py (it also runs the build):
+#   uv run --only-group docs python scripts/docs_site.py           # build/site
+#   uv run --only-group docs python scripts/docs_site.py --serve   # preview
+
+[project]
+site_name = "ePiframe"
+site_description = "Photo frame for Raspberry Pi with e-Paper and HDMI displays"
+site_url = "https://mikegawi.github.io/ePiframe/"
+repo_url = "https://github.com/MikeGawi/ePiframe"
+repo_name = "MikeGawi/ePiframe"
+copyright = "ePiframe is licensed under the GPL-3.0"
+docs_dir = "build/docs"
+site_dir = "build/site"
+nav = [
+  { "Home" = "index.md" },
+  { "Documentation" = "install.md" },
+  { "Architecture" = "architecture.md" },
+  { "API" = "api.md" },
+  { "Upgrading from 1.x" = "migration.md" },
+  { "Contributing" = "contributing.md" },
+  { "Release checklist" = "release-checklist.md" },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/logo.png"
+favicon = "assets/logo.png"
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.magiclink = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tasklist.custom_checkbox = true

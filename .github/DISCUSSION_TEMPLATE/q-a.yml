@@ -1,0 +1,30 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about setting up and using ePiframe. The
+        [documentation](https://mikegawi.github.io/ePiframe/) and `epiframe doctor` (or *Diagnostics* in the
+        WebUI) answer many questions already. Something broken? Please open a
+        [bug report](https://github.com/MikeGawi/ePiframe/issues/new/choose) instead.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you want to do, what you tried and where you got stuck.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ePiframe version
+      description: "`epiframe --version`"
+      placeholder: ePiframe v2.1.0
+    validations:
+      required: false
+  - type: input
+    id: hardware
+    attributes:
+      label: Device and display
+      placeholder: Raspberry Pi Zero 2 W, Waveshare 7.5" e-Paper V2
+    validations:
+      required: false

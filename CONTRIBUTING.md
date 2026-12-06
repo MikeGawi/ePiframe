@@ -1,7 +1,10 @@
 # Contributing to ePiframe
 
-Bug reports, ideas and pull requests are welcome. For a bigger change, open an
-[issue](https://github.com/MikeGawi/ePiframe/issues) first so we can agree on the approach.
+Bug reports, ideas and pull requests are welcome. Bugs go to
+[issues](https://github.com/MikeGawi/ePiframe/issues/new/choose) (the form asks for the support bundle),
+questions and ideas to [Discussions](https://github.com/MikeGawi/ePiframe/discussions). For a bigger change,
+start a discussion first so we can agree on the approach. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows how
+the code fits together.
 
 New photo sources, processing steps, API endpoints or web pages often fit better as a **plugin**: see
 [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for the Plugin API, a tutorial and examples.
@@ -58,6 +61,39 @@ clean machine.
 - One topic per pull request; describe what changed and why, and how you tested it (on which hardware for display
   changes).
 - Update the documentation (`README.md`, `INSTALL.md`, `docs/`) when the behaviour or the configuration changes.
+
+## Documentation
+
+The Markdown files (`README.md`, `INSTALL.md`, `CONTRIBUTING.md`, `docs/*.md`) are the documentation on GitHub
+and the source of the [documentation site](https://mikegawi.github.io/ePiframe/). `scripts/docs_site.py` copies
+them into `build/docs` (links between the docs become links between the pages, nested lists get the indentation
+the site needs) and builds the site with [Zensical](https://zensical.org/) (`zensical.toml`); the docs workflow
+builds it for every pull request and publishes it from `master`. Write the docs for GitHub, then check the site:
+
+```
+uv run --only-group docs python scripts/docs_site.py           # build into build/site (fails on warnings)
+uv run --only-group docs python scripts/docs_site.py --serve   # preview on http://localhost:8000
+```
+
+A new page needs an entry in `PAGES` of `scripts/docs_site.py` and in `nav` of `zensical.toml`.
+
+Diagrams: flows and sequences are [Mermaid](https://mermaid.js.org/) blocks in the Markdown (GitHub and the site
+draw them). The overview in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is made with
+[archify](https://github.com/tt-a1i/archify) (v3.3.4, Node.js 18+, Chrome or Chromium) from
+`docs/diagrams/overview.architecture.json`; its `sources` point to the code at the commit in `meta.repository`.
+After a change, set that commit to one that has the cited code, then:
+
+```
+export ARCHIFY_UPDATE_CHECK_DISABLED=1 ARCHIFY_UPDATE_NOTICE_DISABLED=1   # no update checks
+node <archify>/archify/bin/archify.mjs finalize architecture docs/diagrams/overview.architecture.json \
+    build/diagrams/overview.html --repo-root . --quality showcase --json
+rm -f docs/assets/architecture-light.svg docs/assets/architecture-dark.svg
+node <archify>/archify/bin/export-svg.mjs build/diagrams/overview.html docs/assets/architecture-light.svg light
+node <archify>/archify/bin/export-svg.mjs build/diagrams/overview.html docs/assets/architecture-dark.svg dark
+```
+
+(`<archify>`: a checkout of the archify repository at the tag `v3.3.4`; a Chromium snap needs `TMPDIR` in its
+own folder, e.g. `~/snap/chromium/common/tmp`, and `ARCHIFY_CHROME=/snap/bin/chromium`.)
 
 ## Releases
 
