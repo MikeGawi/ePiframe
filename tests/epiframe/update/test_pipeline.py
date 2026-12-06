@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests_mock
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from epiframe.config.manager import ConfigManager
 from epiframe.display.controller import NO_SPI, DisplayController
@@ -17,6 +17,7 @@ from epiframe.processing.imagemagick import (
     ImageMagickError,
     Thumbnails,
 )
+from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.update import UpdateError
 from epiframe.update.pipeline import WORK_PREFIX, Pipeline
 from epiframe.weather.openweather import API_URL
@@ -279,3 +280,46 @@ def test_display_error(make_pipeline: MakePipeline, display: MagicMock) -> None:
         UpdateError, match="Error sending photo to display: Can't start fbi"
     ):
         make_pipeline().show(Path("photo.bmp"))
+
+
+@pytest.mark.parametrize(
+    ("horizontal", "rotation", "turned"),
+    [("1", "90", "0"), ("1", "90", "1"), ("0", "90", "0"), ("0", "270", "0")],
+)
+def test_postprocessors_receive_visible_region(
+    make_pipeline: MakePipeline, plugins: MagicMock, original: Path,
+    horizontal: str, rotation: str, turned: str,
+) -> None:
+    Image.new("RGB", (100, 80), "white").save(original, format="BMP")
+    margins = SafeMargins(7, 11, 13, 17)
+    pipeline = make_pipeline(
+        image_width="100", image_height="80", horizontal=horizontal,
+        rotation=rotation, turned=turned, safe_margin_left="7",
+        safe_margin_top="11", safe_margin_right="13", safe_margin_bottom="17",
+    )
+    orientation = Orientation.from_config(pipeline.config)
+    angle = 180 if orientation.turned else 0 if orientation.horizontal else orientation.rotation
+    bounds = margins.stored(angle).bounds((100, 80))
+
+    def edit(photo: PhotoFile) -> None:
+        with Image.open(photo.path) as source:
+            assert source.size == (photo.width, photo.height)
+            result = orientation.upright(source)
+        ImageDraw.Draw(result).rectangle((0, 0, result.width - 1, result.height - 1), fill="black")
+        orientation.stored(result).save(photo.path)
+
+    plugins.with_hook.side_effect = lambda hook: [make_plugin(postprocess_photo=edit)] if hook == "postprocess_photo" else []
+    pipeline.convert(original, pipeline.target, PHOTO)
+    with Image.open(pipeline.target) as result:
+        assert result.size == (100, 80)
+        assert result.convert("L").point(lambda pixel: 255 - pixel).getbbox() == bounds
+
+
+def test_noop_postprocessor_preserves_full_photo(
+    make_pipeline: MakePipeline, plugins: MagicMock, original: Path,
+) -> None:
+    Image.new("RGB", (100, 80), "red").save(original, format="BMP")
+    pipeline = make_pipeline(safe_margin_left="10", safe_margin_top="10")
+    plugins.with_hook.side_effect = lambda hook: [make_plugin(postprocess_photo=lambda photo: None)] if hook == "postprocess_photo" else []
+    pipeline.convert(original, pipeline.target, PHOTO)
+    assert pipeline.target.read_bytes() == original.read_bytes()
