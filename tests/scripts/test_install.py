@@ -444,6 +444,17 @@ def test_render_unit(bash: Bash) -> None:
     assert "@" not in unit
 
 
+@pytest.mark.parametrize(
+    "unit", ["misc/ePiframe.service.org", "packaging/deb/ePiframe.service"]
+)
+def test_units_stop_with_a_stack(unit: str) -> None:
+    lines = (ROOT / unit).read_text().splitlines()
+
+    assert "TimeoutStopSec=30" in lines
+    # a stop that hangs gets SIGABRT: faulthandler writes the stacks to the journal
+    assert "TimeoutStopFailureMode=abort" in lines
+
+
 def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
     rules = bash(
         "function systemctl_path { echo /usr/bin/systemctl; };"
