@@ -414,12 +414,12 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 ### New version notice
 
-The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.1.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
+The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* in the status bar of the WebUI (*Update: v2.1.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
+* in the status bar of the WebUI (*Update: v2.2.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package),
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
-* once in the log of the service (`ePiframe v2.1.0 is available: ...`).
+* once in the log of the service (`ePiframe v2.2.0 is available: ...`).
 
 Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
 
