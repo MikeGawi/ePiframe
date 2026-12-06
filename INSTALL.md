@@ -149,8 +149,15 @@ installer, `--update` and the DEB package write `/etc/systemd/system.conf.d/99-e
 (`systemctl daemon-reexec`). Check it with `systemctl show -p RuntimeWatchdogUSec` (`15s`). Nothing is changed
 when you set a watchdog up yourself (the installer then says `On already (...)`).
 
-The installer never replaces an existing file (it says `Kept ...`): to keep the watchdog off, comment its lines out (after a reboot).
-Uninstalling ePiframe removes the file (the watchdog goes off after a reboot). The service itself is watched by
+The installer never replaces an existing file (it says `Kept ...`), so to keep the watchdog off comment its lines
+out (don't delete the file, the next `--update` would write it again) and make systemd read it:
+```
+sudo sed -i 's/^\(RuntimeWatchdogSec\|RebootWatchdogSec\)/#\1/' /etc/systemd/system.conf.d/99-epiframe-watchdog.conf
+sudo systemctl daemon-reexec
+systemctl show -p RuntimeWatchdogUSec
+```
+`0` or `infinity` means the watchdog is off (if it still shows `15s`, reboot). Uninstalling ePiframe removes the
+file (the watchdog goes off after a reboot). The service itself is watched by
 systemd too, see [Service control](#service-control).
 
 ### Manual installation
