@@ -42,13 +42,35 @@ def test_menu_entry(client: FlaskClient) -> None:
     assert 'href="/diagnostics" class="nav-link diagnostics-menu active"' in page
 
 
-def test_page_loads_the_results(client: FlaskClient) -> None:
+def test_page_runs_the_checks_when_asked(
+    client: FlaskClient, configs: list[ConfigManager]
+) -> None:
     response = client.get("/diagnostics")
 
     assert response.status_code == HTTPStatus.OK
-    assert response.text.count('hx-get="/_diagnostics"') == 2  # load, Run again
-    assert 'hx-trigger="load"' in response.text
-    assert 'hx-indicator="#diagnostics-loader"' in response.text
+    page = response.text
+    # they take a while on a Pi Zero: not when the page opens
+    assert 'hx-trigger="load"' not in page
+    assert configs == []
+    assert page.count('hx-get="/_diagnostics"') == 2  # Run diagnostics, Run again
+    assert page.count('hx-indicator="#diagnostics-loader"') == 2
+    assert 'id="diagnostics-start"' in page
+    # Run again: disabled until the checks have run
+    again = page[page.index('id="diagnostics-again"') :]
+    assert again[: again.index(">")].endswith(" disabled")
+    assert "hx-swap-oob" not in page
+
+
+def test_results_enable_run_again(
+    client: FlaskClient, configs: list[ConfigManager]
+) -> None:
+    page = client.get("/_diagnostics", headers=HTMX).text
+
+    again = page[page.index('<button class="btn btn-sm') :]
+    tag = again[: again.index(">")]
+    assert 'id="diagnostics-again"' in tag
+    assert 'hx-swap-oob="true"' in tag
+    assert not tag.endswith(" disabled")
 
 
 def test_results(

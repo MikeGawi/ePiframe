@@ -74,6 +74,61 @@ def test_uptime_missing(proc: Path) -> None:
     assert system.uptime(proc) is None
 
 
+def process(proc: Path, pid: int, command: bytes, stat: str) -> None:
+    folder = proc / str(pid)
+    folder.mkdir()
+    (folder / "cmdline").write_bytes(command)
+    (folder / "stat").write_text(stat)
+
+
+def stat(start_ticks: int, name: str = "python3") -> str:
+    # pid (name) state, then fields 4..21 and the start time (field 22)
+    return f"123 ({name}) S " + " ".join(["0"] * 18) + f" {start_ticks} 4096 0\n"
+
+
+DISPLAY = b"/venv/bin/python3\0-P\0-m\0epiframe.display.process\0icons\0"
+
+
+def test_running_for(proc: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "sysconf", lambda name: 100)
+    (proc / "uptime").write_text("1000.50 2000.00\n")
+    process(proc, 10, DISPLAY, stat(70_000))  # started 700 s after boot
+    process(proc, 11, DISPLAY, stat(100_500, name="py thon (x)"))  # in the future
+    process(proc, 12, b"/usr/bin/bash\0", stat(500))  # another command
+    process(proc, 13, DISPLAY, "garbage")  # no start time
+    process(proc, 14, b"\xff\xfe -m epiframe.display.process", stat(1))
+    (proc / "self").mkdir()  # not a process folder
+
+    ages = system.running_for("-m epiframe.display.process", proc)
+
+    assert sorted(ages) == [timedelta(), timedelta(seconds=300)]
+
+
+def test_running_for_vanished_process(proc: Path) -> None:
+    (proc / "uptime").write_text("1000.50 2000.00\n")
+    (proc / "42").mkdir()  # the process ended: no files
+
+    assert system.running_for("python", proc) == []
+
+
+def test_running_for_without_uptime(proc: Path) -> None:
+    process(proc, 10, DISPLAY, stat(1))
+
+    assert system.running_for("python", proc) == []
+
+
+def test_running_for_without_proc(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    (tmp_path / "uptime").write_text("1000.50 2000.00\n")
+
+    assert system._processes(missing) == []
+
+
+def test_running_for_this_process() -> None:
+    # the real /proc: the test runner runs pytest
+    assert system.running_for("pytest")
+
+
 def test_load_average(proc: Path) -> None:
     (proc / "loadavg").write_text("0.52 0.58 0.59 1/389 12345\n")
 

@@ -2,7 +2,9 @@
 photo change, in a small file in RAM (``paths.STATUS_FILE``).
 
 The folder is the systemd ``RuntimeDirectory`` of the service: it exists only
-while the service runs, so a missing file means "unknown". A service that
+while the service runs. The service writes the file when it starts and after
+every photo change, so a missing file means that the system service doesn't
+run. A service that
 doesn't run under systemd (``epiframe service`` in a terminal) has no folder and
 writes nothing.
 """

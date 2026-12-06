@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 
 import requests
@@ -11,6 +12,7 @@ from epiframe.config.manager import ConfigManager
 from epiframe.core import releases, system, wifi
 from epiframe.core.network import CONNECTIVITY_TIMEOUT, CONNECTIVITY_URL, check_internet
 from epiframe.diagnostics.model import Finding, error, ok, skipped, warning
+from epiframe.display import process as display_process
 from epiframe.service import unclean
 from epiframe.version import VERSION
 
@@ -27,6 +29,15 @@ NOT_FOUND = "not-found"  # LoadState of a unit that isn't installed
 NETWORK_HINT = (
     "Check the router and the Wi-Fi; the frame restarts its Wi-Fi itself after"
     " a while offline (network_recovery)."
+)
+# a display refresh running longer probably hangs (it takes a minute at most)
+DISPLAY_BUSY = timedelta(minutes=1)
+DISPLAY_HINT = (
+    "A display refresh has been running for {minutes} min: a display driver"
+    " waiting for a panel that doesn't answer can take all the CPU of a"
+    " Raspberry Pi Zero, so the connections time out. The service stops it after"
+    " {limit} min at most and tries again; check the display cable and the"
+    " power supply if it happens often."
 )
 SIGNAL_HINT = "Move the frame or the router, or add a Wi-Fi repeater."
 POWER_SAVE_HINT = (
@@ -66,7 +77,19 @@ USERS_HINT = "Add a user: epiframe users (see INSTALL.md 'WebUI Users')."
 
 def internet(config: ConfigManager) -> Finding:
     problem = check_internet(CONNECTIVITY_URL, CONNECTIVITY_TIMEOUT)
-    return ok("Connected") if problem is None else error(problem, NETWORK_HINT)
+    return ok("Connected") if problem is None else error(problem, network_hint())
+
+
+def network_hint() -> str:
+    """How to fix a failed connection: a display refresh that hangs first."""
+    ages = system.running_for(f"-m {display_process.MODULE}")
+    busy = max(ages, default=timedelta())
+    if busy < DISPLAY_BUSY:
+        return NETWORK_HINT
+    return DISPLAY_HINT.format(
+        minutes=int(busy.total_seconds() // 60),
+        limit=int(display_process.TIMEOUT // 60),
+    )
 
 
 def wifi_link(config: ConfigManager) -> Finding:

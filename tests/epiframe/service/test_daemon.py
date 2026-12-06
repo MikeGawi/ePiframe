@@ -24,8 +24,8 @@ from epiframe.core.releases import ReleaseCheck
 from epiframe.display.controller import DisplayController
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.icons import Icon
+from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
-from epiframe.display.process import DisplayProcess
 from epiframe.plugins.base import Plugin
 from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
@@ -891,7 +891,8 @@ def test_photo_change_deadline(
 
 
 def test_update_extra_covers_the_display_processes() -> None:
-    assert UPDATE_EXTRA > 3 * DISPLAY_TIMEOUT
+    # busy and error icons, the photo with its second attempt
+    assert UPDATE_EXTRA > 2 * ICON_TIMEOUT + 2 * (DISPLAY_TIMEOUT + STACK_WAIT)
 
 
 # --------------------------------------------------------------------- command
