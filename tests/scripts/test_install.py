@@ -1218,14 +1218,10 @@ def test_enable_hardware_watchdog(bash: Bash, watchdog: dict[str, Path]) -> None
     ]
 
 
-@pytest.mark.parametrize(
-    ("setup", "runtime"),
-    [("HARDWARE=0", "0"), ("no systemd", "0"), ("no watchdog", "0"), ("", "30s")],
-)
+@pytest.mark.parametrize("setup", ["HARDWARE=0", "no systemd", "no watchdog"])
 def test_enable_hardware_watchdog_skipped(
-    bash: Bash, watchdog: dict[str, Path], setup: str, runtime: str
+    bash: Bash, watchdog: dict[str, Path], setup: str
 ) -> None:
-    # "": the user set a watchdog up already
     if setup == "no systemd":
         watchdog["run"].rmdir()
     elif setup == "no watchdog":
@@ -1233,10 +1229,25 @@ def test_enable_hardware_watchdog_skipped(
     hardware = "0" if setup == "HARDWARE=0" else "1"
     script = f"HARDWARE={hardware}; enable_hardware_watchdog"
 
-    result = bash(watchdog_script(watchdog, script, runtime))
+    result = bash(watchdog_script(watchdog, script))
 
     assert result.returncode == 0
-    assert result.stdout == ""
+    assert result.stdout == ""  # nothing to say where it doesn't apply
+    assert not watchdog["file"].exists()
+    assert watchdog_calls(watchdog) == []
+
+
+def test_enable_hardware_watchdog_set_up_by_the_user(
+    bash: Bash, watchdog: dict[str, Path]
+) -> None:
+    script = "HARDWARE=1; enable_hardware_watchdog"
+
+    result = bash(watchdog_script(watchdog, script, "1min"))
+
+    assert result.returncode == 0
+    assert "Turning the hardware watchdog on" in result.stdout
+    assert "On already (1min, set up before ePiframe): left as it is" in result.stdout
+    assert "check!" not in result.stdout
     assert not watchdog["file"].exists()
     assert "systemctl daemon-reexec" not in watchdog_calls(watchdog)
 
@@ -1250,7 +1261,10 @@ def test_enable_hardware_watchdog_keeps_an_existing_file(
     result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
 
     assert result.returncode == 0
-    assert result.stdout == ""
+    assert f"Kept {watchdog['file']} (the installer never replaces it)" in (
+        result.stdout
+    )
+    assert "check!" not in result.stdout
     assert watchdog["file"].read_text() == "# RuntimeWatchdogSec=15\n"
     assert watchdog_calls(watchdog) == []
 
