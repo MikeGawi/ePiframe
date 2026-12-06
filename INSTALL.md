@@ -31,6 +31,7 @@
       * [Read-only SD card (overlay file system)](#read-only-sd-card-overlay-file-system)
    * [Debugging](#debugging)
       * [Diagnostics](#diagnostics)
+         * [Support bundle](#support-bundle)
       * [Known issues](#known-issues)
 <!--te-->
 
@@ -355,7 +356,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
 * **Tools** - next photo, restart the service, reboot, power off
-* **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem (see [Diagnostics](#diagnostics))
+* **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
 * The status bar shows the state of the frame, the next photo change and the system values; light and dark theme (`[Web interface]->dark_theme`)
@@ -465,6 +466,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * (no command) - changes the photo now: gets, converts and shows the next photo
 * `check-config` - checks the configuration file (and the configuration of the plugins)
 * `doctor` - checks the whole frame (display, photo sources, network, power supply, service) and shows how to fix the problems, see [Diagnostics](#diagnostics)
+* `support-bundle [file]` - saves the [support bundle](#support-bundle) (a ZIP file for a GitHub issue) to `file`, by default `epiframe-support-<time>.zip` in the current folder
 * `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
@@ -573,7 +575,7 @@ When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the 
 * Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
 * Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
 
-If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) with the log and the output of `epiframe doctor`.
+If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) and attach the [support bundle](#support-bundle).
 
 **_NOTE_** - Display issues like shadowing or distorted images often come from bad or too weak power supplies, so make sure you provide a stable 5V/3A.
 
@@ -591,6 +593,18 @@ If the problem still occurs, please [create an issue](https://github.com/MikeGaw
 | Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)) |
 
 `epiframe doctor` ends with exit code 1 when it finds a problem (warnings don't count), 0 otherwise. The Internet and Google Drive checks wait for the network: the checks take a few seconds, longer when the frame is offline.
+
+#### Support bundle
+
+*Support bundle* on the WebUI Diagnostics page, `epiframe support-bundle` or `/api/get_support_bundle` give one ZIP file to attach to a [GitHub issue](https://github.com/MikeGawi/ePiframe/issues):
+
+* `diagnostics.txt` and `diagnostics.json` - the results of the checks above
+* `system.txt` - the device, the system, the ePiframe and Python versions, the display library versions, the plugins and the Python packages
+* `config.cfg` and `plugins/<plugin>.cfg` - the configuration of the frame and of the plugins **without secrets**: passwords, keys, tokens and secrets are `<hidden>`, the weather stamp coordinates only show whether they are set (`<set>`) and the Telegram chat ids only how many there are
+* `logs/` - the ePiframe log of the last 7 days
+* `journal.txt` - the last 1000 lines of the system journal of the ePiframe service (`journalctl -u ePiframe`), when the user of the frame may read it
+
+**_NOTE_** - Look through the files before attaching them: the logs name your photo files and folders. With the DEB package `epiframe support-bundle` runs as the `epiframe` user: when it can't write to the current folder, it saves the file in `/tmp` (the path is printed).
 
 ### Known issues
 

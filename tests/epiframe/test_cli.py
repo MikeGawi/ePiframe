@@ -2,6 +2,7 @@ import importlib
 import logging
 import runpy
 import sys
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, create_autospec
@@ -12,7 +13,10 @@ from epiframe import cli
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
 from epiframe.config.property import ConfigError, ConfigWarning
+from epiframe.core import system
 from epiframe.core.logs import get_logger, setup_logging
+from epiframe.diagnostics import doctor
+from epiframe.diagnostics.model import Level, Report
 from epiframe.plugins.base import Plugin, PluginConfig
 from epiframe.plugins.manager import PluginManager
 from epiframe.service import daemon
@@ -440,3 +444,45 @@ def test_python_m_epiframe(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert exit_info.value.code == 5
     main.assert_called_once_with()
+
+
+# ---------------------------------------------------------------- support bundle
+
+
+@pytest.fixture
+def quick_checks(monkeypatch: pytest.MonkeyPatch) -> list[ConfigManager]:
+    """No real checks, no journal; the configurations the checks got."""
+    configs: list[ConfigManager] = []
+
+    def run(config: ConfigManager) -> Report:
+        configs.append(config)
+        return Report(VERSION, 0, Level.OK, [])
+
+    monkeypatch.setattr(doctor, "run", run)
+    monkeypatch.setattr(system, "output", lambda command: None)
+    return configs
+
+
+@pytest.mark.parametrize(
+    ("arguments", "pattern"),
+    [([], "epiframe-support-*.zip"), (["mine.zip"], "mine.zip")],
+)
+def test_support_bundle(
+    frame_folder: Path,
+    quick_checks: list[ConfigManager],
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: list[str],
+    pattern: str,
+) -> None:
+    # an invalid configuration doesn't stop it: it is in the diagnostics
+    write_config(frame_folder, use_drive="1", drive_folders="")
+    caller = frame_folder / "caller"
+    caller.mkdir()
+    monkeypatch.setenv(paths.CALLER_DIR_ENV, str(caller))
+
+    assert cli.main(["support-bundle", *arguments]) == 0
+
+    (saved,) = caller.glob(pattern)
+    with zipfile.ZipFile(saved) as archive:
+        assert "config.cfg" in archive.namelist()
+    assert quick_checks[0].get("use_drive") == "1"

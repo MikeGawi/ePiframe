@@ -52,6 +52,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `GET /api/get_log` | The log of the frame |
 | `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
 | `GET /api/get_diagnostics` | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
+| `GET /api/get_support_bundle` | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
 | `GET /api/openapi.json` | The OpenAPI document |
 
 Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value) and `0`/`false`/`no`/`off`.
@@ -140,6 +141,9 @@ curl -H "Authorization: Basic $KEY" "$FRAME/api/display_power=off"
 
 # the loads of the last week
 curl "$FRAME/api/get_stats?period=week&metrics=load1,load5,load15&api_key=$KEY"
+
+# the support bundle for a GitHub issue
+curl -OJ "$FRAME/api/get_support_bundle?api_key=$KEY"
 
 # the problems the diagnostics find
 curl -s "$FRAME/api/get_diagnostics?api_key=$KEY" | jq '.results[] | select(.level == "error" or .level == "warning")'

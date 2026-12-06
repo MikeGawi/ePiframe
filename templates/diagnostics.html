@@ -7,6 +7,10 @@
 		<p class="text-body-secondary mb-0">Checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem.</p>
 		<div class="d-flex align-items-center gap-2 ms-auto">
 			{{ loader(32, "Checking the frame…", id="diagnostics-loader", classes="htmx-indicator") }}
+			<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('get_support_bundle') }}" id="support-bundle"
+				title="Diagnostics, system, configuration without secrets and logs, to attach to a GitHub issue">
+				<i class="bi bi-file-earmark-zip me-1"></i>Support bundle
+			</a>
 			<button class="btn btn-sm btn-outline-secondary" type="button" id="diagnostics-again"
 				hx-get="{{ url_for('diagnostics') }}" hx-target="#diagnostics"
 				hx-indicator="#diagnostics-loader" hx-disabled-elt="this">

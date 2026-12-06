@@ -1,10 +1,13 @@
+import io
+import zipfile
 from http import HTTPStatus
 
 import pytest
 from flask.testing import FlaskClient
 
 from epiframe.config.manager import ConfigManager
-from epiframe.diagnostics import doctor
+from epiframe.core import system
+from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.frame import configuration
 from epiframe.diagnostics.model import Check, Level, Report, Result, diagnose
 from epiframe.service.frame import Frame
@@ -115,12 +118,39 @@ def test_get_diagnostics(
     }
 
 
+def test_support_bundle(
+    client: FlaskClient,
+    frame: Frame,
+    configs: list[ConfigManager],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(system, "output", lambda command: None)  # no journal
+    frame.config.set("apikey", "weather-key")
+
+    response = client.get("/api/get_support_bundle")
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.mimetype == "application/zip"
+    assert response.headers["Content-Disposition"] == (
+        f'attachment; filename="{bundle.file_name(REPORT.time)}"'
+    )
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        assert "diagnostics.json" in archive.namelist()
+        assert "weather-key" not in archive.read("config.cfg").decode()
+    assert configs == [frame.config]
+
+
+def test_page_links_the_support_bundle(client: FlaskClient) -> None:
+    assert 'href="/api/get_support_bundle"' in client.get("/diagnostics").text
+
+
 @pytest.mark.parametrize(
     ("path", "status"),
     [
         ("/diagnostics", HTTPStatus.FOUND),
         ("/_diagnostics", HTTPStatus.FOUND),
         ("/api/get_diagnostics", HTTPStatus.UNAUTHORIZED),
+        ("/api/get_support_bundle", HTTPStatus.UNAUTHORIZED),
     ],
 )
 def test_login_needed(

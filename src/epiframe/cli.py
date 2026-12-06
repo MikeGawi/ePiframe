@@ -19,6 +19,7 @@ from epiframe.config.manager import ConfigManager
 from epiframe.config.paths import caller_path
 from epiframe.config.property import ConfigError
 from epiframe.core.logs import format_duration, get_logger, setup_logging
+from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.doctor import Doctor
 from epiframe.display.base import DisplayError
 from epiframe.plugins.manager import PluginManager
@@ -142,6 +143,18 @@ TOOLS: dict[str, tuple[Tool, str]] = {
         " to fix the problems",
     ),
 }
+
+
+def support_bundle(arguments: argparse.Namespace) -> int:
+    """The support bundle (the configuration needn't be valid: it is checked)."""
+    config = load_config()
+    plugins = PluginManager(paths.PLUGINS_DIR, config).plugins
+    log.info("Checking the frame...")
+    data = bundle.build(config, plugins, doctor.run(config))
+    target = bundle.save(data, arguments.file or caller_path(bundle.file_name()))
+    log.info(f"Support bundle saved to {target}")
+    log.info("Look through it, then attach it to the GitHub issue.")
+    return 0
 
 
 def check_config(arguments: argparse.Namespace) -> int:
@@ -310,6 +323,20 @@ def build_parser() -> argparse.ArgumentParser:
         " in 15 minutes",
     )
     drive.set_defaults(handler=setup_drive)
+    support = commands.add_parser(
+        "support-bundle",
+        help="save a ZIP file to attach to a GitHub issue: diagnostics, system,"
+        " configuration without secrets, logs",
+    )
+    support.add_argument(
+        "file",
+        nargs="?",
+        type=caller_path,
+        metavar="FILE",
+        help="where to save it (default: epiframe-support-<time>.zip in the"
+        " current folder)",
+    )
+    support.set_defaults(handler=support_bundle)
     for name, (tool, help_text) in TOOLS.items():
         commands.add_parser(name, help=help_text).set_defaults(
             handler=partial(run_tool, tool)
