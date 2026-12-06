@@ -22,8 +22,11 @@ WorkingDirectory=@DIR@
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 # epiframe status reads the next photo change there (/run/epiframe, in RAM)
 RuntimeDirectory=epiframe
-# the Telegram bot may take a long poll (5 s) to stop
+# the Telegram bot may take a long poll (5 s) to stop; a stop that hangs gets
+# SIGABRT instead of SIGKILL: the service writes the stack of every thread to the
+# journal (journalctl -u ePiframe) before it ends
 TimeoutStopSec=30
+TimeoutStopFailureMode=abort
 Restart=on-failure
 RestartSec=5s
 
