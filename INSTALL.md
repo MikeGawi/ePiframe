@@ -147,9 +147,9 @@ frame then comes back without anybody unplugging it. On a Raspberry Pi with a wa
 installer, `--update` and the DEB package write `/etc/systemd/system.conf.d/99-epiframe-watchdog.conf`
 (`RuntimeWatchdogSec=15`, and `RebootWatchdogSec=10min` for a reboot that hangs) and make systemd read it at once
 (`systemctl daemon-reexec`). Check it with `systemctl show -p RuntimeWatchdogUSec` (`15s`). Nothing is changed
-when you set a watchdog up yourself.
+when you set a watchdog up yourself (the installer then says `On already (...)`).
 
-The installer never replaces an existing file: to keep the watchdog off, comment its lines out (after a reboot).
+The installer never replaces an existing file (it says `Kept ...`): to keep the watchdog off, comment its lines out (after a reboot).
 Uninstalling ePiframe removes the file (the watchdog goes off after a reboot). The service itself is watched by
 systemd too, see [Service control](#service-control).
 

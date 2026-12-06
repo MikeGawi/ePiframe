@@ -664,21 +664,29 @@ EOF
 }
 
 # runtime_watchdog_enabled: whether systemd already resets a hardware watchdog
-# (set up by the user: nothing to do)
+# (set up by the user: nothing to do); RUNTIME_WATCHDOG is then its time
 function runtime_watchdog_enabled {
 	local value
 	value=$(systemctl show -P RuntimeWatchdogUSec 2> /dev/null) || return 1
-	[[ -n $value && $value != 0 ]]
+	[[ -n $value && $value != 0 ]] || return 1
+	RUNTIME_WATCHDOG=$value
 }
 
 # enable_hardware_watchdog: systemd resets the hardware watchdog (a systemd
 # configuration file) on a Raspberry Pi that has one; an existing file is kept
-# (the user's choice), as is a watchdog the user set up
+# (the user's choice), as is a watchdog the user set up (both are said)
 function enable_hardware_watchdog {
 	(( HARDWARE )) || return 0
-	[[ -d $SYSTEMD_RUN_DIR && -e $WATCHDOG_DEVICE && ! -e $WATCHDOG_FILE ]] || return 0
-	runtime_watchdog_enabled && return 0
+	[[ -d $SYSTEMD_RUN_DIR && -e $WATCHDOG_DEVICE ]] || return 0
 	header "Turning the hardware watchdog on"
+	if [[ -e $WATCHDOG_FILE ]]; then
+		info "Kept $WATCHDOG_FILE (the installer never replaces it)"
+		return 0
+	fi
+	if runtime_watchdog_enabled; then
+		info "On already ($RUNTIME_WATCHDOG, set up before ePiframe): left as it is"
+		return 0
+	fi
 	if ! try_step "Writing ${WATCHDOG_FILE##*/}" write_config_file "$WATCHDOG_FILE" watchdog_config; then
 		warn "Can't write $WATCHDOG_FILE, the hardware watchdog stays off"
 		return 0
