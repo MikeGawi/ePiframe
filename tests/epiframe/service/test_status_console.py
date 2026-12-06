@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
 from epiframe.config import paths
 from epiframe.core import system
@@ -54,10 +55,16 @@ def test_published_update_unknown() -> None:
     assert published_update() == UNKNOWN
 
 
-def test_published_update_now() -> None:
-    publish(datetime.now().astimezone().timestamp() + 3600)
+@pytest.mark.parametrize(
+    ("hour", "prefix"), [(15, "at 16:10:00"), (23, "2026-12-06 at 00:10:00")]
+)
+def test_published_update_now(mocker: MockerFixture, hour: int, prefix: str) -> None:
+    now = NOW.replace(hour=hour)
+    clock = mocker.patch("epiframe.service.status_console.datetime")
+    clock.now.return_value = now
+    publish((now + timedelta(hours=1)).timestamp())
 
-    assert published_update().startswith("at ")
+    assert published_update() == f"{prefix}\nin 1 hours 0 mins 0 secs"
 
 
 def test_status_lines() -> None:
