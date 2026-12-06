@@ -134,6 +134,7 @@ def _display_settings() -> list[ConfigProperty]:
             )
             for name in SAFE_MARGIN_ENTRIES
         ),
+        ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("max_partial_refreshes", INTEGER, min_value=1, **spi),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("interval_mult", BOOLEAN),

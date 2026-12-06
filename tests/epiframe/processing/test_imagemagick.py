@@ -10,6 +10,7 @@ from PIL import Image
 from pytest_mock import MockerFixture
 
 from epiframe.processing import imagemagick
+from epiframe.processing.orientation import SafeMargins
 from epiframe.processing.imagemagick import (
     CONVERT_OPTIONS,
     GRAY4_DITHERING,
@@ -30,7 +31,7 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
-        self.values = values
+        self.values = {"safe_margin_image": "0"} | values
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -334,3 +335,17 @@ def test_real_comment_and_orientation(tmp_path: Path) -> None:
 
 def test_timeout_default() -> None:
     assert ImageMagick("convert").timeout == imagemagick.TIMEOUT
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_photo_safe_margins(tmp_path, rotation):
+    source = tmp_path / "photo.png"
+    target = tmp_path / "converted.bmp"
+    Image.new("RGB", (100, 100), "black").save(source)
+    margins = SafeMargins(7, 11, 13, 17).stored(rotation)
+    settings = ConvertSettings(80, 60, background="crop", bilevel=False, rotation=rotation, margins=margins)
+    ImageMagick(str(CONVERT)).convert(str(source), str(target), settings)
+    with Image.open(target) as image:
+        assert image.size == (80, 60)
+        assert image.convert("L").point(lambda value: 255 - value).getbbox() == margins.bounds(image.size)
