@@ -79,6 +79,10 @@ HDMI:
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
 - [ ] WebUI on port 80 by the service (no root)
+- [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
+      e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page and
+      `/api/get_diagnostics` show the same; turning SPI off (or a wrong `display`) gives a problem with a hint
+      and exit code 1
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart

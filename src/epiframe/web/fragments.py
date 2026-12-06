@@ -7,9 +7,11 @@ from typing import Any, Self
 
 from flask import Flask, render_template, request
 
+from epiframe.diagnostics.doctor import checked_at, grouped, summary
 from epiframe.service.frame import Frame
 from epiframe.web.api import login_required
 from epiframe.web.context import context
+from epiframe.web.endpoints import diagnose
 from epiframe.web.status import read_status
 
 HTMX_HEADER = "HX-Request"
@@ -127,8 +129,22 @@ def photos() -> Any:
     return render_template("_photos.html", photos=current)
 
 
+@login_required
+def diagnostics() -> Any:
+    """The results of the diagnostics page (the checks run now)."""
+    report = diagnose(context().frame)
+    return render_template(
+        "_diagnostics.html",
+        report=report,
+        groups=grouped(report.results),
+        summary=summary(report),
+        checked=checked_at(report),
+    )
+
+
 def register(app: Flask) -> None:
     """Add the fragments to ``app``."""
     app.add_url_rule("/_status", view_func=status)
     app.add_url_rule("/_photos", view_func=photos)
     app.add_url_rule("/_log", view_func=log)
+    app.add_url_rule("/_diagnostics", view_func=diagnostics)

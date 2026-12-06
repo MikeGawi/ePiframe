@@ -19,6 +19,7 @@ from epiframe.config.manager import ConfigManager
 from epiframe.config.paths import caller_path
 from epiframe.config.property import ConfigError
 from epiframe.core.logs import format_duration, get_logger, setup_logging
+from epiframe.diagnostics.doctor import Doctor
 from epiframe.display.base import DisplayError
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
@@ -135,6 +136,11 @@ TOOLS: dict[str, tuple[Tool, str]] = {
         "test the OpenWeather API key and coordinates",
     ),
     "test-web": (web_test, "check the WebUI address and port, then serve the WebUI"),
+    "doctor": (
+        lambda config: Doctor(config).run(),
+        "check the frame (display, photos, network, power, service) and show how"
+        " to fix the problems",
+    ),
 }
 
 

@@ -11,6 +11,7 @@ through ``sudo -n`` (never asks), allowed without a password by the sudoers rule
 of the installer (``/etc/sudoers.d/epiframe``).
 """
 
+import enum
 import os
 import shutil
 import subprocess
@@ -22,12 +23,18 @@ from epiframe.core.logs import get_logger
 
 PROC_DIR = Path("/proc")
 THERMAL_FILE = Path("/sys/class/thermal/thermal_zone0/temp")
+DEV_DIR = Path("/dev")
 
 KIBIBYTE = 1024
 
 SERVICE = "ePiframe.service"
 SYSTEMCTL = "systemctl"
+TIMEDATECTL = "timedatectl"
+VCGENCMD = "vcgencmd"
 COMMAND_TIMEOUT = 30
+# where the system tools are, also for users whose PATH lacks the sbin folders
+SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+YES_NO = {"yes": True, "no": False}
 
 log = get_logger("system")
 
@@ -158,6 +165,93 @@ def temperature(path: Path = THERMAL_FILE) -> float | None:
 
 def fahrenheit(celsius: float) -> float:
     return celsius * 1.8 + 32
+
+
+def tool(name: str) -> str | None:
+    """The path of the system tool ``name``, ``None`` if it isn't installed."""
+    search = os.pathsep.join(filter(None, (os.environ.get("PATH"), SYSTEM_PATH)))
+    return shutil.which(name, path=search)
+
+
+def output(command: list[str]) -> str | None:
+    """The output of ``command``, ``None`` if it can't run or fails."""
+    try:
+        result = subprocess.run(  # noqa: S603 - argument list, no shell
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=COMMAND_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def systemd_property(name: str, unit: str | None = None) -> str | None:
+    """A property of the systemd ``unit`` (of systemd itself without one),
+    ``None`` without systemd."""
+    command = [SYSTEMCTL, "show", "--property", name, "--value"]
+    text = output(command + ([unit] if unit else []))
+    return None if text is None else text.strip()
+
+
+def clock_synchronized() -> bool | None:
+    """Whether the clock is synchronised over the network (NTP); ``None`` if
+    systemd can't tell."""
+    command = [TIMEDATECTL, "show", "--property", "NTPSynchronized", "--value"]
+    return YES_NO.get((output(command) or "").strip())
+
+
+class Throttling(enum.IntFlag):
+    """Bits of ``vcgencmd get_throttled`` (Raspberry Pi firmware): the state now;
+    the same bits shifted by :data:`SINCE_BOOT` tell what happened since boot."""
+
+    UNDER_VOLTAGE = 0x1
+    CAPPED = 0x2  # ARM frequency capped
+    THROTTLED = 0x4
+    SOFT_LIMIT = 0x8  # soft temperature limit
+
+
+SINCE_BOOT = 16
+THROTTLING_BITS = 0xF
+
+
+@dataclass(frozen=True)
+class Throttled:
+    """Under-voltage and throttling of a Raspberry Pi."""
+
+    now: Throttling
+    since_boot: Throttling
+
+    @classmethod
+    def parse(cls, text: str) -> "Throttled | None":
+        """From ``throttled=0x50005``; ``None`` for anything else."""
+        name, _, value = text.strip().partition("=")
+        try:
+            flags = int(value, 16)
+        except ValueError:
+            return None
+        if name != "throttled":
+            return None
+        return cls(
+            Throttling(flags & THROTTLING_BITS),
+            Throttling(flags >> SINCE_BOOT & THROTTLING_BITS),
+        )
+
+
+def throttled() -> Throttled | None:
+    """Under-voltage and throttling now and since boot; ``None`` without the
+    Raspberry Pi firmware tools (or no access to them: the ``video`` group)."""
+    path = tool(VCGENCMD)
+    text = output([path, "get_throttled"]) if path else None
+    return None if text is None else Throttled.parse(text)
+
+
+def has_devices(pattern: str, dev_dir: Path = DEV_DIR) -> bool:
+    """Whether a device node matching ``pattern`` exists, e.g. ``i2c-*``."""
+    return any(dev_dir.glob(pattern))
 
 
 def privileged(command: list[str]) -> list[str]:

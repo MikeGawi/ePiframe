@@ -1,0 +1,33 @@
+{#- The results of the diagnostics page, loaded by htmx from /_diagnostics. -#}
+{%- set looks = {
+	"ok": ("success", "bi-check-circle-fill", "OK"),
+	"warning": ("warning", "bi-exclamation-triangle-fill", "Warning"),
+	"error": ("danger", "bi-x-circle-fill", "Problem"),
+	"skipped": ("secondary", "bi-dash-circle", "Doesn't apply"),
+} -%}
+{%- set color, icon, label = looks[report.level] -%}
+<div class="alert alert-{{ color }} d-flex flex-wrap align-items-center gap-2 diagnostics-summary" role="status">
+	<i class="bi {{ icon }}" aria-hidden="true"></i>
+	<span>{{ summary }}</span>
+	<span class="ms-auto small font-monospace">{{ checked }}</span>
+</div>
+{% for group, results in groups %}
+<h2 class="h6 text-body-secondary mt-4 mb-2">{{ group }}</h2>
+<ul class="list-group">
+	{% for result in results %}
+	{%- set color, icon, label = looks[result.level] %}
+	<li class="list-group-item d-flex gap-3 diagnostics-{{ result.level }}">
+		<i class="bi {{ icon }} text-{{ color }}" title="{{ label }}" aria-label="{{ label }}" role="img"></i>
+		<div class="flex-grow-1">
+			<div class="d-flex flex-wrap column-gap-3">
+				<span class="fw-semibold">{{ result.name }}</span>
+				<span class="text-body-secondary text-break">{{ result.message }}</span>
+			</div>
+			{% if result.hint %}
+			<div class="small mt-1"><i class="bi bi-lightbulb me-1" aria-hidden="true"></i>{{ result.hint }}</div>
+			{% endif %}
+		</div>
+	</li>
+	{% endfor %}
+</ul>
+{% endfor %}

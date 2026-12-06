@@ -30,6 +30,7 @@
       * [Unclean stops](#unclean-stops)
       * [Read-only SD card (overlay file system)](#read-only-sd-card-overlay-file-system)
    * [Debugging](#debugging)
+      * [Diagnostics](#diagnostics)
       * [Known issues](#known-issues)
 <!--te-->
 
@@ -354,6 +355,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
 * **Tools** - next photo, restart the service, reboot, power off
+* **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
 * The status bar shows the state of the frame, the next photo change and the system values; light and dark theme (`[Web interface]->dark_theme`)
@@ -373,7 +375,7 @@ The WebUI can be protected with user names and passwords: create users (one or m
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
 * `/api-docs/public` - the same documentation without logging in
@@ -462,6 +464,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 
 * (no command) - changes the photo now: gets, converts and shows the next photo
 * `check-config` - checks the configuration file (and the configuration of the plugins)
+* `doctor` - checks the whole frame (display, photo sources, network, power supply, service) and shows how to fix the problems, see [Diagnostics](#diagnostics)
 * `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
@@ -562,6 +565,7 @@ The boot partition stays read-only when the overlay is turned off. That doesn't 
 ## Debugging
 
 When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the display, the power supply and the internet connection, and try to reboot the device. If that doesn't help:
+* Run `epiframe doctor` (or open *Diagnostics* in the WebUI) and follow the hints of the problems it finds, see [Diagnostics](#diagnostics)
 * Check the log: *Logs* in the WebUI, or the file in `log_files` (`~/ePiframe/logs/ePiframe.log`, DEB package: `/var/lib/epiframe/logs/ePiframe.log`, readable with `sudo`). Errors of the service itself: `journalctl -u ePiframe`
 * [Check the configuration](#configuration)
 * Do a test with `epiframe test` without sending the photo to the display and read the detailed log of what is happening
@@ -569,9 +573,24 @@ When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the 
 * Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
 * Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
 
-If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) with the log.
+If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) with the log and the output of `epiframe doctor`.
 
 **_NOTE_** - Display issues like shadowing or distorted images often come from bad or too weak power supplies, so make sure you provide a stable 5V/3A.
+
+### Diagnostics
+
+`epiframe doctor`, *Diagnostics* in the WebUI and `/api/get_diagnostics` run the same checks. Each one says what it found (OK, a warning or a problem) and, for a warning or a problem, how to fix it; a check that doesn't apply to the frame is skipped (e.g. SPI with an HDMI display, Google Drive when it isn't used, the power supply on a computer that is not a Raspberry Pi). The checks only read: nothing is changed or started.
+
+| Group | Checks |
+|---|---|
+| Configuration | `config.cfg` is valid (as `epiframe check-config`) |
+| Display | the display driver is installed (Waveshare, Pimoroni) or `fbi` (HDMI); SPI is enabled (e-Paper); I2C is enabled (Pimoroni) |
+| Photos | ImageMagick runs; the local folder exists, can be read and has files; every Google Drive folder can be read with the key (without counting the photos) |
+| Network | the internet connection (the address the service checks); the Wi-Fi is connected, the router answers and the signal is good (a warning below -70 dBm, a problem below -80 dBm); [Wi-Fi power saving](#wi-fi-power-saving) is off |
+| System | free space on the disk of the databases (a warning below 1 GiB, a problem below 100 MiB); the clock is synchronised (NTP); no under-voltage or throttling since the system start (`vcgencmd get_throttled`); the CPU temperature (a warning from 70°C, a problem from 80°C); the [hardware watchdog](#hardware-watchdog) is on |
+| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)) |
+
+`epiframe doctor` ends with exit code 1 when it finds a problem (warnings don't count), 0 otherwise. The Internet and Google Drive checks wait for the network: the checks take a few seconds, longer when the frame is offline.
 
 ### Known issues
 

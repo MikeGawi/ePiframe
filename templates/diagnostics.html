@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import loader %}
+{% block title %}Diagnostics{% endblock %}
+{% block content %}
+<div class="diagnostics container py-4">
+	<div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+		<p class="text-body-secondary mb-0">Checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem.</p>
+		<div class="d-flex align-items-center gap-2 ms-auto">
+			{{ loader(32, "Checking the frame…", id="diagnostics-loader", classes="htmx-indicator") }}
+			<button class="btn btn-sm btn-outline-secondary" type="button" id="diagnostics-again"
+				hx-get="{{ url_for('diagnostics') }}" hx-target="#diagnostics"
+				hx-indicator="#diagnostics-loader" hx-disabled-elt="this">
+				<i class="bi bi-arrow-clockwise me-1"></i>Run again
+			</button>
+		</div>
+	</div>
+	<div id="diagnostics" hx-get="{{ url_for('diagnostics') }}" hx-trigger="load">
+		<div class="text-center py-4">{{ loader(64, "Checking the frame…") }}</div>
+	</div>
+</div>
+{% endblock %}

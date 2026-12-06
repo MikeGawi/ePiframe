@@ -31,14 +31,14 @@ from a web interface, a Telegram bot or a REST API.
   filters by date and number of photos.
 * **Weather stamp** from [OpenWeather](https://openweathermap.org/api).
 * **Control from anywhere:**
-  * a web interface with live status, logs, statistics charts, all settings with their help texts, tools and
-    plugin pages, in a light and a dark theme;
+  * a web interface with live status, logs, statistics charts, all settings with their help texts, tools,
+    diagnostics and plugin pages, in a light and a dark theme;
   * a Telegram bot (next photo, current photo, send a photo to show it, and more), limited to your chats;
   * a REST API with API keys and a generated [OpenAPI](https://www.openapis.org/) document, browsable in the web
     interface;
   * the `epiframe` command line.
 * **Autonomous:** runs as a system service that starts on boot and recovers by itself; headless Raspberry Pi OS
-  Lite is enough.
+  Lite is enough. `epiframe doctor` checks the whole frame and tells how to fix what it finds.
 * **Extensible** with [plugins](#plugins): new photo sources, photo pre- and post-processing, API endpoints,
   buttons and pages in the web interface, background threads.
 
@@ -117,6 +117,7 @@ Then:
 ```
 nano ~/ePiframe/config.cfg       # the photo source and the display at least
 epiframe check-config            # check the configuration
+epiframe doctor                  # check the display, photos, network, power supply and service
 epiframe test                    # prepare a photo without the display
 epiframe test-display            # show it on the display
 sudo systemctl start ePiframe    # start the frame (it starts on boot too)
