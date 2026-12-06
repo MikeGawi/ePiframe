@@ -9,6 +9,8 @@ from flask import Response, current_app, jsonify, send_file
 from werkzeug.datastructures import FileStorage
 
 from epiframe.core.media_types import EXTENSION_TO_TYPE, EXTENSIONS
+from epiframe.diagnostics import bundle, doctor
+from epiframe.diagnostics.model import Report
 from epiframe.service.frame import Frame
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
@@ -112,6 +114,40 @@ def get_stats(query: StatsQuery) -> Chart:
     return chart_data(series, query.period, frame.metric)
 
 
+def diagnose(frame: Frame) -> Report:
+    """The checks of ``epiframe doctor`` with the current configuration."""
+    frame.refresh()
+    return doctor.run(frame.config)
+
+
+@api(
+    "Diagnostics",
+    description="Checks the display, the photo sources, the network, the power"
+    " supply and the service, as `epiframe doctor` (takes a few seconds), with"
+    " a hint for every problem.",
+    response=Report,
+)
+def get_diagnostics() -> Report:
+    return diagnose(context().frame)
+
+
+@api(
+    "Support bundle",
+    description="A ZIP file to attach to a GitHub issue: the diagnostics, the"
+    " system, the configuration without secrets and the logs of the last days"
+    " (takes a few seconds).",
+    media_type="application/zip",
+)
+def get_support_bundle() -> Response:
+    frame = context().frame
+    report = diagnose(frame)
+    data = bundle.build(frame.config, frame.plugins.plugins, report)
+    response = Response(data, mimetype="application/zip")
+    name = bundle.file_name(report.time)
+    response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
+
+
 def log_text(frame: Frame) -> str:
     path = Path(frame.config.get("log_files"))
     return path.read_text(errors="replace") if path.is_file() else ""
@@ -203,6 +239,8 @@ ROUTES = (
     Route("/api/get_status", get_status),
     Route("/api/get_stats", get_stats),
     Route("/api/get_log", get_log),
+    Route("/api/get_diagnostics", get_diagnostics),
+    Route("/api/get_support_bundle", get_support_bundle),
     Route("/api/upload_photo", upload_photo, ("POST",)),
     Route("/api/action=<action>", action),
     Route("/api/display_power=", display_power_state),

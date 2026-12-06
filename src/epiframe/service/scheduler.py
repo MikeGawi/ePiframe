@@ -13,9 +13,11 @@ after it (1.x stopped the running one; several requests count as one).
 
 import threading
 from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 
 from epiframe.core.logs import get_logger
 from epiframe.service.frame import Frame, Trigger, timestamp_text
+from epiframe.service.published import publish
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
 IDLE_CHECK = 60  # seconds between the checks out of the working hours
@@ -71,11 +73,22 @@ class PhotoScheduler:
     def run(self) -> None:
         """Wait for the next photo change or a trigger until :meth:`stop`."""
         delay: float | None = INITIAL_DELAY
+        self.announce(INITIAL_DELAY)
         while True:
             stopped, trigger = self.wait(delay if self.scheduled else None)
             if stopped:
                 return
             delay = self.safe_task(trigger)
+
+    def announce(self, delay: float, now: datetime | None = None) -> None:
+        """Set and publish the first photo change, ``delay`` seconds from ``now``
+        (none without the schedule): the WebUI and ``epiframe status`` show it
+        from the start, also while the first photo change runs."""
+        now = now or datetime.now().astimezone()
+        self.frame.next_update = (
+            now + timedelta(seconds=delay) if self.scheduled else None
+        )
+        publish(self.frame.next_update)
 
     def wait(self, timeout: float | None) -> tuple[bool, Trigger | None]:
         """Wait ``timeout`` seconds (``None``: no limit) for a trigger or the stop."""
@@ -101,6 +114,7 @@ class PhotoScheduler:
         if trigger is not None or not self.multiplied():
             changed = self.change(trigger)
         self.frame.schedule_next()
+        publish(self.frame.next_update)  # for epiframe status
         if not changed:
             return IDLE_CHECK
         when = self.frame.next_update

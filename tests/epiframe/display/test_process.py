@@ -1,5 +1,6 @@
 import faulthandler
 import logging
+import os
 import runpy
 import signal
 import subprocess
@@ -18,6 +19,7 @@ from epiframe.display.controller import DisplayController
 from epiframe.display.icons import Icon
 from epiframe.display.process import (
     ERROR_PREFIX,
+    DisplayHung,
     DisplayProcess,
     copy_output,
     error_line,
@@ -28,6 +30,10 @@ from epiframe.display.process import (
 SCRIPT = f"""
 import faulthandler, os, signal, sys, time
 print("2026-11-28 22:10:18 : Sending to display...")
+marker = os.environ.get("HANG_ONCE")
+if marker and not os.path.exists(marker):
+    open(marker, "w").close()
+    os.environ["HANG"] = "1"
 if os.environ.get("HANG"):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     faulthandler.register(signal.SIGUSR1, all_threads=True)
@@ -49,6 +55,7 @@ class Settings:
 
     def __init__(self, *enabled: Icon) -> None:
         self.values = {icon.setting: str(int(icon in enabled)) for icon in Icon}
+        self.values |= {"display_type": "SPI", "display": "epd7in5_V2"}
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -61,7 +68,7 @@ class Settings:
 def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / f"{MODULE}.py").write_text(SCRIPT)
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
-    for name in ("ERROR", "EXIT_CODE", "HANG"):
+    for name in ("ERROR", "EXIT_CODE", "HANG", "HANG_ONCE"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -114,6 +121,27 @@ def test_show_runs_a_process_and_logs_its_output(
     assert {record.name for record in caplog.records} == {"epiframe.display"}
 
 
+def test_icon_changes_get_less_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    # a short refresh, and the photo change waits for the busy icon
+    assert process.ICON_TIMEOUT == process.ICON_LOCK_TIMEOUT + 60 == 120
+    monkeypatch.setenv("HANG", "1")
+    monkeypatch.setattr(process, "ICON_TIMEOUT", 1)
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+
+    with pytest.raises(DisplayError, match=r"hung: stopped after 1 seconds$"):
+        make(Icon.BUSY).change_icons(on=(Icon.BUSY,))
+
+
+def test_icon_changes_never_get_more_than_the_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HANG", "1")
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+
+    with pytest.raises(DisplayError, match=r"hung: stopped after 0.5 seconds$"):
+        make(Icon.BUSY, timeout=0.5).change_icons(on=(Icon.BUSY,))
+
+
 def test_change_icons_arguments(caplog: pytest.LogCaptureFixture) -> None:
     make(Icon.BUSY).change_icons(on=(Icon.ERROR,), off=(Icon.BUSY, Icon.OFFLINE))
 
@@ -162,6 +190,74 @@ def test_a_hung_process_logs_its_stack_and_is_killed(
     # where it hung, from faulthandler
     assert "most recent call first" in logged
     assert f"{MODULE}.py" in logged
+
+
+def test_a_hung_photo_is_tried_again(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("HANG_ONCE", str(tmp_path / "hung"))
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+    display = make(timeout=2)
+
+    display.show(Path("photo.bmp"))
+
+    logged = messages(caplog)
+    assert "Trying the display again..." in logged
+    assert logged[-1].startswith("arguments: ['show'")
+    assert len(display.durations) == 1  # the successful attempt only
+
+
+def test_a_photo_that_hangs_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HANG", "1")
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+    display = make(timeout=0.5)
+
+    with pytest.raises(DisplayHung, match=r"stopped after 0\.5 seconds"):
+        display.show(Path("photo.bmp"))
+
+    assert process.PHOTO_ATTEMPTS == 2
+    assert not display.durations
+
+
+def test_photo_timeout_follows_the_refreshes() -> None:
+    config = Settings()
+    display = DisplayProcess(lambda: config, module=MODULE)
+
+    # nothing measured yet: the full time
+    assert display.photo_timeout() == process.TIMEOUT
+    display.durations.extend([10, 25, 12])
+    # five times the longest
+    assert display.photo_timeout() == 125
+    display.durations.clear()
+    display.durations.append(3)
+    assert display.photo_timeout() == process.MIN_TIMEOUT == 120
+    display.durations.append(200)
+    assert display.photo_timeout() == process.TIMEOUT
+    # the last ten only: a full refresh among them (full_refresh_every)
+    display.durations.extend([5] * 10)
+    assert display.photo_timeout() == process.MIN_TIMEOUT
+
+
+def test_photo_timeout_after_a_change_of_the_display() -> None:
+    config = Settings()
+    display = DisplayProcess(lambda: config, module=MODULE)
+    display.photo_timeout()
+    display.durations.append(10)
+    config.values["display"] = "epd13in3E"
+
+    assert display.photo_timeout() == process.TIMEOUT
+    assert not display.durations
+
+
+def test_show_measures_the_refresh() -> None:
+    display = make()
+
+    display.show(Path("photo.bmp"))
+
+    (duration,) = display.durations
+    assert 0 < duration < 60
 
 
 def test_a_hung_process_that_ends_after_the_stack_signal(
@@ -219,11 +315,20 @@ def stack_dumps(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 @pytest.fixture
+def priorities(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """``os.nice``: the tests keep their priority."""
+    mock = MagicMock()
+    monkeypatch.setattr(os, "nice", mock)
+    return mock
+
+
+@pytest.fixture
 def controller(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     handlers: MagicMock,
     stack_dumps: MagicMock,
+    priorities: MagicMock,
 ) -> Iterator[MagicMock]:
     """The display controller class, for the frame in ``tmp_path``."""
     monkeypatch.setattr(paths, "CONFIG_FILE", str(tmp_path / "config.cfg"))
@@ -234,7 +339,10 @@ def controller(
 
 
 def test_main_show(
-    controller: MagicMock, handlers: MagicMock, stack_dumps: MagicMock
+    controller: MagicMock,
+    handlers: MagicMock,
+    stack_dumps: MagicMock,
+    priorities: MagicMock,
 ) -> None:
     assert process.main(["show", "/frame/photo.bmp"]) == 0
 
@@ -245,6 +353,19 @@ def test_main_show(
     handlers.assert_called_once_with(signal.SIGTERM, signal.SIG_IGN)
     # a hung refresh logs its stack when the service asks
     stack_dumps.assert_called_once_with(signal.SIGUSR1, all_threads=True)
+    # a driver waiting for the panel in a loop doesn't starve the service
+    priorities.assert_called_once_with(process.NICE)
+    assert process.NICE == 10
+
+
+def test_main_without_lower_priority(
+    controller: MagicMock, priorities: MagicMock
+) -> None:
+    priorities.side_effect = PermissionError("not allowed")
+
+    assert process.main(["show", "/frame/photo.bmp"]) == 0
+
+    controller.return_value.show.assert_called_once()
 
 
 def test_main_icons(controller: MagicMock) -> None:
@@ -253,7 +374,7 @@ def test_main_icons(controller: MagicMock) -> None:
     assert process.main(arguments) == 0
 
     controller.return_value.change_icons.assert_called_once_with(
-        [Icon.BUSY], [Icon.ERROR, Icon.OFFLINE]
+        [Icon.BUSY], [Icon.ERROR, Icon.OFFLINE], lock_timeout=60
     )
 
 

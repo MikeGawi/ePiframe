@@ -1,0 +1,8 @@
+{#- The Run again button of the diagnostics page: disabled until the checks have
+run once; the results replace it with an enabled one (oob). -#}
+<button class="btn btn-sm btn-outline-secondary" type="button" id="diagnostics-again"
+	hx-get="{{ url_for('diagnostics') }}" hx-target="#diagnostics"
+	hx-indicator="#diagnostics-loader" hx-disabled-elt="this"
+	{{- ' hx-swap-oob="true"' | safe if oob }}{{ ' disabled' if not enabled }}>
+	<i class="bi bi-arrow-clockwise me-1"></i>Run again
+</button>

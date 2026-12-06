@@ -1,6 +1,6 @@
 """The ePiframe service (``epiframe service``).
 
-It runs in the foreground (systemd ``Type=simple``, or a terminal for tests) and
+It runs in the foreground (systemd ``Type=notify``, or a terminal for tests) and
 stops cleanly on SIGTERM or Ctrl+C. Its threads:
 
 - the photo scheduler (:mod:`epiframe.service.scheduler`), which runs
@@ -12,13 +12,24 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   of the display between refreshes;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
-- the internet connection check for the offline status icon;
+- the internet connection check (every minute): it logs the changes, shows the
+  offline status icon (if enabled) and restarts the Wi-Fi of a frame that lost
+  its connection (:mod:`epiframe.service.recovery`);
 - the background indexing: when a full scan of the local folder or a full
   listing of Google Drive is due, it runs ``epiframe index`` at a low priority
   (photo changes meanwhile use the photos indexed so far); the job has no time
   limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
   and resumes (local folder) or starts over (Drive) later;
-- the service threads of the plugins (``Plugin.service_thread``).
+- the service threads of the plugins (``Plugin.service_thread``);
+- the systemd watchdog (:mod:`epiframe.service.watchdog`, when the unit asks
+  for it): it tells systemd that the service is alive only while :meth:`Service.health`
+  finds its threads running and no photo change hanging past its time limits,
+  so systemd restarts a service that stopped working.
+
+The whole service (not ``epiframe service web`` / ``telegram``) finds an unclean
+stop of its last run when it starts (:mod:`epiframe.service.unclean`: a power
+cut, a hang, a crash): it logs a warning, shows it in the status bar of the WebUI
+and checks its databases.
 
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
 error after a failed one (until a photo is shown), offline while the internet
@@ -33,6 +44,7 @@ the bot (photo changes then only on request).
 ``ePiframe_service.py`` process on the machine when it started.
 """
 
+import faulthandler
 import signal
 import sys
 import threading
@@ -46,14 +58,33 @@ from epiframe.bot.telegram import TelegramBot
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
 from epiframe.core.logs import get_logger, setup_logging
-from epiframe.core.network import check_internet
+from epiframe.core.network import (
+    CONNECTIVITY_TIMEOUT,
+    CONNECTIVITY_URL,
+    check_internet,
+)
+from epiframe.core.releases import ReleaseCheck
 from epiframe.display.icons import Icon
-from epiframe.display.process import DisplayProcess, PhotoDisplay
+from epiframe.display.process import (
+    ICON_TIMEOUT,
+    PHOTO_TIME_LIMIT,
+    DisplayProcess,
+    PhotoDisplay,
+)
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
+from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
-from epiframe.service.refresh import Refresher
+from epiframe.service.recovery import NetworkRecovery, RecoverySettings
+from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
 from epiframe.service.scheduler import PREFIX, PhotoScheduler
+from epiframe.service.watchdog import (
+    READY,
+    STOPPING,
+    Watchdog,
+    notify,
+    watchdog_interval,
+)
 from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
@@ -64,13 +95,20 @@ RETRY = 60  # seconds between the checks / start attempts of the WebUI and the b
 WEB_POLL = 0.5  # seconds: how fast the WebUI server notices the stop
 STOP_TIMEOUT = 10  # seconds to wait for the threads when stopping
 NETWORK_CHECK = 60  # seconds between the internet connection checks
-NETWORK_TIMEOUT = 10  # seconds
-# answers with an empty page (HTTP 204), made for connection checks
-NETWORK_URL = "https://connectivitycheck.gstatic.com/generate_204"
+NETWORK_TIMEOUT = CONNECTIVITY_TIMEOUT
+NETWORK_URL = CONNECTIVITY_URL
 INDEX_CHECK = 60  # seconds between the checks for a due full scan
+RELEASE_CHECK = 3600  # seconds between the looks whether a release check is due
 INDEX_RETRY = 600  # seconds after a failed background indexing
 INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
 INDEX_NICE = 19  # its priority: the lowest
+# seconds a photo change may take on top of the slide interval (the time limit of
+# the update) before the watchdog calls the service unhealthy: stopping the update,
+# then the display processes (busy icon, the photo with its second attempt, error
+# icon), each stopped after its own time limit, and a margin
+UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 2 * ICON_TIMEOUT + PHOTO_TIME_LIMIT + 300
+# the threads that run until the stop: one that ends is a bug (plugin threads may end)
+ESSENTIAL_THREADS = ("scheduler", "indexer", "stats", "web", "telegram", "network")
 
 STARTED = PREFIX + "STARTED"
 STOPPED = PREFIX + "STOPPED"
@@ -127,6 +165,11 @@ class Service:
         self.threads: list[threading.Thread] = []
         self.bot: TelegramBot | None = None
         self.online: bool | None = None  # unknown until checked
+        self.offline_icon: bool | None = None  # unknown until shown or hidden
+        self.recovery = NetworkRecovery(self.stopping.wait)
+        self.releases = ReleaseCheck()
+        # monotonic time by which the running photo change should end
+        self.update_deadline: float | None = None
 
     def trigger(self, trigger: Trigger) -> None:
         self.scheduler.trigger(trigger)
@@ -136,8 +179,13 @@ class Service:
     def start_update(self, arguments: Sequence[str]) -> None:
         """Run the update (``epiframe prepare``) with ``arguments`` and show the
         photo; an update that hangs is stopped after the slide interval."""
-        self.icons(on=(Icon.BUSY,))
-        self.updated(self.refresher.run(arguments, self.frame.slide_interval))
+        interval = self.frame.slide_interval
+        self.update_deadline = time.monotonic() + interval + UPDATE_EXTRA
+        try:
+            self.icons(on=(Icon.BUSY,))
+            self.updated(self.refresher.run(arguments, interval))
+        finally:
+            self.update_deadline = None
 
     def updated(self, code: int | None) -> None:
         """Show the photo prepared by the update that ended with exit ``code``."""
@@ -175,6 +223,7 @@ class Service:
 
     def start(self) -> None:
         log.info(STARTED)
+        self.check_last_stop()
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
@@ -184,8 +233,36 @@ class Service:
         if self.parts.telegram:
             self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
         self._spawn("network", self.watch_network)
+        self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):
             self._spawn(f"plugin {plugin.folder}", self._plugin_target(plugin))
+        notify(READY)
+        interval = watchdog_interval()
+        if interval is not None:
+            watchdog = Watchdog(interval, self.health, self.stopping)
+            self._spawn("watchdog", watchdog.run)
+
+    def health(self, now: float | None = None) -> str | None:
+        """``None`` if the service works, otherwise what is wrong."""
+        if self.stopping.is_set():
+            return None
+        stopped = self._stopped_threads()
+        if stopped:
+            return f"the {stopped[0]} thread stopped"
+        return "a photo change runs past its time limit" if self._late(now) else None
+
+    def _late(self, now: float | None) -> bool:
+        """Whether the running photo change should have ended before ``now``."""
+        deadline = self.update_deadline
+        return deadline is not None and (now or time.monotonic()) > deadline
+
+    def _stopped_threads(self) -> list[str]:
+        """The names of the essential threads that are not running."""
+        return [
+            thread.name
+            for thread in self.threads
+            if thread.name in ESSENTIAL_THREADS and not thread.is_alive()
+        ]
 
     def stop(self) -> None:
         """Ask the service to stop (safe in a signal handler)."""
@@ -194,6 +271,7 @@ class Service:
     def shutdown(self) -> None:
         """Stop the threads; wait :data:`STOP_TIMEOUT` seconds at most."""
         self.stopping.set()
+        notify(STOPPING)
         self.scheduler.stop()
         self.refresher.stop()  # the scheduler may wait for it
         self.indexer.stop()
@@ -202,7 +280,29 @@ class Service:
         running = self._join()
         if running:
             log.warning(f"Threads still running when stopping: {', '.join(running)}")
+        self._safe_marker(unclean.stopped)
         log.info(STOPPED)
+
+    def check_last_stop(self) -> None:
+        """Mark the start; after an unclean stop check the databases."""
+        self._safe_marker(self._check_last_stop)
+
+    def _safe_marker(self, action: Callable[[], object]) -> None:
+        """Run ``action`` on the marker (the whole service only); errors are
+        logged."""
+        if self.parts != PARTS[None]:
+            return
+        try:
+            action()
+        except Exception as error:  # never stops the service
+            log.error(f"Error checking the stops of the service! {error}")
+
+    def _check_last_stop(self) -> None:
+        if unclean.started() is not None:
+            config = self.frame.config
+            unclean.check_databases(
+                (config.get("photo_db_file"), self.frame.stats_file)
+            )
 
     def _join(self) -> list[str]:
         """Wait for the threads; return the names of those still running."""
@@ -253,7 +353,7 @@ class Service:
 
     def watch_network(self) -> None:
         """Check the internet connection every :data:`NETWORK_CHECK` seconds
-        (if the offline icon is enabled) until the stop."""
+        until the stop."""
         while not self.stopping.is_set():
             try:
                 self.check_network()
@@ -262,21 +362,52 @@ class Service:
             self.stopping.wait(NETWORK_CHECK)
 
     def check_network(self) -> None:
-        """Turn the offline icon on or off when the connection changes."""
+        """Log the connection changes, show the offline icon and let the network
+        recovery act."""
         self.frame.refresh()
-        if not self.frame.config.getint(Icon.OFFLINE.setting):
-            self.online = None  # checked again once enabled
-            return
         error = check_internet(NETWORK_URL, NETWORK_TIMEOUT)
-        if (error is None) == self.online:
+        online = error is None
+        if online != self.online:
+            if not online:
+                log.warning(f"{OFFLINE} {error}")
+            elif self.online is not None:  # not on the first check
+                log.info(ONLINE)
+            self.online = online
+        self.show_offline_icon()
+        config = self.frame.config
+        settings = RecoverySettings(
+            enabled=bool(config.getint("network_recovery")),
+            minutes=config.getint("network_recovery_after"),
+            reboot=bool(config.getint("network_reboot")),
+        )
+        self.recovery.check(online, settings)
+
+    def watch_releases(self) -> None:
+        """Check for a new ePiframe release once a day (``check_new_version``)
+        until the stop."""
+        while not self.stopping.is_set():
+            try:
+                self.frame.refresh()
+                if self.frame.config.getint("check_new_version"):
+                    self.releases.run()
+            except Exception as error:
+                log.error(f"Error checking for a new ePiframe version! {error}")
+            self.stopping.wait(RELEASE_CHECK)
+
+    def show_offline_icon(self) -> None:
+        """Turn the offline icon on or off when the connection changes (if it is
+        enabled)."""
+        if not self.frame.config.getint(Icon.OFFLINE.setting):
+            self.offline_icon = None  # shown or hidden again once enabled
             return
-        self.online = error is None
-        if self.online:
-            log.info(ONLINE)
-            self.icons(off=(Icon.OFFLINE,))
-        else:
-            log.warning(f"{OFFLINE} {error}")
+        offline = not self.online
+        if offline == self.offline_icon:
+            return
+        self.offline_icon = offline
+        if offline:
             self.icons(on=(Icon.OFFLINE,))
+        else:
+            self.icons(off=(Icon.OFFLINE,))
 
     def run_indexing(self) -> None:
         """Run the background indexing when a full scan is due, until the stop."""
@@ -357,5 +488,8 @@ def run(part: str | None = None) -> int:
     # a terminal shows the log too; under systemd only the file gets it
     setup_logging(service.frame.config.get("log_files"), console=sys.stdout.isatty())
     handle_signals(service)
+    # a fatal signal (SIGABRT of the systemd watchdog, a crash of a native
+    # library) writes the stack of every thread to stderr: the journal
+    faulthandler.enable(all_threads=True)
     service.run()
     return 0

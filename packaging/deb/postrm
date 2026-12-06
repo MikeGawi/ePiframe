@@ -2,7 +2,7 @@
 # ePiframe DEB package: runs after dpkg removed the files.
 #
 # remove: the generated files in /opt/epiframe (venv, uv) and the Wi-Fi power
-# saving setting of postinst go, the configuration
+# saving and hardware watchdog settings of postinst go, the configuration
 # and the data stay; purge: /etc/epiframe, /var/lib/epiframe (photos, logs,
 # plugins, users) and /var/cache/epiframe go too. The epiframe user stays.
 set -e
@@ -12,6 +12,7 @@ case "$1" in
 		rm -rf /opt/epiframe/.venv /opt/epiframe/bin
 		rmdir --ignore-fail-on-non-empty /opt/epiframe 2> /dev/null || true
 		rm -f /etc/NetworkManager/conf.d/99-epiframe-wifi-powersave.conf
+		rm -f /etc/systemd/system.conf.d/99-epiframe-watchdog.conf
 		if [ -d /run/systemd/system ]; then
 			systemctl daemon-reload || true
 		fi

@@ -1,12 +1,16 @@
 import logging
 import threading
 from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
+from epiframe.config import paths
 from epiframe.service import scheduler as scheduler_module
 from epiframe.service.frame import Frame, Trigger, timestamp_text
+from epiframe.service.published import read_published
 from epiframe.service.scheduler import (
     IDLE_CHECK,
     MULTIPLIED,
@@ -80,6 +84,63 @@ def test_task_changes_the_photo(
     assert STARTING in messages(caplog)
     assert scheduler.frame.next_update is not None
     assert messages(caplog)[-1].endswith(timestamp_text(scheduler.frame.next_update))
+
+
+def test_task_publishes_the_next_change(make_scheduler: MakeScheduler) -> None:
+    Path(paths.STATUS_FILE).parent.mkdir()  # the runtime folder of the service
+    scheduler = make_scheduler()
+
+    scheduler.task()
+
+    published = read_published()
+    assert published is not None
+    assert published.next_update is not None
+    assert scheduler.frame.next_update is not None
+    assert published.next_update.timestamp() == pytest.approx(
+        scheduler.frame.next_update.timestamp()
+    )
+
+
+def test_announce_publishes_the_first_change(make_scheduler: MakeScheduler) -> None:
+    Path(paths.STATUS_FILE).parent.mkdir()
+    scheduler = make_scheduler()
+    now = datetime(2026, 12, 5, 18, 46, 20).astimezone()
+
+    scheduler.announce(10, now)
+
+    # epiframe status knows the service runs while the first change runs
+    expected = now + timedelta(seconds=10)
+    assert scheduler.frame.next_update == expected
+    published = read_published()
+    assert published is not None
+    assert published.next_update == expected
+
+
+def test_announce_without_the_schedule(make_scheduler: MakeScheduler) -> None:
+    Path(paths.STATUS_FILE).parent.mkdir()
+    scheduler = make_scheduler(scheduled=False)
+
+    scheduler.announce(10)
+
+    assert scheduler.frame.next_update is None
+    published = read_published()
+    assert published is not None
+    assert published.next_update is None
+
+
+def test_run_announces_the_first_change(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    Path(paths.STATUS_FILE).parent.mkdir()
+    scheduler = make_scheduler()
+    scheduler.stop()
+
+    scheduler.run()
+
+    published = read_published()
+    assert published is not None
+    assert published.next_update is not None
+    assert starts == []
 
 
 def test_trigger_arguments(make_scheduler: MakeScheduler, starts: Starts) -> None:

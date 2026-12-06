@@ -200,9 +200,11 @@ def check(
     drive: Drive,
     folders: Sequence[str],
     key: ServiceAccountKey,
-    extensions: Collection[str] = EXTENSIONS,
+    extensions: Collection[str] | None = EXTENSIONS,
 ) -> SetupReport:
-    """Check that every folder can be read and count what is directly in it."""
+    """Check that every folder can be read and count what is directly in it
+    (``extensions``: the photos; ``None``: nothing is counted, a big folder
+    takes long to list)."""
     results: list[FolderCheck] = []
     try:
         for folder in folders:
@@ -213,7 +215,10 @@ def check(
 
 
 def _check_folder(
-    drive: Drive, folder: str, key: ServiceAccountKey, extensions: Collection[str]
+    drive: Drive,
+    folder: str,
+    key: ServiceAccountKey,
+    extensions: Collection[str] | None,
 ) -> FolderCheck:
     data = _folder_data(drive, folder)
     if data is None:
@@ -224,6 +229,8 @@ def _check_folder(
     name = data.get("name", "")
     if data.get("mimeType") != FOLDER_TYPE or data.get("trashed"):
         return FolderCheck(folder, name, problem="Not a folder (or in the trash).")
+    if extensions is None:
+        return FolderCheck(folder, name)
     return FolderCheck(folder, name, *_count(drive, folder, extensions))
 
 

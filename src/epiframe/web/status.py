@@ -3,7 +3,9 @@
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from epiframe.core import system
+from epiframe.core import releases, system
+from epiframe.core.releases import Release
+from epiframe.service import unclean
 from epiframe.service.frame import Frame
 from epiframe.update.sources import indexing_text
 from epiframe.version import VERSION
@@ -74,10 +76,38 @@ class Status:
             "Background photo indexing (a full scan of a big library), empty: none"
         ),
     )
+    unclean: str = field(
+        default="",
+        metadata=doc(
+            "The last unclean stop of the service in the last 7 days (a power cut,"
+            " a hang or a crash), e.g. Power cut or hang before 2026-12-04 15:14;"
+            " empty: none"
+        ),
+    )
+    new_version: str = field(
+        default="",
+        metadata=doc(
+            "A newer ePiframe release, e.g. v2.1.0 (checked once a day,"
+            " check_new_version); empty: none"
+        ),
+    )
+    new_version_url: str = field(
+        default="",
+        metadata=doc("The page of the newer release on GitHub; empty: none"),
+    )
 
 
-def read_status(frame: Frame) -> Status:
-    """The status now (``-`` for what can't be read)."""
+def new_version(frame: Frame) -> Release | None:
+    """The newer release the service found (if it looks for them)."""
+    if not frame.config.getint("check_new_version"):
+        return None
+    return releases.new_release()
+
+
+def read_status(frame: Frame, next_update: str | None = None) -> Status:
+    """The status now (``-`` for what can't be read); ``next_update``: the text
+    of the next photo change (default: the one of ``frame``)."""
+    release = new_version(frame)
     return Status(
         converted=frame.modified("thumb_photo_convert_filename"),
         original=frame.modified("thumb_photo_download_name"),
@@ -86,8 +116,15 @@ def read_status(frame: Frame) -> Status:
         service=service_text(system.service_running()),
         state=frame.state,
         temp=temperature_text(system.temperature(), frame.metric),
-        update=frame.next_update_text(),
+        update=frame.next_update_text() if next_update is None else next_update,
         uptime=uptime_text(system.uptime()),
         version=VERSION,
         indexing=indexing_text(frame.config.get("photo_db_file")),
+        unclean=unclean_text(unclean.last_unclean()),
+        new_version=release.tag if release else "",
+        new_version_url=release.url if release else "",
     )
+
+
+def unclean_text(last: unclean.Unclean | None) -> str:
+    return last.text() if last else ""

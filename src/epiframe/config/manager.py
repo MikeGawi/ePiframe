@@ -81,6 +81,15 @@ def _general_settings() -> list[ConfigProperty]:
         ConfigProperty("log_files", not_empty=False),
         ConfigProperty("convert_bin_path", PropertyType.FILE),
         ConfigProperty("fbi_bin_path", PropertyType.FILE),
+        ConfigProperty("network_recovery", BOOLEAN),
+        ConfigProperty(
+            "network_recovery_after",
+            INTEGER,
+            dependency="network_recovery",
+            min_value=1,
+        ),
+        ConfigProperty("network_reboot", BOOLEAN, dependency="network_recovery"),
+        ConfigProperty("check_new_version", BOOLEAN),
     ]
 
 

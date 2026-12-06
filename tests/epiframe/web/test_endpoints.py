@@ -1,3 +1,5 @@
+import json
+import time
 from datetime import timedelta
 from http import HTTPStatus
 from io import BytesIO
@@ -8,9 +10,11 @@ import pytest
 from flask.testing import FlaskClient
 from PIL import Image
 
+from epiframe.config import paths
 from epiframe.core import system
 from epiframe.core.system import Memory, Usage
 from epiframe.photos.index import PhotoIndex
+from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
 from epiframe.sources.local import (
     FOLDER_KEY,
@@ -153,7 +157,66 @@ def test_get_status(client: FlaskClient, frame: Frame, check: Checker) -> None:
         "uptime": "up 1 day",
         "version": VERSION,
         "indexing": "",
+        "unclean": "",
+        "new_version": "",
+        "new_version_url": "",
     }
+
+
+def save_release(tag: str, version: str = VERSION) -> None:
+    url = f"https://github.com/MikeGawi/ePiframe/releases/tag/{tag}"
+    Path(paths.RELEASE_FILE).write_text(
+        json.dumps(
+            {"version": version, "checked": 1, "newest": {"tag": tag, "url": url}}
+        )
+    )
+
+
+def test_status_shows_a_new_version(client: FlaskClient) -> None:
+    save_release("v9.0.0")
+
+    status = client.get("/api/get_status").json
+    page = client.get("/_status").text
+
+    assert status is not None
+    assert status["new_version"] == "v9.0.0"
+    assert status["new_version_url"].endswith("/releases/tag/v9.0.0")
+    assert (
+        f'<a href="{status["new_version_url"]}" target="_blank" rel="noopener">'
+        "v9.0.0 available</a>"
+    ) in page
+
+
+def test_status_without_the_version_check(make_web: MakeWeb) -> None:
+    save_release("v9.0.0")
+    client = make_web(check_new_version="0").app.test_client()
+
+    status = client.get("/api/get_status").json
+
+    assert status is not None
+    assert status["new_version"] == ""
+    assert "Update:" not in client.get("/_status").text
+
+
+def test_status_ignores_a_check_of_another_version(client: FlaskClient) -> None:
+    save_release("v9.0.0", version="v1.0.0")
+
+    status = client.get("/api/get_status").json
+
+    assert status is not None
+    assert status["new_version"] == ""
+
+
+def test_status_shows_an_unclean_stop(client: FlaskClient) -> None:
+    unclean.started(boot="a")
+    unclean.started(boot="b", now=time.time())  # no stop before another boot
+
+    status = client.get("/api/get_status").json
+    page = client.get("/_status").text
+
+    assert status is not None
+    assert status["unclean"].startswith("Power cut or hang before ")
+    assert f'<dd class="unclean text-warning">{status["unclean"]}</dd>' in page
 
 
 def test_status_shows_the_background_indexing(

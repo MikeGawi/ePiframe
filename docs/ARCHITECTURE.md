@@ -1,0 +1,224 @@
+# ePiframe architecture
+
+How ePiframe works inside: the service and its threads, a photo change from the schedule to the panel, the
+background indexing, the display, the files and where the plugins come in. For contributors, plugin authors and
+anybody who wants to know why the frame does what it does. Using the frame is described in
+[INSTALL.md](../INSTALL.md), the development setup in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Overview
+
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
+	<img src="assets/architecture-light.svg" alt="ePiframe overview: people use the WebUI, the REST API and the Telegram bot of the ePiframe service; its photo scheduler runs a photo update process that syncs the photo index with the local folder and Google Drive, downloads the photo and adds the weather stamp; then a display process refreshes the e-Paper or HDMI display; a background indexing process does the full scans of the sources">
+</picture>
+
+The frame is one systemd service (`epiframe service`, unit `ePiframe.service`). It does the slow and risky
+work in short-lived child processes, so a hang or a crash there never takes the service down:
+
+* a **photo update** (`epiframe prepare`) for every photo change: syncs the photo index with the sources,
+  picks, fetches and converts the next photo;
+* a **display process** (`python -m epiframe.display.process`) for every change of the display: the photo and
+  the status icons;
+* the **background indexing** (`epiframe index`) when a full scan of a source is due.
+
+The service copies their output into its own log (`logs/ePiframe.log`), so one process writes and rotates it.
+Manual commands (`epiframe`, `epiframe test`, `epiframe test-display`, ...) run the same code in the terminal.
+
+The picture is made with [archify](https://github.com/tt-a1i/archify) from
+[`docs/diagrams/overview.architecture.json`](diagrams/overview.architecture.json) (see
+[CONTRIBUTING.md](../CONTRIBUTING.md#documentation)); the other diagrams are [Mermaid](https://mermaid.js.org/)
+in this file.
+
+## The service
+
+`epiframe service` ([`service/daemon.py`](../src/epiframe/service/daemon.py)) starts its threads and waits
+for SIGTERM (or Ctrl+C):
+
+```mermaid
+flowchart LR
+    web["web thread<br/>WebUI + REST API"] -->|next photo| scheduler["scheduler thread"]
+    telegram["telegram thread<br/>bot"] -->|next photo| scheduler
+    scheduler -->|epiframe prepare| update(["photo update"])
+    scheduler -->|photo, icons| display(["display process"])
+    network["network thread<br/>internet check"] -->|offline icon| display
+    indexer["indexer thread"] -->|epiframe index, nice 19| indexing(["background indexing"])
+```
+
+Rectangles are threads of the service, rounded boxes its child processes; the other threads are in the table.
+
+| Thread | What it does |
+|---|---|
+| `scheduler` | Changes the photo every slide interval within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
+| `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
+| `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
+| `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
+| `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
+| `indexer` | Starts the background indexing when a full scan is due (see below). |
+| `releases` | Looks for a new ePiframe release once a day (`check_new_version`). ([`core/releases.py`](../src/epiframe/core/releases.py)) |
+| `plugin <folder>` | The `service_thread` of each plugin that has one. |
+| `watchdog` | Only under systemd: tells systemd the service is alive while the other threads run and no photo change hangs past its time limit, so systemd restarts a stuck service. ([`watchdog.py`](../src/epiframe/service/watchdog.py)) |
+
+The WebUI and the bot threads read the configuration every minute: they start once enabled, and a failed start
+(e.g. the port is taken) is tried again a minute later. `epiframe service web` / `epiframe service telegram`
+runs only that part. At the start the service also finds an unclean stop of its last run and checks its
+databases ([`unclean.py`](../src/epiframe/service/unclean.py), [Unclean stops](../INSTALL.md#unclean-stops)).
+It publishes its state for `epiframe status` in `/run/epiframe/status.json` (RAM).
+
+## A photo change
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as scheduler thread
+    participant U as photo update<br/>(epiframe prepare)
+    participant I as photo index<br/>(photos.db)
+    participant Src as sources<br/>(folder, Drive, plugins)
+    participant D as display process
+    S->>D: busy icon (partial refresh)
+    S->>U: start, time limit = slide interval
+    U->>U: PID file, verify the configuration
+    U->>Src: incremental scan / Drive changes / plugin source_photos
+    Src-->>I: new, changed and removed photos
+    U->>I: filter, pick (random or next), mark shown
+    U->>Src: fetch the photo (copy / download / plugin fetch_photo)
+    U->>U: auto-orient, preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U-->>S: exit code 0, photo.bmp ready
+    S->>D: show photo.bmp
+    D->>D: display lock, init, full refresh, sleep
+    Note over S,D: on a failure: error icon instead, the photo on the panel stays
+```
+
+1. The scheduler ([`daemon.py`](../src/epiframe/service/daemon.py) `start_update`) shows the busy icon and
+   starts `python -P -m epiframe prepare` ([`refresh.py`](../src/epiframe/service/refresh.py)). An update
+   that runs longer than the slide interval is stopped (SIGINT, then SIGKILL).
+2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
+   show "Busy" while it exists) and verifies the configuration.
+3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
+   incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
+   `source_photos` of the plugins. A full scan that is due is left to the background indexing.
+4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
+   one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)).
+5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
+   ([`update/fetch.py`](../src/epiframe/update/fetch.py)). A photo that can't be fetched is skipped, three
+   tries at most. The hot word of the photo's description sets how much longer it stays.
+6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
+   orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
+   [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)), the plugins'
+   `postprocess_photo`, the weather stamp ([`weather/`](../src/epiframe/weather/)).
+7. The service shows the converted photo through a display process, which also ends the busy and the error
+   icons. A failed update shows the error icon instead and leaves the last photo on the panel.
+
+Manual `epiframe` (no command) does all of it in one process, including the display; `epiframe test` stops
+before the display.
+
+## Background indexing
+
+A full scan of the local folder (or a full listing of Google Drive) takes minutes for a library of hundreds of
+thousands of photos on a Raspberry Pi Zero. So the photo changes of the service only do the incremental part, and
+the `indexer` thread checks every minute whether a full scan is due:
+
+```mermaid
+flowchart LR
+    check{"full scan due<br/>or unfinished?"} -->|no| wait["check again in a minute"]
+    check -->|yes| run["epiframe index<br/>nice 19"]
+    run --> chunks["scan in chunks,<br/>write each to photos.db"]
+    chunks --> done{"finished?"}
+    done -->|yes| sweep["remove the photos not seen"] --> wait
+    done -->|"no progress for 10 min,<br/>or the service stops"| stop["stopped; the local scan<br/>resumes where it stopped"] --> wait
+```
+
+Photo changes meanwhile use the photos indexed so far; on the very first start a photo change waits up to
+90 seconds for the first photos. The photo index is SQLite ([`photos/index.py`](../src/epiframe/photos/index.py)):
+both processes write it in short transactions, so neither blocks the other for long.
+
+## The display
+
+* **One owner at a time:** whoever drives the panel holds an exclusive lock (`display.lock` in the data
+  folder): the service's display processes, `epiframe test-display`, a manual `epiframe`
+  ([`display/controller.py`](../src/epiframe/display/controller.py)).
+* **A process per refresh:** the vendor libraries (Waveshare, Pimoroni) claim the GPIO lines when they are
+  imported and keep them until the process ends. The service runs for days, so every refresh runs in its own
+  process ([`display/process.py`](../src/epiframe/display/process.py)). One that hangs is stopped, with the
+  stack of its threads in the log: a photo after 5 times its usual refresh time (2 to 8 minutes; 8 before the
+  first refresh is measured), then tried once more; a status icon change after 2 minutes (the photo change waits
+  for the busy icon). It runs at a lower priority (nice 10): some drivers wait for the panel in a loop without a
+  pause (Waveshare `ReadBusy`), which would take all the CPU of a Raspberry Pi Zero, and the network
+  connections of the service would time out.
+* **Status icons:** busy, error and offline are drawn on the last photo and shown with a partial refresh where the
+  panel supports it (every Nth change is a full refresh against ghosting), otherwise with the next full refresh
+  ([`display/icons.py`](../src/epiframe/display/icons.py)). The refresh counters and the shown icons are kept
+  in `display.json`, shared by all processes.
+* **Drivers:** [`display/waveshare.py`](../src/epiframe/display/waveshare.py) (SPI e-Paper),
+  [`display/pimoroni.py`](../src/epiframe/display/pimoroni.py) (Inky) and
+  [`display/hdmi.py`](../src/epiframe/display/hdmi.py) (`fbi` on the framebuffer). The vendor libraries are
+  downloaded by the installer into `lib/` at pinned versions.
+
+## Files
+
+Relative paths of the configuration are relative to the frame folder.
+
+| What | install.sh | DEB package |
+|---|---|---|
+| Configuration (`config.cfg`) | `~/ePiframe` | `/etc/epiframe` |
+| Frame folder: photo index, statistics, logs, converted photo | `~/ePiframe` | `/var/lib/epiframe` |
+| Data folder: users, display lock and state, service marker, release check | `~/ePiframe/misc` | `/var/lib/epiframe` |
+| Plugins | `~/ePiframe/plugins` | `/var/lib/epiframe/plugins` |
+| Display libraries | `~/ePiframe/lib` | `/opt/epiframe/lib` |
+| Python environment | `~/ePiframe/.venv` | `/opt/epiframe/.venv` |
+| Service state for `epiframe status` | `/run/epiframe` (RAM) | `/run/epiframe` (RAM) |
+
+The folders come from `EPIFRAME_CONFIG_DIR`, `EPIFRAME_DATA_DIR`, `EPIFRAME_PLUGINS_DIR` and
+`EPIFRAME_LIBRARY_DIR` ([`config/paths.py`](../src/epiframe/config/paths.py)); the DEB package sets them in its
+unit and its `epiframe` command. The configuration is an INI file on top of the default file with the help
+texts ([`config.default`](../src/epiframe/config/config.default)); every process reads it again when the file
+changes, so a saved setting needs no restart (except the ones marked so).
+
+## Plugins
+
+A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the hooks a plugin overrides
+([`plugins/base.py`](../src/epiframe/plugins/base.py)), in the order of `plugins/order.cfg`:
+
+| Hook | Called by | When |
+|---|---|---|
+| `settings` | every process | when the plugins are loaded |
+| `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index |
+| `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
+| `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
+| `postprocess_photo` | photo update | after ImageMagick, before the weather stamp |
+| `extend_api`, `add_action`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
+| `service_thread` | service | when the service starts, until it stops |
+
+The [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) repository has the plugin documentation,
+a template and a tutorial.
+
+## Installation and updates
+
+* **[install.sh](../install.sh)** clones the latest release into `~/ePiframe`, creates the environment with
+  [uv](https://docs.astral.sh/uv/) from `uv.lock`, downloads the display libraries, writes the systemd unit,
+  the sudoers rules and the `epiframe` command. `--update` stops the service, keeps a backup, switches the
+  checkout to the new release and runs the new install.sh (`--resume-update`) to finish and start the service
+  again.
+* **The DEB package** ([`scripts/build_deb.sh`](../scripts/build_deb.sh), [`packaging/deb/`](../packaging/deb/))
+  installs into `/opt/epiframe` and runs as the `epiframe` user; its `postinst` uses the same functions of
+  install.sh.
+* **Releases** ([`release.yml`](../.github/workflows/release.yml)): publishing a GitHub release builds the DEB
+  packages and the OpenAPI document and attaches them to it.
+
+## Source code
+
+| Package (`src/epiframe/`) | Contents |
+|---|---|
+| `cli.py` | The `epiframe` command and its subcommands. |
+| `config/` | The configuration (INI + defaults, types, dependencies, legacy names) and the paths. |
+| `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
+| `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops. |
+| `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
+| `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
+| `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
+| `display/` | Drivers, the display controller and process, status icons. |
+| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document. |
+| `bot/` | The Telegram bot. |
+| `stats/` | Statistics samples and their SQLite store. |
+| `users/` | WebUI users and API keys. |
+| `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
+| `plugins/` | The Plugin API v2 base class and the plugin manager. |

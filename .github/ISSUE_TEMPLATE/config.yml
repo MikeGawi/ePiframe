@@ -1,0 +1,12 @@
+# Issues are for bugs only (bug_report.yml); questions and ideas go to Discussions.
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with the setup
+    url: https://github.com/MikeGawi/ePiframe/discussions/categories/q-a
+    about: Ask in Discussions (Q&A). The documentation is at https://mikegawi.github.io/ePiframe/
+  - name: Idea or feature request
+    url: https://github.com/MikeGawi/ePiframe/discussions/categories/ideas
+    about: Propose it in Discussions (Ideas).
+  - name: Plugins
+    url: https://github.com/MikeGawi/ePiframe_plugin
+    about: Writing plugins, the list of plugins. Problems of a plugin go to the repository of that plugin.

@@ -1,0 +1,444 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ePiframe overview",
+    "output": "build/diagrams/overview.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MikeGawi/ePiframe.git",
+      "provider": "github",
+      "revision": "8f4ad0ae65f0d24bd65c7f84f9331b61edade034"
+    }
+  },
+  "components": [
+    {
+      "id": "people",
+      "type": "external",
+      "label": "People",
+      "sublabel": "browser, phone, scripts",
+      "explanation": "The frame is controlled from the WebUI, the REST API (API keys) and the Telegram bot.",
+      "pos": [
+        200,
+        40
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "telegram",
+      "type": "cloud",
+      "label": "Telegram",
+      "sublabel": "Bot API",
+      "pos": [
+        1000,
+        170
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "WebUI + REST API",
+      "sublabel": "Flask, service thread",
+      "sources": [
+        {
+          "path": "src/epiframe/service/daemon.py",
+          "line": 326,
+          "end_line": 338,
+          "label": "serve_web"
+        },
+        {
+          "path": "src/epiframe/web/app.py",
+          "line": 204,
+          "end_line": 221,
+          "label": "WebUI.server"
+        }
+      ],
+      "pos": [
+        200,
+        170
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "bot",
+      "type": "backend",
+      "label": "Telegram bot",
+      "sublabel": "service thread",
+      "sources": [
+        {
+          "path": "src/epiframe/service/daemon.py",
+          "line": 340,
+          "end_line": 348,
+          "label": "run_bot"
+        },
+        {
+          "path": "src/epiframe/bot/telegram.py",
+          "line": 138,
+          "end_line": 142,
+          "label": "long polling"
+        }
+      ],
+      "pos": [
+        760,
+        170
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "scheduler",
+      "type": "backend",
+      "label": "Photo scheduler",
+      "sublabel": "service thread",
+      "tag": "one change at a time",
+      "explanation": "Starts a photo change every slide interval within the working hours, or when the WebUI, the API or the bot asks for one. Then the service shows the prepared photo.",
+      "sources": [
+        {
+          "path": "src/epiframe/service/scheduler.py",
+          "line": 58,
+          "end_line": 66,
+          "label": "trigger"
+        },
+        {
+          "path": "src/epiframe/service/daemon.py",
+          "line": 175,
+          "end_line": 202,
+          "label": "start_update / updated"
+        }
+      ],
+      "pos": [
+        480,
+        170
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "update",
+      "type": "backend",
+      "label": "Photo update",
+      "sublabel": "process: epiframe prepare",
+      "explanation": "Syncs the photo index with the sources, picks and fetches the next photo, then converts it: plugins' preprocess_photo, ImageMagick, postprocess_photo, the weather stamp.",
+      "sources": [
+        {
+          "path": "src/epiframe/update/flow.py",
+          "line": 72,
+          "end_line": 89,
+          "label": "PhotoUpdate.run"
+        },
+        {
+          "path": "src/epiframe/update/pipeline.py",
+          "line": 76,
+          "end_line": 91,
+          "label": "Pipeline.convert"
+        },
+        {
+          "path": "src/epiframe/service/refresh.py",
+          "line": 56,
+          "label": "Refresher.run"
+        }
+      ],
+      "pos": [
+        240,
+        330
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "indexer",
+      "type": "backend",
+      "label": "Background indexing",
+      "sublabel": "process: epiframe index",
+      "tag": "when due, nice 19",
+      "explanation": "Full scans of the local folder and full listings of Google Drive, when one is due. Photo changes meanwhile use the photos indexed so far.",
+      "sources": [
+        {
+          "path": "src/epiframe/service/daemon.py",
+          "line": 418,
+          "end_line": 430,
+          "label": "index_photos"
+        },
+        {
+          "path": "src/epiframe/update/sources.py",
+          "line": 207,
+          "label": "run_indexing"
+        }
+      ],
+      "pos": [
+        20,
+        330
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "index",
+      "type": "database",
+      "label": "Photo index",
+      "sublabel": "SQLite photos.db",
+      "sources": [
+        {
+          "path": "src/epiframe/photos/index.py",
+          "line": 162,
+          "label": "PhotoIndex"
+        }
+      ],
+      "pos": [
+        20,
+        480
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "folder",
+      "type": "database",
+      "label": "Local folder",
+      "sublabel": "photos on disk",
+      "sources": [
+        {
+          "path": "src/epiframe/sources/local.py",
+          "line": 178,
+          "label": "LocalSource.sync"
+        }
+      ],
+      "pos": [
+        200,
+        480
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "drive",
+      "type": "cloud",
+      "label": "Google Drive",
+      "sublabel": "shared folder",
+      "sources": [
+        {
+          "path": "src/epiframe/sources/drive.py",
+          "line": 501,
+          "label": "DriveSource.download"
+        }
+      ],
+      "pos": [
+        380,
+        480
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "weather",
+      "type": "cloud",
+      "label": "OpenWeather",
+      "sublabel": "weather stamp",
+      "sources": [
+        {
+          "path": "src/epiframe/update/pipeline.py",
+          "line": 135,
+          "end_line": 155,
+          "label": "Pipeline._weather"
+        }
+      ],
+      "pos": [
+        560,
+        480
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "displayprocess",
+      "type": "backend",
+      "label": "Display process",
+      "sublabel": "per refresh, display lock",
+      "explanation": "Every display change runs in a short-lived process, so the service never keeps the GPIO lines of the panel between refreshes.",
+      "sources": [
+        {
+          "path": "src/epiframe/display/process.py",
+          "line": 71,
+          "label": "DisplayProcess"
+        },
+        {
+          "path": "src/epiframe/display/controller.py",
+          "line": 170,
+          "label": "DisplayController"
+        }
+      ],
+      "pos": [
+        780,
+        330
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "panel",
+      "type": "external",
+      "label": "Display",
+      "sublabel": "e-Paper (SPI) or HDMI",
+      "pos": [
+        780,
+        480
+      ],
+      "size": [
+        160,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "ePiframe service (systemd)",
+      "wraps": [
+        "web",
+        "bot",
+        "scheduler"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "people-web",
+      "from": "people",
+      "to": "web",
+      "label": "HTTP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "people-telegram",
+      "from": "people",
+      "to": "telegram",
+      "label": "chat"
+    },
+    {
+      "id": "bot-telegram",
+      "from": "bot",
+      "to": "telegram",
+      "label": "long polling"
+    },
+    {
+      "id": "web-scheduler",
+      "from": "web",
+      "to": "scheduler",
+      "label": "next photo"
+    },
+    {
+      "id": "bot-scheduler",
+      "from": "bot",
+      "to": "scheduler",
+      "label": "next photo"
+    },
+    {
+      "id": "scheduler-update",
+      "from": "scheduler",
+      "to": "update",
+      "label": "runs",
+      "variant": "emphasis"
+    },
+    {
+      "id": "update-index",
+      "from": "update",
+      "to": "index",
+      "label": "sync, pick"
+    },
+    {
+      "id": "update-drive",
+      "from": "update",
+      "to": "drive",
+      "label": "changes, download"
+    },
+    {
+      "id": "update-weather",
+      "from": "update",
+      "to": "weather",
+      "label": "weather"
+    },
+    {
+      "id": "update-folder",
+      "from": "update",
+      "to": "folder",
+      "label": "scan, copy"
+    },
+    {
+      "id": "indexer-index",
+      "from": "indexer",
+      "to": "index",
+      "label": "full scans",
+      "variant": "dashed"
+    },
+    {
+      "id": "scheduler-display",
+      "from": "scheduler",
+      "to": "displayprocess",
+      "label": "show photo",
+      "variant": "emphasis"
+    },
+    {
+      "id": "display-panel",
+      "from": "displayprocess",
+      "to": "panel",
+      "label": "refresh",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Service",
+      "items": [
+        "Threads: scheduler, WebUI, Telegram, statistics, network check, release check, plugin threads",
+        "systemd watchdog while the threads run"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Processes",
+      "items": [
+        "A photo change and every display refresh run as short-lived processes",
+        "The service copies their output into its log"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Plugins",
+      "items": [
+        "Photo sources and processing in the photo update",
+        "API endpoints, buttons, pages and threads in the service"
+      ]
+    }
+  ]
+}

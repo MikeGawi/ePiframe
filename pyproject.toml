@@ -1,6 +1,6 @@
 [project]
 name = "epiframe"
-version = "2.0.1"
+version = "2.1.0"
 description = "Photo frame for Raspberry Pi with e-Paper and HDMI displays"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -71,6 +71,8 @@ dev = [
     "types-requests",
     "xenon>=0.9.3",
 ]
+# the docs site (GitHub Pages): uv run --group docs python scripts/docs_site.py
+docs = ["zensical>=0.1.5"]
 
 [build-system]
 requires = ["uv_build>=0.11,<0.14"]

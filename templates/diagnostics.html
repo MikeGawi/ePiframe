@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import loader %}
+{% block title %}Diagnostics{% endblock %}
+{% block content %}
+<div class="diagnostics container py-4">
+	<div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+		<p class="text-body-secondary mb-0">Checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem.</p>
+		<div class="d-flex align-items-center gap-2 ms-auto">
+			{{ loader(32, "Checking the frame…", id="diagnostics-loader", classes="htmx-indicator") }}
+			<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('get_support_bundle') }}" id="support-bundle"
+				title="Diagnostics, system, configuration without secrets and logs, to attach to a GitHub issue">
+				<i class="bi bi-file-earmark-zip me-1"></i>Support bundle
+			</a>
+			{% with oob = False, enabled = False %}{% include "_diagnostics_again.html" %}{% endwith %}
+		</div>
+	</div>
+	{#- the checks take a while and load a Raspberry Pi Zero: they run when asked #}
+	<div id="diagnostics">
+		<div class="text-center py-5">
+			<p class="text-body-secondary">The checks take up to a minute and keep a Raspberry Pi Zero busy meanwhile.</p>
+			<button class="btn btn-primary" type="button" id="diagnostics-start"
+				hx-get="{{ url_for('diagnostics') }}" hx-target="#diagnostics"
+				hx-indicator="#diagnostics-loader" hx-disabled-elt="this">
+				<i class="bi bi-play-fill me-1"></i>Run diagnostics
+			</button>
+		</div>
+	</div>
+</div>
+{% endblock %}

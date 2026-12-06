@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from epiframe.core import system
+from epiframe.core import wifi as core_wifi
 from epiframe.display import hdmi
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -443,11 +444,23 @@ def test_render_unit(bash: Bash) -> None:
     assert "@" not in unit
 
 
+@pytest.mark.parametrize(
+    "unit", ["misc/ePiframe.service.org", "packaging/deb/ePiframe.service"]
+)
+def test_units_stop_with_a_stack(unit: str) -> None:
+    lines = (ROOT / unit).read_text().splitlines()
+
+    assert "TimeoutStopSec=30" in lines
+    # a stop that hangs gets SIGABRT: faulthandler writes the stacks to the journal
+    assert "TimeoutStopFailureMode=abort" in lines
+
+
 def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
     rules = bash(
         "function systemctl_path { echo /usr/bin/systemctl; };"
         " function fbi_path { echo /usr/bin/fbi; };"
-        " function pkill_path { echo /usr/bin/pkill; }; sudoers_rules pi"
+        " function pkill_path { echo /usr/bin/pkill; };"
+        " function nmcli_path { echo /usr/bin/nmcli; }; sudoers_rules pi"
     ).stdout
 
     lines = [line for line in rules.splitlines() if not line.startswith("#")]
@@ -457,6 +470,8 @@ def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
         " /usr/bin/systemctl --no-block restart ePiframe.service",
         # no wildcards in the arguments (sudo-rs refuses them)
         "pi ALL=(root) NOPASSWD: /usr/bin/fbi, /usr/bin/pkill -KILL -x fbi",
+        "pi ALL=(root) NOPASSWD: /usr/bin/nmcli radio wifi off,"
+        " /usr/bin/nmcli radio wifi on",
     ]
 
 
@@ -474,6 +489,9 @@ def test_sudoers_rules_follow_epiframe_core_system() -> None:
     # and the HDMI viewer: fbi (the default fbi_bin_path), pkill -KILL -x fbi
     assert hdmi.SUDO_VIEWER == "fbi"
     assert '["pkill", "-KILL", "-x",' in Path(hdmi.__file__).read_text()
+    # and the Wi-Fi restart of the network recovery
+    assert core_wifi.WIFI_OFF == ["nmcli", "radio", "wifi", "off"]
+    assert core_wifi.WIFI_ON == ["nmcli", "radio", "wifi", "on"]
 
 
 def test_command_script_runs_epiframe_in_its_folder(bash: Bash, tmp_path: Path) -> None:
@@ -1124,6 +1142,7 @@ def test_install_frame_turns_wifi_powersave_off(bash: Bash) -> None:
         "install_display_libraries",
         "enable_interfaces",
         "disable_wifi_powersave",
+        "enable_hardware_watchdog",
         "install_service",
     )
     record = "".join(f"function {name} {{ echo {name}; }};" for name in steps)
@@ -1131,12 +1150,12 @@ def test_install_frame_turns_wifi_powersave_off(bash: Bash) -> None:
     assert bash(f"{record} install_frame").stdout.split() == list(steps)
 
 
-def test_uninstall_removes_the_wifi_powersave_file(
+def test_uninstall_removes_the_system_settings(
     bash: Bash, wifi: dict[str, Path], tmp_path: Path
 ) -> None:
     wifi["file"].parent.mkdir()
     wifi["file"].write_text("[connection]\nwifi.powersave = 2\n")
-    others = [tmp_path / name for name in ("unit", "sudoers", "command")]
+    others = [tmp_path / name for name in ("unit", "sudoers", "command", "watchdog")]
     for path in others:
         path.write_text("x")
 
@@ -1144,7 +1163,7 @@ def test_uninstall_removes_the_wifi_powersave_file(
         wifi_script(
             wifi,
             f"UNIT_FILE={others[0]}; SUDOERS_FILE={others[1]};"
-            f" COMMAND_FILE={others[2]}; INSTALL_DIR=/x;"
+            f" COMMAND_FILE={others[2]}; WATCHDOG_FILE={others[3]}; INSTALL_DIR=/x;"
             " function service_enabled { false; }; function systemctl { :; };"
             " run_uninstall",
         )
@@ -1153,4 +1172,137 @@ def test_uninstall_removes_the_wifi_powersave_file(
     assert result.returncode == 0, result.stderr
     assert not wifi["file"].exists()
     assert not any(path.exists() for path in others)
-    assert "the Wi-Fi power saving setting were removed" in result.stdout
+    assert "the Wi-Fi power saving and hardware watchdog settings were removed" in (
+        result.stdout
+    )
+
+
+# ------------------------------------------------------------- hardware watchdog
+
+
+@pytest.fixture
+def watchdog(tmp_path: Path) -> dict[str, Path]:
+    """systemd's runtime folder, a watchdog device and the file to write."""
+    run = tmp_path / "run" / "systemd" / "system"
+    run.mkdir(parents=True)
+    device = tmp_path / "watchdog"
+    device.write_text("")
+    return {
+        "run": run,
+        "device": device,
+        "file": tmp_path / "system.conf.d" / "99-epiframe-watchdog.conf",
+        "calls": tmp_path / "calls",
+        "log": tmp_path / "log",
+    }
+
+
+def watchdog_script(watchdog: dict[str, Path], script: str, runtime: str = "0") -> str:
+    return (
+        f"SYSTEMD_RUN_DIR={watchdog['run']}; WATCHDOG_DEVICE={watchdog['device']};"
+        f" WATCHDOG_FILE={watchdog['file']}; LOG={watchdog['log']};"
+        f' function systemctl {{ echo "systemctl $*" >> {watchdog["calls"]};'
+        f" [[ $1 != show ]] || echo {runtime}; }}; {script}"
+    )
+
+
+def watchdog_calls(watchdog: dict[str, Path]) -> list[str]:
+    path = watchdog["calls"]
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_enable_hardware_watchdog(bash: Bash, watchdog: dict[str, Path]) -> None:
+    result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
+
+    assert result.returncode == 0, result.stderr
+    assert "Turning the hardware watchdog on" in result.stdout
+    assert result.stdout.count("check!") == 2
+    assert (
+        watchdog["file"]
+        .read_text()
+        .endswith("[Manager]\nRuntimeWatchdogSec=15\nRebootWatchdogSec=10min\n")
+    )
+    assert watchdog["file"].stat().st_mode & 0o777 == 0o644
+    # systemd reads system.conf.d again
+    assert watchdog_calls(watchdog) == [
+        "systemctl show -P RuntimeWatchdogUSec",
+        "systemctl daemon-reexec",
+    ]
+
+
+@pytest.mark.parametrize("setup", ["HARDWARE=0", "no systemd", "no watchdog"])
+def test_enable_hardware_watchdog_skipped(
+    bash: Bash, watchdog: dict[str, Path], setup: str
+) -> None:
+    if setup == "no systemd":
+        watchdog["run"].rmdir()
+    elif setup == "no watchdog":
+        watchdog["device"].unlink()
+    hardware = "0" if setup == "HARDWARE=0" else "1"
+    script = f"HARDWARE={hardware}; enable_hardware_watchdog"
+
+    result = bash(watchdog_script(watchdog, script))
+
+    assert result.returncode == 0
+    assert result.stdout == ""  # nothing to say where it doesn't apply
+    assert not watchdog["file"].exists()
+    assert watchdog_calls(watchdog) == []
+
+
+def test_enable_hardware_watchdog_set_up_by_the_user(
+    bash: Bash, watchdog: dict[str, Path]
+) -> None:
+    script = "HARDWARE=1; enable_hardware_watchdog"
+
+    result = bash(watchdog_script(watchdog, script, "1min"))
+
+    assert result.returncode == 0
+    assert "Turning the hardware watchdog on" in result.stdout
+    assert "On already (1min, set up before ePiframe): left as it is" in result.stdout
+    assert "check!" not in result.stdout
+    assert not watchdog["file"].exists()
+    assert "systemctl daemon-reexec" not in watchdog_calls(watchdog)
+
+
+def test_enable_hardware_watchdog_keeps_an_existing_file(
+    bash: Bash, watchdog: dict[str, Path]
+) -> None:
+    watchdog["file"].parent.mkdir()
+    watchdog["file"].write_text("# RuntimeWatchdogSec=15\n")
+
+    result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
+
+    assert result.returncode == 0
+    assert f"Kept {watchdog['file']} (the installer never replaces it)" in (
+        result.stdout
+    )
+    assert "check!" not in result.stdout
+    assert watchdog["file"].read_text() == "# RuntimeWatchdogSec=15\n"
+    assert watchdog_calls(watchdog) == []
+
+
+def test_enable_hardware_watchdog_failures_only_warn(
+    bash: Bash, watchdog: dict[str, Path]
+) -> None:
+    failing = "function systemctl { [[ $1 == show ]] && echo 0 || return 1; };"
+
+    result = bash(watchdog_script(watchdog, f"{failing} enable_hardware_watchdog"))
+
+    assert result.returncode == 0
+    assert watchdog["file"].exists()
+    assert "The hardware watchdog goes on after a reboot" in result.stderr
+    watchdog["file"].unlink()
+    watchdog["file"].parent.rmdir()
+    watchdog["file"].parent.write_text("not a folder")
+    result = bash(watchdog_script(watchdog, "enable_hardware_watchdog"))
+    assert result.returncode == 0
+    assert "the hardware watchdog stays off" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"), [("0", False), ("15s", True), ("", False)]
+)
+def test_runtime_watchdog_enabled(bash: Bash, value: str, enabled: bool) -> None:
+    result = bash(f"function systemctl {{ echo '{value}'; }}; runtime_watchdog_enabled")
+
+    assert (result.returncode == 0) is enabled
+    assert bash("function systemctl { return 1; }; runtime_watchdog_enabled").returncode

@@ -212,10 +212,12 @@ def test_epiframe_document(plugin_web: WebUI) -> None:
         "/api/action={action}",
         "/api/display_power=",
         "/api/display_power={power}",
+        "/api/get_diagnostics",
         "/api/get_image",
         "/api/get_log",
         "/api/get_stats",
         "/api/get_status",
+        "/api/get_support_bundle",
         "/api/get_text/{text}",  # the test plugin
         "/api/openapi.json",
         "/api/upload_photo",

@@ -32,8 +32,10 @@ On each:
       service; a second `--update` says "up to date"
 - [ ] Wi-Fi power saving is off (`iw wlan0 get power_save`), also after a reboot;
       `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave.conf` exists, an edited one is kept by `--update`
+- [ ] The hardware watchdog is on (`systemctl show -p RuntimeWatchdogUSec` = `15s`), also after a reboot;
+      `/etc/systemd/system.conf.d/99-epiframe-watchdog.conf` exists
 - [ ] `sudo ./install.sh --uninstall` removes the service, the command, the sudoers rule and the Wi-Fi power
-      saving file, keeps the folder
+      saving and hardware watchdog files, keeps the folder
 - [ ] DEB: `sudo apt install ./epiframe_<version>_<arch>.deb` (armhf on 32-bit, arm64 on 64-bit) on a card
       without `install.sh` (after `install.sh --uninstall` on the same card: `hash -r` first), then the smoke test from a checkout of the release (the package doesn't contain it):
       `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
@@ -77,6 +79,19 @@ HDMI:
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
 - [ ] WebUI on port 80 by the service (no root)
+- [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
+      e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing
+      runs before *Run diagnostics*, *Run again* is disabled until then) and `/api/get_diagnostics` show the same; turning SPI off (or a wrong `display`) gives a problem with a hint
+      and exit code 1
+- [ ] Support bundle: `epiframe support-bundle` (install.sh and DEB: in a folder the `epiframe` user can't write,
+      it goes to `/tmp`) and *Support bundle* on the Diagnostics page; the ZIP has the diagnostics, system.txt
+      (device, library commits, plugins), config.cfg without the token / API key / coordinates / chat ids, the
+      logs of 7 days and journal.txt
+- [ ] New version notice: on a frame with an older release (e.g. the previous tag) the service logs
+      `ePiframe vX is available` within a minute of the start; the WebUI status bar shows *Update: vX available*
+      (the link opens the release), `epiframe status` shows it with the install.sh / DEB update steps, the
+      *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
+      `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
@@ -111,5 +126,7 @@ HDMI:
 - [ ] The README install command (`wget .../master/install.sh` + `sudo bash install.sh`) installs this release
       on a fresh card (for `v2.0.0` and later)
 - [ ] The README badges show the release (version, tests, coverage)
+- [ ] The docs workflow published the site from `master` (https://mikegawi.github.io/ePiframe/ shows the
+      documentation of this release)
 - [ ] The plugin repositories (`ePiframe_plugin` and the example plugins) are released together when the Plugin
       API changed (their `master` matches this release)

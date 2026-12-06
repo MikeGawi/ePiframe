@@ -7,6 +7,7 @@
       * [Install with install.sh](#install-with-installsh)
       * [Install the DEB package](#install-the-deb-package)
       * [Wi-Fi power saving](#wi-fi-power-saving)
+      * [Hardware watchdog](#hardware-watchdog)
       * [Manual installation](#manual-installation)
       * [Upgrading from ePiframe 1.x](#upgrading-from-epiframe-1x)
    * [Next steps](#next-steps)
@@ -20,12 +21,18 @@
       * [API](#api)
    * [Plugins](#plugins)
    * [Update](#update)
+      * [New version notice](#new-version-notice)
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
    * [Command line](#command-line)
    * [Service control](#service-control)
+      * [Network recovery](#network-recovery)
+      * [Unclean stops](#unclean-stops)
+      * [Read-only SD card (overlay file system)](#read-only-sd-card-overlay-file-system)
    * [Debugging](#debugging)
+      * [Diagnostics](#diagnostics)
+         * [Support bundle](#support-bundle)
       * [Known issues](#known-issues)
 <!--te-->
 
@@ -69,7 +76,8 @@ The script:
 * downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
 * enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
   reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
-* turns Wi-Fi power saving off (see [below](#wi-fi-power-saving)),
+* turns Wi-Fi power saving off and the hardware watchdog on (see [Wi-Fi power saving](#wi-fi-power-saving) and
+  [Hardware watchdog](#hardware-watchdog)),
 * installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
   [Google Drive](#google-drive-source) setup and shows the next steps.
 
@@ -110,8 +118,8 @@ The package uses the standard system places and runs as its own `epiframe` user:
 The `epiframe` command runs as the `epiframe` user (through `sudo` for other users), in `/var/lib/epiframe`:
 relative paths in the configuration and file arguments of the commands are relative to it.
 
-Like `install.sh`, the package enables SPI/I2C and turns [Wi-Fi power saving](#wi-fi-power-saving) off on a
-Raspberry Pi.
+Like `install.sh`, the package enables SPI/I2C and the [hardware watchdog](#hardware-watchdog) and turns
+[Wi-Fi power saving](#wi-fi-power-saving) off on a Raspberry Pi.
 
 Move to [next steps](#next-steps).
 
@@ -128,7 +136,22 @@ and the DEB package write `/etc/NetworkManager/conf.d/99-epiframe-wifi-powersave
 turn power saving off at once, without reconnecting. Check it with `iw wlan0 get power_save`.
 
 The installer never replaces an existing file: to keep power saving on, change the value in it to `3`. Uninstalling
-ePiframe removes the file (power saving comes back after a reboot).
+ePiframe removes the file (power saving comes back after a reboot). If the Wi-Fi drops anyway, the service restarts
+it (see [network recovery](#network-recovery)).
+
+### Hardware watchdog
+
+The Raspberry Pi has a hardware watchdog: once systemd starts resetting it, the Raspberry Pi restarts by itself
+when the whole system hangs (e.g. out of memory or a kernel problem) and stops resetting it for 15 seconds. A hung
+frame then comes back without anybody unplugging it. On a Raspberry Pi with a watchdog (`/dev/watchdog`) the
+installer, `--update` and the DEB package write `/etc/systemd/system.conf.d/99-epiframe-watchdog.conf`
+(`RuntimeWatchdogSec=15`, and `RebootWatchdogSec=10min` for a reboot that hangs) and make systemd read it at once
+(`systemctl daemon-reexec`). Check it with `systemctl show -p RuntimeWatchdogUSec` (`15s`). Nothing is changed
+when you set a watchdog up yourself (the installer then says `On already (...)`).
+
+The installer never replaces an existing file (it says `Kept ...`): to keep the watchdog off, comment its lines out (after a reboot).
+Uninstalling ePiframe removes the file (the watchdog goes off after a reboot). The service itself is watched by
+systemd too, see [Service control](#service-control).
 
 ### Manual installation
 
@@ -171,8 +194,8 @@ sudo systemctl enable ePiframe.service
   `~/ePiframe/.venv/bin/epiframe` (run it in the ePiframe folder) as the `epiframe` command.
 * Reboot, the restart button of the WebUI and HDMI displays need the rules of `sudoers_rules` in `install.sh`
   in `/etc/sudoers.d/`.
-* Optionally turn [Wi-Fi power saving](#wi-fi-power-saving) off: the file of `wifi_powersave_config` in
-  `install.sh`.
+* Optionally turn [Wi-Fi power saving](#wi-fi-power-saving) off and the [hardware watchdog](#hardware-watchdog)
+  on: the files of `wifi_powersave_config` and `watchdog_config` in `install.sh`.
 
 </details>
 
@@ -334,9 +357,10 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
 * **Tools** - next photo, restart the service, reboot, power off
+* **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
-* The status bar shows the state of the frame, the next photo change and the system values; light and dark theme (`[Web interface]->dark_theme`)
+* The status bar shows the state of the frame, the next photo change, the system values and a [new ePiframe version](#new-version-notice); light and dark theme (`[Web interface]->dark_theme`)
 
 To configure:
 * Enable `[Web interface]->use_web=1`
@@ -353,7 +377,7 @@ The WebUI can be protected with user names and passwords: create users (one or m
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
 * `/api-docs/public` - the same documentation without logging in
@@ -388,13 +412,24 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 **_NOTE_** - The configuration is backward compatible: an older `config.cfg` works with a newer ePiframe, new options get their default values.
 
+### New version notice
+
+The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
+
+* in the status bar of the WebUI (*Update: v2.2.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
+* by `epiframe status`, with how to update (install.sh or the DEB package),
+* by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
+* once in the log of the service (`ePiframe v2.2.0 is available: ...`).
+
+Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
+
 ## Uninstalling
 
 **install.sh** - in the ePiframe folder:
 ```
 sudo ./install.sh --uninstall
 ```
-It stops and removes the service, the `epiframe` command, the sudoers rule and the [Wi-Fi power saving](#wi-fi-power-saving) setting. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
+It stops and removes the service, the `epiframe` command, the sudoers rule and the [Wi-Fi power saving](#wi-fi-power-saving) and [hardware watchdog](#hardware-watchdog) settings. The ePiframe folder (configuration, photos, Python environment), uv and the system packages stay: delete the folder if you don't need it.
 
 **DEB package** - `sudo apt remove epiframe` keeps the configuration and the data (`/etc/epiframe`, `/var/lib/epiframe`); `sudo apt purge epiframe` removes them too.
 
@@ -442,6 +477,9 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 
 * (no command) - changes the photo now: gets, converts and shows the next photo
 * `check-config` - checks the configuration file (and the configuration of the plugins)
+* `status` - shows the status bar of the WebUI in the console: the state, the service, the next photo change (known while the service runs as the system service), the system values and a [new ePiframe version](#new-version-notice) with how to update
+* `doctor` - checks the whole frame (display, photo sources, network, power supply, service) and shows how to fix the problems, see [Diagnostics](#diagnostics)
+* `support-bundle [file]` - saves the [support bundle](#support-bundle) (a ZIP file for a GitHub issue) to `file`, by default `epiframe-support-<time>.zip` in the current folder
 * `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
@@ -473,7 +511,9 @@ sudo systemctl restart ePiframe    # restart (also the Restart Service button of
 systemctl status ePiframe          # is it running?
 ```
 
-The service runs `epiframe service` in the foreground and stops cleanly on SIGTERM (the last statistics are saved, the WebUI and the bot are stopped). It writes its log and the log of every photo change into the configured `log_files` (one process writes and rotates the file). The service owns the display: every photo change runs `epiframe prepare` as a separate process, which only gets and converts the photo, and the service then shows it (with the fast refresh if `fast_refresh` is enabled and the panel supports it; every `full_refresh_every`-th photo then gets the standard full refresh to clear the ghosting). Photo changes run one at a time: a request (e.g. *Next Photo* in the WebUI or the bot) that comes during a change waits and runs right after it. A photo change that hangs is stopped after the `slide_interval`, and a display refresh that hangs after 8 minutes (its stack is written to the log); the display is never left in the middle of a refresh. Full scans of big photo libraries are not part of a photo change: the service runs them as `epiframe index` in the background (see [command line](#command-line)); that job has no time limit but is stopped when it logs no progress for 10 minutes, and tried again later.
+The service runs `epiframe service` in the foreground and stops cleanly on SIGTERM (the last statistics are saved, the WebUI and the bot are stopped). It writes its log and the log of every photo change into the configured `log_files` (one process writes and rotates the file). The service owns the display: every photo change runs `epiframe prepare` as a separate process, which only gets and converts the photo, and the service then shows it (with the fast refresh if `fast_refresh` is enabled and the panel supports it; every `full_refresh_every`-th photo then gets the standard full refresh to clear the ghosting). Photo changes run one at a time: a request (e.g. *Next Photo* in the WebUI or the bot) that comes during a change waits and runs right after it. A photo change that hangs is stopped after the `slide_interval`, and a display refresh that hangs after 5 times its usual time (2 to 8 minutes; a status icon change after 2; its stack is written to the log), a photo is then sent to the display once more; the display is never left in the middle of a refresh. Full scans of big photo libraries are not part of a photo change: the service runs them as `epiframe index` in the background (see [command line](#command-line)); that job has no time limit but is stopped when it logs no progress for 10 minutes, and tried again later.
+
+systemd also watches the service (`Type=notify`, `WatchdogSec=120`): the service tells it every minute that it works, and stops telling it when one of its threads (scheduler, WebUI, bot, statistics, background indexing, connection check) has stopped or a photo change runs past all its time limits (the `slide_interval` plus the display time limits). systemd then restarts it (after 2 minutes at most) and the log says why (`The service is not healthy (...)`). `journalctl -u ePiframe` then shows `Watchdog timeout` and the stack of every thread of the service at that moment (where it hung). A stop of the service that takes longer than 30 seconds ends the same way (`State 'stop-sigterm' timed out. Aborting.` and the stacks), so a hung stop can be reported too.
 
 The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
 
@@ -491,9 +531,56 @@ epiframe service telegram       # the Telegram bot only
 
 **_NOTE_** - In a terminal a WebUI port below 1024 needs root (`sudo epiframe service web` runs it as the user of the frame, so use another port for the test or the service).
 
+### Network recovery
+
+The service checks the internet connection every minute and logs when it goes away (`No internet connection!`) and comes back. When the connection is down for `network_recovery_after` minutes (10 by default, `[General]` section) and the frame's own Wi-Fi doesn't work (NetworkManager says it is not connected, or the router doesn't answer a ping), the service restarts the Wi-Fi (`nmcli radio wifi off`, then `on`: the interface goes down, comes up and connects again), and does it again while the Wi-Fi stays broken, each time after twice the previous wait (10, 20, 40 minutes, then every hour; a longer `network_recovery_after` is never doubled). So a frame whose Wi-Fi hung comes back without anybody unplugging it. It is on by default, `network_recovery=0` turns it off.
+
+Nothing is restarted when the Wi-Fi works and only the internet is gone (the router or the provider has a problem: `No internet connection, but the Wi-Fi works`, logged once), on a frame without a Wi-Fi device or NetworkManager (e.g. on Ethernet), and before the connection worked once since the service started (a frame that has no network on purpose is left alone).
+
+With `network_reboot=1` (off by default) the Raspberry Pi reboots when the Wi-Fi still doesn't work after 3 restarts (about 2 hours after the connection went away, with the default 10 minutes), at most once in 6 hours: it only reboots when it has been running for 6 hours, so a Wi-Fi that never comes back doesn't make it reboot in a loop. The log of the service shows every restart and reboot (`restarting it (attempt N)`, `rebooting the Raspberry Pi`).
+
+The Wi-Fi restart runs `nmcli` with `sudo` (the rule in `/etc/sudoers.d/epiframe`). After an update from an older version, `install.sh --update` and the DEB package add the rule.
+
+### Unclean stops
+
+When the frame loses power, hangs or the service crashes, the service finds it when it starts again: it keeps a marker file while it runs (`misc/service.running`, DEB package: `/var/lib/epiframe/service.running`) and removes it when it stops cleanly (also at a normal shutdown or reboot). After an unclean stop it:
+* logs a warning: `the system went down without a shutdown (a power cut or a hang)`, or `the service crashed or was killed` (then `journalctl -u ePiframe` tells more),
+* shows it in the status bar of the WebUI for 7 days (*Last stop: Power cut or hang before ...*) and in `/api/get_status` (`unclean`),
+* checks its databases (`PRAGMA quick_check`). A power cut can break a file on an SD card: a broken photo index (`photo_db_file`) or statistics database (`stats_db_file`) is renamed to `<name>.broken-<date>-<time>` and created again (the photos are indexed again, the statistics start over). A broken users database is only reported in the log, as without it the WebUI and the API would be open: restore it from a backup, or remove it and add the users again with `epiframe users`.
+
+Unplugging the frame is not a safe way to turn it off: use *Power Off* on the *Tools* page of the WebUI or `sudo poweroff`, and unplug it when the green LED of the Raspberry Pi stays off.
+
+### Read-only SD card (overlay file system)
+
+A frame that is often unplugged (or where the power often goes away) can keep its SD card read-only: Raspberry Pi OS can put an overlay over the system, so every write goes to the RAM and nothing is written to the card. A power cut then can't break anything, but **everything written since the boot is gone after a reboot**. ePiframe writes its own data all the time, so with the overlay:
+* changes of the configuration (the WebUI *Settings*, `config.cfg`), the WebUI users and their API keys, installed plugins and photos uploaded through the WebUI or the bot are lost at the next reboot,
+* the photo index is built again after every boot (a big Google Drive library is listed again from the start, and the random order starts over), the statistics start over (turn them off: `show_stats=0`) and the logs of the last run are gone (so is the [unclean stop](#unclean-stops) marker: there is nothing to repair),
+* everything written takes RAM: the photo files are replaced at every change and the log is rotated every day, but keep an eye on the free space of a Raspberry Pi Zero (512 MB) that runs for weeks (`df -h /`).
+
+Most frames don't need it: ePiframe 2.1 writes little, finds unclean stops and repairs its databases. Use it for a frame that is set up once and then left alone.
+
+Set the frame up completely first (configuration, users, plugins, Google Drive), check that it works, then turn the overlay on:
+```
+sudo raspi-config nonint do_overlayfs 0    # or: sudo raspi-config, Performance Options, Overlay File System
+sudo reboot
+findmnt -no FSTYPE /                       # overlay: it is on
+```
+`raspi-config` installs the `overlayroot` package for it (with the internet) and also makes the boot partition read-only (the interactive menu asks about it: yes).
+
+To change the configuration or to [update](#update) ePiframe, turn the overlay off, reboot, make the changes, then turn it on again:
+```
+sudo raspi-config nonint do_overlayfs 1    # off
+sudo reboot
+sudo ~/ePiframe/install.sh --update        # or the changes in the WebUI / config.cfg
+sudo raspi-config nonint do_overlayfs 0    # on again
+sudo reboot
+```
+The boot partition stays read-only when the overlay is turned off. That doesn't stop an update, but enabling SPI/I2C (the first installation, another display) needs it writable: `sudo raspi-config nonint disable_bootro` with the overlay off, then reboot.
+
 ## Debugging
 
 When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the display, the power supply and the internet connection, and try to reboot the device. If that doesn't help:
+* Run `epiframe doctor` (or *Run diagnostics* on the *Diagnostics* page of the WebUI) and follow the hints of the problems it finds, see [Diagnostics](#diagnostics)
 * Check the log: *Logs* in the WebUI, or the file in `log_files` (`~/ePiframe/logs/ePiframe.log`, DEB package: `/var/lib/epiframe/logs/ePiframe.log`, readable with `sudo`). Errors of the service itself: `journalctl -u ePiframe`
 * [Check the configuration](#configuration)
 * Do a test with `epiframe test` without sending the photo to the display and read the detailed log of what is happening
@@ -501,9 +588,36 @@ When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the 
 * Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
 * Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
 
-If the problem still occurs, please [create an issue](https://github.com/MikeGawi/ePiframe/issues) with the log.
+If the problem still occurs, please [report a bug](https://github.com/MikeGawi/ePiframe/issues/new/choose) and attach the [support bundle](#support-bundle). Questions and ideas are welcome in [Discussions](https://github.com/MikeGawi/ePiframe/discussions).
 
 **_NOTE_** - Display issues like shadowing or distorted images often come from bad or too weak power supplies, so make sure you provide a stable 5V/3A.
+
+### Diagnostics
+
+`epiframe doctor`, *Diagnostics* in the WebUI and `/api/get_diagnostics` run the same checks. Each one says what it found (OK, a warning or a problem) and, for a warning or a problem, how to fix it; a check that doesn't apply to the frame is skipped (e.g. SPI with an HDMI display, Google Drive when it isn't used, the power supply on a computer that is not a Raspberry Pi). The checks only read: nothing is changed or started. They take up to a minute on a Raspberry Pi Zero, so the *Diagnostics* page runs them only when you click *Run diagnostics* (then *Run again*).
+
+| Group | Checks |
+|---|---|
+| Configuration | `config.cfg` is valid (as `epiframe check-config`) |
+| Display | the display driver is installed (Waveshare, Pimoroni) or `fbi` (HDMI); SPI is enabled (e-Paper); I2C is enabled (Pimoroni) |
+| Photos | ImageMagick runs; the local folder exists, can be read and has files; every Google Drive folder can be read with the key (without counting the photos) |
+| Network | the internet connection (the address the service checks); the Wi-Fi is connected, the router answers and the signal is good (a warning below -70 dBm, a problem below -80 dBm); [Wi-Fi power saving](#wi-fi-power-saving) is off |
+| System | free space on the disk of the databases (a warning below 1 GiB, a problem below 100 MiB); the clock is synchronised (NTP); no under-voltage or throttling since the system start (`vcgencmd get_throttled`); the CPU temperature (a warning from 70°C, a problem from 80°C); the [hardware watchdog](#hardware-watchdog) is on |
+| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)); the installed version is the newest ([New version notice](#new-version-notice), skipped with `check_new_version=0`) |
+
+`epiframe doctor` ends with exit code 1 when it finds a problem (warnings don't count), 0 otherwise. The Internet and Google Drive checks wait for the network: the checks take a few seconds, longer when the frame is offline.
+
+#### Support bundle
+
+*Support bundle* on the WebUI Diagnostics page, `epiframe support-bundle` or `/api/get_support_bundle` give one ZIP file to attach to a [bug report](https://github.com/MikeGawi/ePiframe/issues/new/choose):
+
+* `diagnostics.txt` and `diagnostics.json` - the results of the checks above
+* `system.txt` - the device, the system, the ePiframe and Python versions, the display library versions, the plugins and the Python packages
+* `config.cfg` and `plugins/<plugin>.cfg` - the configuration of the frame and of the plugins **without secrets**: passwords, keys, tokens and secrets are `<hidden>`, the weather stamp coordinates only show whether they are set (`<set>`) and the Telegram chat ids only how many there are
+* `logs/` - the ePiframe log of the last 7 days
+* `journal.txt` - the last 1000 lines of the system journal of the ePiframe service (`journalctl -u ePiframe`), when the user of the frame may read it
+
+**_NOTE_** - Look through the files before attaching them: the logs name your photo files and folders. With the DEB package `epiframe support-bundle` runs as the `epiframe` user: when it can't write to the current folder, it saves the file in `/tmp` (the path is printed).
 
 ### Known issues
 
@@ -533,5 +647,5 @@ If the problem still occurs, please [create an issue](https://github.com/MikeGaw
 * **Raspberry Pi Imager without the user and Wi-Fi settings** - an old Imager (e.g. 1.8.5 from the Ubuntu repository) doesn't write them for Trixie: use the official Imager 2.x.
 * **DEB package stops working after a system upgrade to a new Python version** - recreate its Python environment: `sudo dpkg-reconfigure epiframe`.
 * **`-bash: /usr/local/bin/epiframe: No such file or directory`** after replacing an `install.sh` installation with the DEB package - the shell remembers the old path: run `hash -r` or log in again.
-* **`epiframe test-display` stays at "Sending to display..."** with a Waveshare display - the driver waits for the panel, which doesn't answer: check the wiring, the `display` entry (the panel model) and that SPI is enabled, then stop the command with Ctrl+C. The service stops a display refresh that hangs after 8 minutes.
+* **`epiframe test-display` stays at "Sending to display..."** with a Waveshare display - the driver waits for the panel, which doesn't answer: check the wiring, the `display` entry (the panel model) and that SPI is enabled, then stop the command with Ctrl+C. The service stops a display refresh that hangs (after 2 to 8 minutes), tries a photo once more and runs it at a low priority, so a driver that waits for the panel doesn't slow down the rest of the frame (*Diagnostics* then says so when the internet check fails).
 * **"Downloading uv failed"** during the installation - GitHub didn't deliver the file (the download is tried again a few times): run the installer again later (DEB package: `sudo dpkg --configure -a` finishes the interrupted configuration).

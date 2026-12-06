@@ -1,11 +1,13 @@
+import faulthandler
 import logging
+import os
 import signal
 import socket
 import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import closing, suppress
 from functools import partial
 from pathlib import Path
 from types import FrameType
@@ -18,12 +20,14 @@ import requests
 from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
 from epiframe.config import paths
 from epiframe.core.logs import get_logger, setup_logging
+from epiframe.core.releases import ReleaseCheck
 from epiframe.display.controller import DisplayController
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.icons import Icon
-from epiframe.display.process import DisplayProcess
+from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
+from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.plugins.base import Plugin
-from epiframe.service import daemon
+from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
     BOT_START,
     INDEX_CHECK,
@@ -34,8 +38,10 @@ from epiframe.service.daemon import (
     OFFLINE,
     ONLINE,
     PARTS,
+    RELEASE_CHECK,
     STARTED,
     STOPPED,
+    UPDATE_EXTRA,
     WEB_START,
     Parts,
     Service,
@@ -43,7 +49,10 @@ from epiframe.service.daemon import (
     run,
 )
 from epiframe.service.frame import Frame, Trigger
+from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
+from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
+from epiframe.service.watchdog import ALIVE, READY, STOPPING
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from tests.epiframe.service.conftest import WORKING, write_config
 
@@ -86,6 +95,8 @@ def make_service(
     display: MagicMock,
 ) -> Iterator[MakeService]:
     monkeypatch.chdir(tmp_path)  # relative paths of the default config
+    for name in ("NOTIFY_SOCKET", "WATCHDOG_USEC", "WATCHDOG_PID"):
+        monkeypatch.delenv(name, raising=False)  # tests under systemd
     monkeypatch.setattr(paths, "USERS_DB_FILE", str(tmp_path / "users.db"))
     monkeypatch.setattr(paths, "SECRET_KEY_FILE", str(tmp_path / "secret.key"))
     plugins.return_value.with_hook.return_value = []
@@ -108,6 +119,7 @@ def make_service(
             frame_factory=factory,
         )
         service.indexer = indexer()  # never a real background process in tests
+        service.releases = create_autospec(ReleaseCheck, instance=True)  # no GitHub
         services.append(service)
         return service
 
@@ -292,23 +304,123 @@ def test_offline_icon_follows_the_connection(
         call((Icon.OFFLINE,), ()),
         call((), (Icon.OFFLINE,)),
     ]
-    assert messages(caplog) == [ONLINE, f"{OFFLINE} timed out", ONLINE]
+    # no "back" on the first check
+    assert messages(caplog) == [f"{OFFLINE} timed out", ONLINE]
 
 
-def test_no_check_without_the_offline_icon(
-    make_service: MakeService, display: MagicMock, connection: list[str | None]
+def test_check_without_the_offline_icon(
+    make_service: MakeService,
+    display: MagicMock,
+    connection: list[str | None],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     service = make_service(offline_icon="0")
-    service.online = False
+    connection.extend(["timed out", None])
 
-    service.check_network()  # no result in connection: not called
+    service.check_network()
+    service.check_network()
 
-    assert online(service) is None  # checked again once enabled
+    assert online(service) is True
+    assert messages(caplog) == [f"{OFFLINE} timed out", ONLINE]
     display.change_icons.assert_not_called()
+
+
+def test_offline_icon_shown_once_enabled(
+    make_service: MakeService,
+    display: MagicMock,
+    connection: list[str | None],
+    tmp_path: Path,
+) -> None:
+    service = make_service(offline_icon="0")
+    connection.extend(["timed out", "timed out"])
+    service.check_network()
+    service.frame.config.set("offline_icon", "1")
+
+    service.check_network()
+
+    display.change_icons.assert_called_once_with((Icon.OFFLINE,), ())
+
+
+@pytest.mark.parametrize(
+    ("entries", "settings"),
+    [
+        ({}, RecoverySettings()),
+        (
+            {
+                "network_recovery": "0",
+                "network_recovery_after": "5",
+                "network_reboot": "1",
+            },
+            RecoverySettings(enabled=False, minutes=5, reboot=True),
+        ),
+    ],
+)
+def test_network_check_drives_the_recovery(
+    make_service: MakeService,
+    connection: list[str | None],
+    entries: dict[str, str],
+    settings: RecoverySettings,
+) -> None:
+    service = make_service(**entries)
+    recovery = MagicMock(spec=NetworkRecovery)
+    service.recovery = recovery
+    connection.extend(["timed out", None])
+
+    service.check_network()
+    service.check_network()
+
+    assert recovery.check.call_args_list == [
+        call(False, settings),
+        call(True, settings),
+    ]
+
+
+def test_recovery_pauses_until_the_stop(make_service: MakeService) -> None:
+    service = make_service()
+    service.stop()
+
+    assert service.recovery.pause(100) is True  # the stop event's wait
 
 
 def online(service: Service) -> bool | None:
     return service.online
+
+
+@pytest.mark.parametrize(("enabled", "runs"), [("1", 1), ("0", 0)])
+def test_release_check(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: str,
+    runs: int,
+) -> None:
+    service = make_service(check_new_version=enabled)
+    waits: list[float] = []
+
+    def wait(seconds: float) -> bool:
+        waits.append(seconds)
+        service.stop()
+        return True
+
+    monkeypatch.setattr(service.stopping, "wait", wait)
+    service.watch_releases()
+
+    assert service.releases.run.call_count == runs  # type: ignore[attr-defined]
+    assert waits == [RELEASE_CHECK]
+
+
+def test_release_check_error_is_logged(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+
+    def broken() -> None:
+        service.stop()
+        raise OSError("disk full")
+
+    service.releases.run.side_effect = broken  # type: ignore[attr-defined]
+    service.watch_releases()
+
+    assert messages(caplog) == ["Error checking for a new ePiframe version! disk full"]
 
 
 def test_network_check_error_is_logged(
@@ -430,6 +542,7 @@ def test_run_serves_the_webui_until_stopped(
         "web",
         "telegram",
         "network",
+        "releases",
     ]
     assert not any(thread.is_alive() for thread in service.threads)
     # the first statistics sample is written when the service stops
@@ -448,7 +561,79 @@ def test_only_the_bot(make_service: MakeService) -> None:
         "indexer",  # the bot triggers photo changes too
         "telegram",
         "network",
+        "releases",
     ]
+
+
+def marker_exists() -> bool:
+    return Path(paths.SERVICE_MARKER_FILE).exists()
+
+
+def test_clean_stop_of_the_whole_service(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+
+    service.start()
+    assert marker_exists()
+    service.shutdown()
+
+    assert not marker_exists()
+    assert SYSTEM_WARNING not in messages(caplog)
+    assert SERVICE_WARNING not in messages(caplog)
+
+
+def test_parts_leave_the_marker_alone(make_service: MakeService) -> None:
+    unclean.started(boot="other")  # the whole service runs
+    service = make_service(PARTS["web"])
+
+    service.start()
+    service.shutdown()
+
+    assert marker_exists()
+    assert unclean.last_unclean() is None
+
+
+def test_unclean_stop_checks_the_databases(
+    make_service: MakeService, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    unclean.started(boot="before the power cut")
+    service = make_service()
+    photos = Path(service.frame.config.get("photo_db_file")).absolute()
+    photos.write_bytes(b"garbage" * 1000)
+    stats = service.frame.stats_file.absolute()
+    stats.write_bytes(b"garbage" * 1000)
+
+    service.check_last_stop()
+
+    assert SYSTEM_WARNING in messages(caplog)
+    assert not photos.exists()
+    assert not stats.exists()
+    assert len(list(tmp_path.glob("*.broken-*"))) == 2
+    assert unclean.last_unclean() is not None
+
+
+def test_stop_checks_never_stop_the_service(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(unclean, "started", fail)
+    monkeypatch.setattr(unclean, "stopped", fail)
+    service = make_service()
+
+    service.start()
+    service.shutdown()
+
+    assert (
+        messages(caplog).count(
+            "Error checking the stops of the service! read-only file system"
+        )
+        == 2
+    )
 
 
 def test_webui_start_is_retried(
@@ -616,6 +801,100 @@ def test_bot_stops_within_the_stop_timeout() -> None:
     assert POLL_TIMEOUT + CONNECTION_TIMEOUT <= daemon.STOP_TIMEOUT
 
 
+# ---------------------------------------------------------------- watchdog
+
+
+def test_systemd_notifications_and_watchdog(
+    make_service: MakeService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = make_service(PARTS["telegram"])
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
+        server.bind(str(tmp_path / "notify"))
+        server.settimeout(5)
+        monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "notify"))
+        monkeypatch.setenv("WATCHDOG_USEC", "20000")  # every 10 ms
+        monkeypatch.setenv("WATCHDOG_PID", str(os.getpid()))
+
+        service.start()
+        received = [server.recv(100).decode() for _ in range(3)]
+        service.shutdown()
+        while (message := server.recv(100).decode()) == ALIVE:
+            pass
+
+    assert received == [READY, ALIVE, ALIVE]
+    assert message == STOPPING
+    assert service.threads[-1].name == "watchdog"
+    assert not service.threads[-1].is_alive()
+
+
+def test_no_watchdog_thread_without_systemd(make_service: MakeService) -> None:
+    service = make_service(PARTS["telegram"])
+
+    service.start()
+    service.shutdown()
+
+    assert "watchdog" not in [thread.name for thread in service.threads]
+
+
+def thread(name: str, *, alive: bool) -> threading.Thread:
+    mock: MagicMock = create_autospec(threading.Thread, instance=True)
+    mock.name = name
+    mock.is_alive.return_value = alive
+    return mock
+
+
+def test_health_of_the_threads(make_service: MakeService) -> None:
+    service = make_service()
+    service.threads = [
+        thread("scheduler", alive=True),
+        thread("plugin clock", alive=False),  # plugin threads may end
+    ]
+
+    assert service.health() is None
+    service.threads.append(thread("web", alive=False))
+    assert service.health() == "the web thread stopped"
+    service.stop()
+    assert service.health() is None  # stopping: the threads end
+
+
+def test_health_of_the_photo_change(make_service: MakeService) -> None:
+    service = make_service()
+    service.update_deadline = 100.0
+
+    assert service.health(now=100.0) is None
+    assert service.health(now=100.5) == "a photo change runs past its time limit"
+
+
+@pytest.mark.parametrize("code", [0, RuntimeError("broken")])
+def test_photo_change_deadline(
+    make_service: MakeService, refresher: MagicMock, code: int | Exception
+) -> None:
+    service = make_service()
+    deadlines: list[float | None] = []
+
+    def run(arguments: object, timeout: float) -> int:
+        deadlines.append(service.update_deadline)
+        if isinstance(code, Exception):
+            raise code
+        return code
+
+    refresher.run.side_effect = run
+    before = time.monotonic()
+    with suppress(RuntimeError):
+        service.start_update(("prepare",))
+
+    (deadline,) = deadlines
+    assert deadline is not None
+    expected = before + service.frame.slide_interval + UPDATE_EXTRA
+    assert expected <= deadline <= expected + 5
+    assert service.update_deadline is None
+
+
+def test_update_extra_covers_the_display_processes() -> None:
+    # busy and error icons, the photo with its second attempt
+    assert UPDATE_EXTRA > 2 * ICON_TIMEOUT + 2 * (DISPLAY_TIMEOUT + STACK_WAIT)
+
+
 # --------------------------------------------------------------------- command
 
 
@@ -652,6 +931,10 @@ def test_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(daemon, "Service", make)
     monkeypatch.setattr(daemon, "handle_signals", lambda served: served.handled())
+    enabled: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        faulthandler, "enable", lambda **options: enabled.append(options)
+    )
 
     assert run("telegram") == 0
 
@@ -659,6 +942,7 @@ def test_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     service.frame.config.get.assert_called_with("log_files")
     service.handled.assert_called_once_with()
     service.run.assert_called_once_with()
+    assert enabled == [{"all_threads": True}]
     get_logger("service").info("To the file")
     assert "To the file" in (tmp_path / "logs" / "service.log").read_text()
 

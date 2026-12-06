@@ -51,6 +51,8 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`) |
 | `GET /api/get_log` | The log of the frame |
 | `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
+| `GET /api/get_diagnostics` | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
+| `GET /api/get_support_bundle` | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
 | `GET /api/openapi.json` | The OpenAPI document |
 
 Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value) and `0`/`false`/`no`/`off`.
@@ -63,10 +65,13 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   "indexing": "",
   "load": "0.84 0.68 0.44",
   "mem": "39%",
+  "new_version": "v2.2.0",
+  "new_version_url": "https://github.com/MikeGawi/ePiframe/releases/tag/v2.2.0",
   "original": 1764582806.73,
   "service": "Running",
   "state": "Idle",
   "temp": "45.0°C",
+  "unclean": "",
   "update": "at 10:46:39\nin 9 mins 59 secs",
   "uptime": "up 1 hour, 45 minutes",
   "version": "v2.0.0"
@@ -76,6 +81,10 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
 * `converted`, `original` - modification times (Unix time, 0: none) of the displayed and the original photo: a
   change means a new photo
 * `indexing` - the progress of background photo indexing (a full scan of a big library), empty: none
+* `unclean` - the last unclean stop of the service in the last 7 days, e.g. `Power cut or hang before 2026-12-04
+  15:14` or `Service crash before ...`, empty: none (see [INSTALL.md](../INSTALL.md#unclean-stops))
+* `new_version`, `new_version_url` - a newer ePiframe release and its page on GitHub (checked once a day, see
+  [INSTALL.md](../INSTALL.md#new-version-notice)), empty: none or `check_new_version=0`
 * `load`, `mem`, `temp`, `uptime` - system load (1, 5, 15 minutes), used memory, CPU temperature in the configured
   units, time since the system start
 * `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo)
@@ -91,6 +100,27 @@ Metrics: `load1`, `load5`, `load15` (system load), `cpu` (%), `memory_total`, `m
 
 The answer has the `period`, `step` (seconds between the points), `time` (Unix times of the points) and `metrics`
 (`name`, `label`, `unit` and `values`: one value per point, `null` where nothing was measured).
+
+### Diagnostics
+
+```json
+{
+  "level": "warning",
+  "results": [
+    {"group": "Display", "name": "SPI", "level": "ok", "message": "Enabled", "hint": ""},
+    {"group": "Network", "name": "Wi-Fi power saving", "level": "warning", "message": "On (wlan0)",
+     "hint": "It drops the Wi-Fi of a Raspberry Pi: see INSTALL.md 'Wi-Fi power saving' (the installer turns it off)."}
+  ],
+  "time": 1764946000,
+  "version": "v2.1.0"
+}
+```
+
+* `level` - the worst result: `ok`, `warning` or `error`
+* `results` - one per check, in the order of the WebUI page: `group`, `name`, `level` (`ok`, `warning`, `error` or
+  `skipped`: doesn't apply to this frame), `message` (what was found) and `hint` (how to fix it, empty: nothing to
+  fix); the checks are described in [INSTALL.md](../INSTALL.md#diagnostics)
+* `time` - when the checks ran (Unix time); `version` - the ePiframe version
 
 ## Examples
 
@@ -115,6 +145,12 @@ curl -H "Authorization: Basic $KEY" "$FRAME/api/display_power=off"
 
 # the loads of the last week
 curl "$FRAME/api/get_stats?period=week&metrics=load1,load5,load15&api_key=$KEY"
+
+# the support bundle for a GitHub issue
+curl -OJ "$FRAME/api/get_support_bundle?api_key=$KEY"
+
+# the problems the diagnostics find
+curl -s "$FRAME/api/get_diagnostics?api_key=$KEY" | jq '.results[] | select(.level == "error" or .level == "warning")'
 ```
 
 ## Plugin endpoints

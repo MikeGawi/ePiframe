@@ -96,6 +96,11 @@ def logs() -> Any:
     return render_template("logs.html")
 
 
+@login_required
+def diagnostics_page() -> Any:
+    return render_template("diagnostics.html")
+
+
 def _api_docs_page(template: str) -> Any:
     open_api = bool(current_app.config.get("LOGIN_DISABLED"))  # no users: no key
     page = render_template(template, spec=url_for("openapi"), open_api=open_api)
@@ -331,6 +336,7 @@ def register(app: Flask) -> None:
         ("/login", login, GET_POST),
         ("/logout", logout, ("GET",)),
         ("/tools", tools, ("GET",)),
+        ("/diagnostics", diagnostics_page, ("GET",)),
         ("/logs", logs, ("GET",)),
         ("/stats", stats, ("GET",)),
         ("/api-docs", api_docs, ("GET",)),
