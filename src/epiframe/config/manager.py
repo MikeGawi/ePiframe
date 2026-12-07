@@ -13,7 +13,11 @@ from epiframe.display import icons
 from epiframe.display.options import Background, ColorMode, DisplayType, EpaperType
 from epiframe.photos import selection
 from epiframe.processing import imagemagick
-from epiframe.processing.orientation import Position
+from epiframe.processing.orientation import (
+    SAFE_MARGIN_ENTRIES,
+    Position,
+    check_safe_margins,
+)
 from epiframe.sources.local import create_directory
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
@@ -118,6 +122,19 @@ def _display_settings() -> list[ConfigProperty]:
             ),
         ),
         ConfigProperty("icons_size", INTEGER, min_value=icons.MIN_SIZE),
+        *(
+            ConfigProperty(
+                name,
+                INTEGER,
+                min_value=0,
+                cross_check=CrossCheck(
+                    check_safe_margins,
+                    (*SAFE_MARGIN_ENTRIES, "image_width", "image_height", "horizontal"),
+                ),
+            )
+            for name in SAFE_MARGIN_ENTRIES
+        ),
+        ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("max_partial_refreshes", INTEGER, min_value=1, **spi),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("interval_mult", BOOLEAN),

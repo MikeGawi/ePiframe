@@ -10,6 +10,7 @@ from flask.testing import FlaskClient
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
+from epiframe.config.property import ConfigError
 from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
@@ -579,3 +580,113 @@ def test_plugin_not_loaded_in_the_order(
 )
 def test_moved(move: str, expected: list[str]) -> None:
     assert moved(["a", "b", "c"], move) == expected
+
+
+def test_calibration_preview_does_not_save(client: FlaskClient, frame: Frame) -> None:
+    before = frame.config.path.read_bytes()
+    data = {
+        "safe_margin_left": "20",
+        "safe_margin_top": "10",
+        "safe_margin_right": "30",
+        "safe_margin_bottom": "15",
+        "action": "preview",
+    }
+    with patch("epiframe.web.pages.DisplayProcess") as display:
+        response = client.post("/calibrate-display", data=data)
+    assert response.status_code == HTTPStatus.OK
+    assert display.return_value.show.call_count == 1
+    assert frame.config.path.read_bytes() == before
+    assert 'value="20"' in response.text
+
+
+def test_calibration_rejects_invalid_margins(client: FlaskClient) -> None:
+    data = {
+        "safe_margin_left": "-1",
+        "safe_margin_top": "0",
+        "safe_margin_right": "0",
+        "safe_margin_bottom": "0",
+        "action": "preview",
+    }
+    with patch("epiframe.web.pages.DisplayProcess") as display:
+        response = client.post("/calibrate-display", data=data)
+    assert response.status_code == HTTPStatus.OK
+    display.assert_not_called()
+
+
+def test_calibration_requires_login(secured: WebUI) -> None:
+    response = secured.app.test_client().get("/calibrate-display")
+    assert response.location
+    assert response.location.startswith("/login")
+
+
+@pytest.mark.parametrize("has_photo", [False, True])
+def test_calibration_restore(
+    client: FlaskClient, frame: Frame, has_photo: bool
+) -> None:
+    photo = frame.path("photo_convert_filename")
+    if has_photo:
+        photo.touch()
+    with patch("epiframe.web.pages.DisplayProcess") as display:
+        response = client.post("/calibrate-display", data={"action": "restore"})
+    assert response.status_code == HTTPStatus.FOUND
+    assert display.return_value.show.called is has_photo
+
+
+def test_calibration_save(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    response = client.post(
+        "/calibrate-display",
+        data={
+            "action": "save",
+            "safe_margin_left": "20",
+            "safe_margin_top": "10",
+            "safe_margin_right": "30",
+            "safe_margin_bottom": "15",
+            "safe_margin_image": "y",
+        },
+    )
+    assert response.status_code == HTTPStatus.FOUND
+    assert frame.config.getint("safe_margin_left") == 20
+    assert frame.config.getint("safe_margin_image") == 1
+    assert triggers == [Trigger.REDISPLAY]
+
+
+@pytest.mark.parametrize("blocked", ["busy", "unsaved"])
+def test_calibration_blocked(client: FlaskClient, frame: Frame, blocked: str) -> None:
+    if blocked == "busy":
+        Path(frame.config.get("pid_file")).touch()
+    else:
+        frame.config.set("safe_margin_left", "20")
+    response = client.post("/calibrate-display", data={"action": "restore"})
+    assert response.status_code == HTTPStatus.OK
+
+
+def test_calibration_unknown_action(client: FlaskClient) -> None:
+    response = client.post("/calibrate-display", data={"action": "invalid"})
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_calibration_reports_save_error(client: FlaskClient) -> None:
+    with patch.object(
+        ConfigManager, "verify_exceptions", side_effect=ConfigError("invalid")
+    ):
+        response = client.post(
+            "/calibrate-display",
+            data={
+                "action": "save",
+                "safe_margin_left": "20",
+                "safe_margin_top": "10",
+                "safe_margin_right": "30",
+                "safe_margin_bottom": "15",
+            },
+        )
+    assert response.status_code == HTTPStatus.OK
+    assert "Settings could not be saved." in response.text
+
+
+def test_calibration_page(client: FlaskClient) -> None:
+    response = client.get("/calibrate-display")
+    assert response.status_code == HTTPStatus.OK
+    assert "Calibrate display margins" in response.text
+    assert 'name="safe_margin_left" value="0"' in response.text

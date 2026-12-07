@@ -20,6 +20,7 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
     convert_arguments,
 )
+from epiframe.processing.orientation import SafeMargins
 
 ASSETS = Path(__file__).with_name("assets")
 # convert commands of the 1.x ConvertManager for a matrix of settings
@@ -30,7 +31,7 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
-        self.values = values
+        self.values = {"safe_margin_image": "0"} | values
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -334,3 +335,48 @@ def test_real_comment_and_orientation(tmp_path: Path) -> None:
 
 def test_timeout_default() -> None:
     assert ImageMagick("convert").timeout == imagemagick.TIMEOUT
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_photo_safe_margins(tmp_path: Path, rotation: int) -> None:
+    source = tmp_path / "photo.png"
+    target = tmp_path / "converted.bmp"
+    Image.new("RGB", (100, 100), "black").save(source)
+    margins = SafeMargins(7, 11, 13, 17).stored(rotation)
+    settings = ConvertSettings(
+        80, 60, background="crop", bilevel=False, rotation=rotation, margins=margins
+    )
+    ImageMagick(str(CONVERT)).convert(str(source), str(target), settings)
+    with Image.open(target) as image:
+        assert image.size == (80, 60)
+        assert image.convert("L").point(
+            lambda value: 255 - value
+        ).getbbox() == margins.bounds(image.size)
+
+
+def test_image_safe_margin_settings() -> None:
+    config = Config(
+        CASES_1X[0]["config"]
+        | {
+            "horizontal": "0",
+            "rotation": "270",
+            "safe_margin_image": "1",
+            "safe_margin_left": "7",
+            "safe_margin_top": "11",
+            "safe_margin_right": "13",
+            "safe_margin_bottom": "17",
+        }
+    )
+    settings = ConvertSettings.from_config(config, hdmi=True)
+    assert settings.margins == SafeMargins(11, 13, 17, 7)
+    arguments = convert_arguments("in", "out.bmp", settings, (120, 60))
+    canvas = arguments.index("NorthWest")
+    assert arguments[canvas + 1 : canvas + 3] == ["-extent", "800x480-11-13"]
+
+
+@pytest.mark.parametrize("margins", [SafeMargins(left=80), SafeMargins(top=60)])
+def test_image_safe_margins_require_visible_area(margins: SafeMargins) -> None:
+    settings = ConvertSettings(80, 60, margins=margins)
+    with pytest.raises(ImageMagickError, match="no visible image area"):
+        convert_arguments("in", "out.bmp", settings, (120, 60))
