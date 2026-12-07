@@ -1,7 +1,12 @@
 import pytest
 from PIL import Image
 
-from epiframe.processing.orientation import Orientation, Position, check_safe_margins
+from epiframe.processing.orientation import (
+    Orientation,
+    Position,
+    SafeMargins,
+    check_safe_margins,
+)
 
 
 class Config:
@@ -81,3 +86,17 @@ def test_validate_safe_area(
             check_safe_margins(values)
     else:
         check_safe_margins(values)
+
+
+@pytest.mark.parametrize(
+    ("rotation", "stored"),
+    [
+        (0, SafeMargins(1, 2, 3, 4)),
+        (90, SafeMargins(4, 1, 2, 3)),
+        (180, SafeMargins(3, 4, 1, 2)),
+        (270, SafeMargins(2, 3, 4, 1)),
+    ],
+)
+def test_safe_margins_stored(rotation: int, stored: SafeMargins) -> None:
+    # left, top, right, bottom as the viewer sees them -> in the stored photo
+    assert SafeMargins(1, 2, 3, 4).stored(rotation) == stored
