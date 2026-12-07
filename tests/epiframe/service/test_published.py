@@ -27,6 +27,28 @@ def test_publish(when: datetime | None) -> None:
     assert read_published() == Published(when)
 
 
+@pytest.mark.usefixtures("folder")
+def test_publish_busy() -> None:
+    publish(MOMENT, busy=True)
+
+    assert read_published() == Published(MOMENT, busy=True)
+
+
+@pytest.mark.usefixtures("folder")
+@pytest.mark.parametrize("busy", ['"yes"', "1", "null"])
+def test_read_published_busy_only_true(busy: str) -> None:
+    Path(paths.STATUS_FILE).write_text(f'{{"next_update": null, "busy": {busy}}}')
+
+    assert read_published() == Published(None)
+
+
+@pytest.mark.usefixtures("folder")
+def test_read_published_of_an_older_service() -> None:
+    Path(paths.STATUS_FILE).write_text('{"next_update": null}')
+
+    assert read_published() == Published(None, busy=False)
+
+
 def test_publish_without_the_folder() -> None:
     publish(MOMENT)
 

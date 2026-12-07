@@ -116,3 +116,23 @@ def test_status_console(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert said[0] == f"ePiframe {VERSION}"
     assert "  Service:      Not running!" in said
     assert f"  Next update:  {UNKNOWN}" in said
+    assert "  State:        Idle" in said
+
+
+@pytest.mark.parametrize(("busy", "state"), [(True, "Busy"), (False, "Idle")])
+def test_status_console_state_of_the_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, busy: bool, state: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    write_config(tmp_path / "config.cfg")
+    monkeypatch.setattr(paths, "CONFIG_FILE", str(tmp_path / "config.cfg"))
+    monkeypatch.setattr(paths, "PLUGINS_DIR", str(tmp_path / "plugins"))
+    folder = Path(paths.STATUS_FILE).parent
+    folder.mkdir(exist_ok=True)
+    Path(paths.STATUS_FILE).write_text(json.dumps({"next_update": None, "busy": busy}))
+    said: list[str] = []
+
+    StatusConsole(said.append).run()
+
+    # the service changes the photo: the busy state is in its memory, not a file
+    assert f"  State:        {state}" in said

@@ -25,6 +25,9 @@ UNKNOWN_REP = "Unsupported command"
 UNSUPPORTED_REP = "Content type unsupported"
 VALUE_REP = "Invalid number"
 ERROR_REP = "Error"
+# the first line of /status (Busy: until the display shows the new photo)
+BUSY_STATE = "State: Busy (changing the photo)"
+IDLE_STATE = "State: Idle"
 NOT_ALLOWED_REP = (
     "This chat is not allowed to control the frame.\n"
     "Add its id {} to chat_id in the [Telegram bot] section of the configuration."
@@ -225,7 +228,8 @@ class Commands:
 
     def status(self, _argument: str, chat: Chat) -> None:
         lines = status_lines(self.frame.metric, self.proc, self.thermal)
-        chat.send_text("\n".join(lines) or ERROR_REP)
+        state = BUSY_STATE if self.frame.busy else IDLE_STATE
+        chat.send_text("\n".join([state, *lines]))
 
     def reboot(self, _argument: str, chat: Chat) -> None:
         chat.send_text(OK_REP)

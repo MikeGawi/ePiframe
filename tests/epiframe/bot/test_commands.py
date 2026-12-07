@@ -200,6 +200,7 @@ def test_status(commands: Commands, tmp_path: Path) -> None:
     assert run(commands, "/status") == [
         (
             "text",
+            "State: Idle\n"
             "Memory: 1000 / 4000 MB used (25 %)\n"
             "Swap: 0 / 105 MB used (0 %)\n"
             "Uptime: 3 days, 4:05:06\n"
@@ -215,11 +216,19 @@ def test_status_fahrenheit(
     (tmp_path / "temp").write_text("50000\n")
     frame.metric = False
 
-    assert run(commands, "/status") == [("text", "Temperature: 122.0 \N{DEGREE SIGN}F")]
+    assert run(commands, "/status") == [
+        ("text", "State: Idle\nTemperature: 122.0 \N{DEGREE SIGN}F")
+    ]
 
 
-def test_status_nothing_available(commands: Commands) -> None:
-    assert run(commands, "/status") == [("text", "Error")]
+def test_status_busy(commands: Commands, frame: FakeFrame) -> None:
+    frame.busy = True
+
+    assert run(commands, "/status") == [("text", "State: Busy (changing the photo)")]
+
+
+def test_status_nothing_else_available(commands: Commands) -> None:
+    assert run(commands, "/status") == [("text", "State: Idle")]
 
 
 def test_status_lines_default_paths() -> None:

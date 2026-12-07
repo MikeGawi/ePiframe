@@ -212,6 +212,55 @@ def test_start_update(
     display.show.assert_called_once_with(Path("photo.bmp"))
 
 
+def test_busy_until_the_display_shows_the_photo(
+    make_service: MakeService,
+    refresher: MagicMock,
+    display: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    seen: list[tuple[str, bool]] = []
+    published: list[bool] = []
+    monkeypatch.setattr(
+        daemon, "publish", lambda when, busy=False: published.append(busy)
+    )
+
+    def run(*args: object) -> int:
+        seen.append(("run", service.frame.busy))
+        return 0
+
+    refresher.run.side_effect = run
+    display.show.side_effect = lambda path: seen.append(("show", service.frame.busy))
+
+    service.start_update(("prepare",))
+
+    assert seen == [("run", True), ("show", True)]
+    assert service.frame.busy is False
+    assert published == [True, False]
+
+
+def test_not_busy_after_a_failed_update(
+    make_service: MakeService,
+    refresher: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = make_service()
+    published: list[bool] = []
+    monkeypatch.setattr(
+        daemon, "publish", lambda when, busy=False: published.append(busy)
+    )
+    refresher.run.side_effect = OSError("can't start")
+
+    with pytest.raises(OSError, match="can't start"):
+        service.start_update(("prepare",))
+
+    assert service.frame.busy is False
+    assert published == [True, False]
+
+
 def test_prepared_photo_is_shown(
     make_service: MakeService, display: MagicMock, tmp_path: Path
 ) -> None:

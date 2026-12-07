@@ -185,6 +185,21 @@ def test_state_busy(frame: Frame, tmp_path: Path) -> None:
     assert frame.state == "Busy"
 
 
+def test_busy_while_the_service_changes_the_photo(frame: Frame) -> None:
+    with frame.changing():
+        assert frame.busy is True
+        assert frame.state == "Busy"
+
+    assert frame.busy is False
+
+
+def test_changing_ends_after_an_error(frame: Frame) -> None:
+    with pytest.raises(RuntimeError), frame.changing():
+        raise RuntimeError("display hangs")
+
+    assert frame.busy is False
+
+
 def test_working(frame: Frame) -> None:
     assert frame.working(NOON) is True
     assert frame.working(NOON.replace(hour=21)) is False

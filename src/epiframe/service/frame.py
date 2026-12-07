@@ -11,7 +11,8 @@ The service's threads share one frame.
 import glob
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -105,6 +106,7 @@ class Frame:
         self.root = Path(root)
         self.hdmi = hdmi or HdmiPower()
         self._refresh_lock = threading.Lock()  # the service's threads refresh
+        self._changing = threading.Event()  # set by the service: changing()
         self._load()
         # a multiplier left by the previous run belongs to a photo shown long ago
         self.multiplier.remove()
@@ -189,10 +191,21 @@ class Frame:
 
     # ------------------------------------------------------------- photo change
 
+    @contextmanager
+    def changing(self) -> Iterator[None]:
+        """The service changes the photo: the update and the display refresh."""
+        self._changing.set()
+        try:
+            yield
+        finally:
+            self._changing.clear()
+
     @property
     def busy(self) -> bool:
-        """Whether an update is changing the photo now (its PID file exists)."""
-        return Path(self.config.get("pid_file")).exists()
+        """Whether the photo changes now: the service changes it (the update and
+        the display refresh) or an update runs (its PID file; also one started in
+        a terminal)."""
+        return self._changing.is_set() or Path(self.config.get("pid_file")).exists()
 
     @property
     def state(self) -> str:

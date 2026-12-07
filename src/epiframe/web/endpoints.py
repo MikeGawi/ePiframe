@@ -22,6 +22,8 @@ from epiframe.web.openapi import document
 from epiframe.web.status import Status, read_status
 
 BAD_REQUEST = HTTPStatus.BAD_REQUEST
+CONFLICT = HTTPStatus.CONFLICT
+BUSY_ERROR = "The frame is changing the photo: try again when it is shown"
 NOT_FOUND = HTTPStatus.NOT_FOUND
 OFF_ON = ("0", "1")
 
@@ -66,10 +68,13 @@ class UploadForm:
 
 
 def save_upload(frame: Frame, file: FileStorage) -> None:
-    """Show the uploaded photo ``file`` now (the timer starts again)."""
+    """Show the uploaded photo ``file`` now (the timer starts again); not while
+    the photo changes (the update writes the same file)."""
     extension = Path(file.filename or "").suffix[1:].lower()
     if extension not in EXTENSIONS:
         raise ApiError(f"Unknown file type {file.filename!r}!")
+    if frame.busy:
+        raise ApiError(BUSY_ERROR, CONFLICT)
     file.save(frame.download_file(extension))
     frame.redisplay()
 
@@ -77,10 +82,10 @@ def save_upload(frame: Frame, file: FileStorage) -> None:
 @api(
     "Upload photo",
     description="Converts and displays the photo; the next change is a full"
-    " interval later.",
+    " interval later. Refused (409) while the frame changes the photo.",
     form=UploadForm,
     response=Done,
-    errors=(BAD_REQUEST,),
+    errors=(BAD_REQUEST, CONFLICT),
 )
 def upload_photo(form: UploadForm) -> Done:
     save_upload(context().frame, form.file)

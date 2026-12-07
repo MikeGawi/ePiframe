@@ -38,6 +38,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | 401 | no valid API key (when there are users): `{"error": "Unauthorized"}` |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
+| 409 | the frame is changing the photo (`upload_photo`): try again when it is shown |
 
 ## Commands
 
@@ -48,7 +49,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `GET /api/action=<action>` | `next` - change the photo, `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}` |
 | `GET /api/display_power=<power>` | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
 | `GET /api/display_power=` | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
-| `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`) |
+| `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
 | `GET /api/get_log` | The log of the frame |
 | `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
 | `GET /api/get_diagnostics` | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
@@ -87,7 +88,7 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   [INSTALL.md](../INSTALL.md#new-version-notice)), empty: none or `check_new_version=0`
 * `load`, `mem`, `temp`, `uptime` - system load (1, 5, 15 minutes), used memory, CPU temperature in the configured
   units, time since the system start
-* `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo)
+* `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo, until the display shows it)
 * `update` - when the photo changes next; `version` - the ePiframe version
 
 ### Statistics
