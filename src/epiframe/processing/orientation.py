@@ -74,3 +74,55 @@ class Orientation:
         return image.transpose(
             Image.Transpose.ROTATE_90 if turn_left else Image.Transpose.ROTATE_270
         )
+
+
+SAFE_MARGIN_ENTRIES = (
+    "safe_margin_left",
+    "safe_margin_top",
+    "safe_margin_right",
+    "safe_margin_bottom",
+)
+
+
+@dataclass(frozen=True)
+class SafeMargins:
+    """Additional overlay insets in pixels, as seen by the viewer."""
+
+    left: int = 0
+    top: int = 0
+    right: int = 0
+    bottom: int = 0
+
+    @classmethod
+    def from_config(cls, config: Settings) -> Self:
+        return cls(*(config.getint(name) for name in SAFE_MARGIN_ENTRIES))
+
+    def stored(self, rotation: int) -> "SafeMargins":
+        """Convert viewer-side insets to the stored photo's orientation."""
+        if rotation == 90:
+            return SafeMargins(self.bottom, self.left, self.top, self.right)
+        if rotation == 270:
+            return SafeMargins(self.top, self.right, self.bottom, self.left)
+        if rotation == 180:
+            return SafeMargins(self.right, self.bottom, self.left, self.top)
+        return self
+
+    def bounds(
+        self, size: tuple[int, int], padding: int = 0
+    ) -> tuple[int, int, int, int]:
+        width, height = size
+        return (
+            self.left + padding,
+            self.top + padding,
+            width - self.right - padding,
+            height - self.bottom - padding,
+        )
+
+
+def check_safe_margins(values: list[str]) -> None:
+    """Reject margins that leave no visible area in the configured orientation."""
+    left, top, right, bottom, width, height, horizontal = map(int, values)
+    if not horizontal:
+        width, height = height, width
+    if left + right >= width or top + bottom >= height:
+        raise ValueError("the safe margins must leave a visible display area")

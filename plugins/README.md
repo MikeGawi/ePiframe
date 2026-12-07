@@ -19,4 +19,11 @@ This is a place to install ePiframe plugins.
   plugin's *requirements.txt* are installed with `sudo dpkg-reconfigure epiframe` (prebuilt
   wheels only, nothing is built as root).
 
+When display safe margins are configured, postprocessing hooks receive the visible
+part of the converted photo, at its native pixel size. Use `PhotoFile.width`,
+`PhotoFile.height` or the actual image dimensions for positioning. The core
+restores the full display canvas after all postprocessors run. Preprocessing
+hooks still receive the original photo. Postprocessors should keep the supplied
+image size unchanged.
+
 Go to https://github.com/MikeGawi/ePiframe_plugin to find something for You!

@@ -3,6 +3,7 @@
 import os
 import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from flask import (
@@ -19,13 +20,23 @@ from flask import (
 )
 from flask_login import login_user, logout_user
 from flask_wtf.csrf import validate_csrf
+from PIL import Image
 from wtforms import ValidationError
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
-from epiframe.core.releases import update_hint
+from epiframe.config.property import ConfigError
+from epiframe.display.base import DisplayError
+from epiframe.display.calibration import calibration_image
+from epiframe.display.process import DisplayProcess
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
+from epiframe.processing.orientation import (
+    SAFE_MARGIN_ENTRIES,
+    Orientation,
+    SafeMargins,
+)
+from epiframe.service.frame import Frame
 from epiframe.stats.metrics import GROUPS
 from epiframe.stats.store import Period
 from epiframe.users.store import UserError
@@ -188,12 +199,111 @@ def settings(section: str) -> Any:
         "settings.html",
         form=settings_form(config, names),
         drive_setup=section == DRIVE_SECTION,
+        display_calibration=section == "Display",
         section=section,
         sections=config.get_sections(),
         reset_needed=reset_needed(config, names),
         unsaved=config.unsaved,
         version=VERSION,
     )
+
+
+CALIBRATION_NAMES = (*SAFE_MARGIN_ENTRIES, "safe_margin_image")
+
+
+def _restore_calibration(frame: Frame) -> None:
+    photo = frame.current_file()
+    if photo is not None:
+        DisplayProcess(lambda: frame.config).show(photo)
+
+
+def _preview_calibration(frame: Frame, image: Image.Image) -> None:
+    config = frame.config
+    path = Path(config.get("photo_convert_path")) / "safe-margin-calibration.bmp"
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, suffix=".bmp", delete=False
+    ) as temp:
+        temporary = Path(temp.name)
+    try:
+        image.save(temporary)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    DisplayProcess(lambda: config).show(path)
+    flash("Calibration box displayed. Check all four sides on the frame.")
+
+
+def _calibration_action(frame: Frame, values: dict[str, int]) -> Any:
+    check_csrf()
+    if frame.busy:
+        flash("Wait for the current photo change to finish, then try again.")
+        return None
+    if frame.config.unsaved:
+        flash("Save or discard your pending settings changes first.")
+        return None
+    action = request.form.get("action")
+    if action == "restore":
+        _restore_calibration(frame)
+        return redirect(url_for("settings", section="Display"))
+    if action not in ("preview", "save"):
+        abort(400)
+    return _apply_calibration(frame, action, values)
+
+
+def _apply_calibration(frame: Frame, action: str, values: dict[str, int]) -> Any:
+    config = frame.config
+    values.update(_submitted_margins())
+    values["safe_margin_image"] = int("safe_margin_image" in request.form)
+    margins = SafeMargins(*(values[name] for name in SAFE_MARGIN_ENTRIES))
+    size = (config.getint("image_width"), config.getint("image_height"))
+    image = calibration_image(size, Orientation.from_config(config), margins)
+    if action == "preview":
+        _preview_calibration(frame, image)
+        return None
+    return _save_calibration(frame, values)
+
+
+def _submitted_margins() -> dict[str, int]:
+    return {name: int(request.form.get(name, "")) for name in SAFE_MARGIN_ENTRIES}
+
+
+def _save_calibration(frame: Frame, values: dict[str, int]) -> Any:
+    config = frame.config
+    apply_form(
+        config,
+        CALIBRATION_NAMES,
+        {
+            **{name: str(value) for name, value in values.items()},
+            "safe_margin_image": "y" if values["safe_margin_image"] else "",
+            "action": "save",
+        },
+    )
+    if config.unsaved:
+        flash("Settings could not be saved. Check the Display settings.")
+        return None
+    frame.redisplay()
+    return redirect(url_for("settings", section="Display"))
+
+
+def _submit_calibration(frame: Frame, values: dict[str, int]) -> Any:
+    try:
+        return _calibration_action(frame, values)
+    except (ConfigError, DisplayError, ValueError, OSError) as error:
+        flash(f"Calibration failed: {error}")
+        return None
+
+
+@login_required
+def calibrate_display() -> Any:
+    """Preview a physical safe-area border without saving the submitted values."""
+    frame = context().frame
+    frame.refresh()
+    values = {name: frame.config.getint(name) for name in CALIBRATION_NAMES}
+    if request.method == "POST":
+        response = _submit_calibration(frame, values)
+        if response is not None:
+            return response
+    return render_template("calibration.html", values=values, names=SAFE_MARGIN_ENTRIES)
 
 
 @login_required
@@ -351,6 +461,7 @@ def register(app: Flask) -> None:
         ("/api-docs/public", api_docs_public, ("GET",)),
         ("/settings", settings_home, ("GET",)),
         ("/settings/<section>", settings, GET_POST),
+        ("/calibrate-display", calibrate_display, GET_POST),
         ("/plugins", plugins, ("GET",)),
         ("/plugins/order", plugin_order, GET_POST),
         ("/plugins/<folder>", plugin_settings, GET_POST),
