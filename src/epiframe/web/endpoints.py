@@ -11,7 +11,13 @@ from werkzeug.datastructures import FileStorage
 from epiframe.core.media_types import EXTENSION_TO_TYPE, EXTENSIONS
 from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.model import Report
-from epiframe.service.commands import BUSY, Command, Refused
+from epiframe.service.commands import (
+    BUSY,
+    Command,
+    InvalidArgument,
+    MissingArgument,
+    Refused,
+)
 from epiframe.service.frame import Frame
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
@@ -171,20 +177,41 @@ def get_log() -> Response:
 class ActionPath:
     action: str = field(
         metadata=doc(
-            "next (photo), restart (the service), reboot, poweroff or an action"
-            " of a plugin: the commands with api true in get_commands"
+            "next (photo), longer (show it longer), restart (the service), reboot,"
+            " poweroff or an action of a plugin: the commands with api true in"
+            " get_commands"
         )
     )
 
 
-def run_action(name: str) -> None:
+@dataclass(frozen=True)
+class ActionQuery:
+    argument: str = field(
+        default="",
+        metadata=doc(
+            "The argument of a command that takes one (argument in get_commands),"
+            " e.g. 2 for longer (times)"
+        ),
+    )
+
+
+def run_action(name: str, argument: str = "") -> None:
     command = context().frame.commands.get(name)
     if command is None or not command.api:
         raise ApiError(f"Unknown action {name!r}!")
     try:
-        command.run("")
+        command.run(argument)
     except Refused as refused:
-        raise ApiError(refused.message, CONFLICT) from refused
+        raise refused_error(refused) from refused
+
+
+def refused_error(refused: Refused) -> ApiError:
+    """400 for a missing or wrong argument, 409 when the frame can't run it now."""
+    if isinstance(refused, MissingArgument):
+        return ApiError("Missing parameter 'argument'")
+    if isinstance(refused, InvalidArgument):
+        return ApiError(refused.message)
+    return ApiError(refused.message, CONFLICT)
 
 
 @api(
@@ -192,11 +219,12 @@ def run_action(name: str) -> None:
     description="Runs the action at once, **without confirmation**. Refused"
     " (409) when it can't run now, e.g. next while the frame changes the photo.",
     path=ActionPath,
+    query=ActionQuery,
     response=Done,
     errors=(BAD_REQUEST, CONFLICT),
 )
-def action(path: ActionPath) -> Done:
-    run_action(path.action)
+def action(path: ActionPath, query: ActionQuery) -> Done:
+    run_action(path.action, query.argument)
     return DONE
 
 

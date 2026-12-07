@@ -12,14 +12,15 @@ surface: the REST API answers JSON, the bot formats text and sends photos.
 Every command has a :class:`Level`: what a user or an API key needs to run it.
 """
 
+import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from enum import IntEnum
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
-from epiframe.web.extensions import Action
+from epiframe.web.extensions import Action, Level
 
 if TYPE_CHECKING:
     from epiframe.service.frame import Frame as ServiceFrame
@@ -32,14 +33,12 @@ LONGER_OFF = "Interval multiplication is disabled in configuration"
 INVALID_NUMBER = "Invalid number"
 LONGER = "Will be displayed {} time(s) longer ({} is max in configuration)"
 LONGER_SUM = "Multiplication sum up if already set"
-
-
-class Level(IntEnum):
-    """What running a command needs (higher levels include the lower ones)."""
-
-    VIEWER = 1  # looks only
-    CONTROL = 2  # changes the photo
-    ADMIN = 3  # restarts, reboots or powers off the frame
+DISPLAY_STATE = "HDMI display: {}"
+DISPLAY_WORD = "Wrong power {!r}, expected on or off"
+ON = frozenset({"on", "1", "true", "yes"})
+OFF = frozenset({"off", "0", "false", "no"})
+# a Telegram command: the plugin actions with other ids stay off the bot
+BOT_NAME = re.compile(r"[a-z0-9_]{1,32}")
 
 
 class Refused(Exception):
@@ -52,6 +51,10 @@ class Refused(Exception):
 
 class MissingArgument(Refused):
     """The command needs its argument (each surface tells how to give it)."""
+
+
+class InvalidArgument(Refused):
+    """The argument is wrong (``message`` tells why): not the frame's state."""
 
 
 @dataclass(frozen=True)
@@ -96,7 +99,7 @@ def positive(argument: str) -> int:
     except ValueError:
         value = 0
     if value <= 0:
-        raise Refused(INVALID_NUMBER)
+        raise InvalidArgument(INVALID_NUMBER)
     return value
 
 
@@ -138,8 +141,17 @@ class Multiplier(Protocol):
     def save(self, multiplier: int) -> None: ...
 
 
+class Display(Protocol):
+    def set(self, on: bool) -> None: ...
+
+    def state(self) -> bool | None: ...
+
+
 class Frame(Protocol):
     """What the commands need (:class:`epiframe.service.frame.Frame`)."""
+
+    @property
+    def hdmi(self) -> Display: ...
 
     @property
     def busy(self) -> bool: ...
@@ -170,41 +182,61 @@ def _done(action: Callable[[], object]) -> Callable[[str], str]:
     return run
 
 
+def next_photo(frame: Frame, _argument: str) -> str:
+    if frame.busy:  # it would change the photo twice
+        raise Refused(BUSY)
+    frame.next_photo()
+    return OK
+
+
+def longer(frame: Frame, argument: str) -> str:
+    if not frame.interval_enabled:
+        raise Refused(LONGER_OFF)
+    value = positive(argument)
+    current = max(frame.multiplier.read(), 0)
+    maximum = frame.max_interval
+    total = min(value + current, maximum)
+    frame.multiplier.save(total)
+    summed = f"\n{LONGER_SUM}" if current else ""
+    return f"{OK}\n{LONGER.format(total, maximum)}{summed}"
+
+
+def display(frame: Frame, argument: str) -> str:
+    words = argument.lower().split(maxsplit=1)
+    if not words:
+        state = frame.hdmi.state()
+        return DISPLAY_STATE.format("on" if state else "off or unknown")
+    if words[0] not in ON | OFF:
+        raise InvalidArgument(DISPLAY_WORD.format(words[0]))
+    frame.hdmi.set(words[0] in ON)
+    return OK
+
+
 def frame_commands(frame: Frame) -> list[Command]:
     """The commands of ePiframe itself."""
-
-    def next_photo(_argument: str) -> str:
-        if frame.busy:  # it would change the photo twice
-            raise Refused(BUSY)
-        frame.next_photo()
-        return OK
-
-    def longer(argument: str) -> str:
-        if not frame.interval_enabled:
-            raise Refused(LONGER_OFF)
-        value = positive(argument)
-        current = max(frame.multiplier.read(), 0)
-        maximum = frame.max_interval
-        total = min(value + current, maximum)
-        frame.multiplier.save(total)
-        summed = f"\n{LONGER_SUM}" if current else ""
-        return f"{OK}\n{LONGER.format(total, maximum)}{summed}"
-
     return [
         Command(
             "next",
             "Show the next photo",
             Level.CONTROL,
-            next_photo,
+            partial(next_photo, frame),
             button=Button("Next Photo", "bi bi-skip-end"),
         ),
         Command(
             "longer",
             "Show the current photo # times longer",
             Level.CONTROL,
-            longer,
+            partial(longer, frame),
             argument=Argument("times", "How many times longer?"),
-            api=False,
+            button=Button("Show Longer", "bi bi-hourglass-split"),
+        ),
+        Command(
+            "display",
+            "Turn the HDMI display on or off (# = on/off), show its state",
+            Level.CONTROL,
+            partial(display, frame),
+            argument=Argument("power", "On or off?"),
+            api=False,  # the REST API has display_power
         ),
         Command(
             "restart",
@@ -212,7 +244,6 @@ def frame_commands(frame: Frame) -> list[Command]:
             Level.ADMIN,
             _done(frame.restart),
             button=Button("Restart Service", "bi bi-arrow-repeat"),
-            bot=False,
             stops=True,
         ),
         Command(
@@ -230,7 +261,6 @@ def frame_commands(frame: Frame) -> list[Command]:
             _done(frame.power_off),
             # the Tools page shows it apart from the others
             button=Button("Power Off", "bi bi-power", tools=False),
-            bot=False,
             stops=True,
         ),
     ]
@@ -241,11 +271,11 @@ def action_command(action: Action, plugin: str) -> Command:
     button = Button(action.label, action.icon) if action.button else None
     return Command(
         action.id,
-        action.label,
-        Level.CONTROL,
+        action.description or action.label,
+        Level(action.level),
         _done(action.run),
         button=button,
-        bot=False,
+        bot=BOT_NAME.fullmatch(action.id) is not None,
         plugin=plugin,
     )
 

@@ -42,9 +42,13 @@ def test_menu_without_stats(make_web: MakeWeb) -> None:
 def test_tools_buttons(web: WebUI) -> None:
     page = web.app.test_client().get("/tools").text
 
-    for name in ("next", "restart", "reboot", "poweroff"):
+    for name in ("next", "longer", "restart", "reboot", "poweroff"):
         assert f'id="{name}"' in page
-    assert 'id="longer"' not in page  # not a WebUI button (yet)
+    assert 'id="display"' not in page  # the bot's only
+    # longer asks for its argument
+    assert '<form class="input-group" id="longer"' in page
+    assert 'name="argument"' in page
+    assert '<span class="input-group-text" aria-hidden="true">&times;</span>' in page
 
 
 def test_add_menu_entries(web: WebUI) -> None:
