@@ -10,8 +10,8 @@ from flask.testing import FlaskClient
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
-from epiframe.core.releases import Release
 from epiframe.config.property import ConfigError
+from epiframe.core.releases import Release
 from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI

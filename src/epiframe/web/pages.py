@@ -26,6 +26,7 @@ from wtforms import ValidationError
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
+from epiframe.core.releases import update_hint
 from epiframe.display.base import DisplayError
 from epiframe.display.calibration import calibration_image
 from epiframe.display.process import DisplayProcess
