@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 
 import requests
@@ -96,6 +97,11 @@ def wait_until(condition: Callable[[], bool], what: str) -> None:
         time.sleep(0.1)
 
 
+def idle(port: int) -> bool:
+    status = requests.get(f"http://127.0.0.1:{port}/api/get_status", timeout=5)
+    return bool(status.json()["state"] == "Idle")
+
+
 @needs_imagemagick
 def test_service_shows_the_error_icon(frame: Frame) -> None:
     shown = fake_viewer(frame)
@@ -127,8 +133,11 @@ def test_service_shows_the_error_icon(frame: Frame) -> None:
         wait_for(f"http://127.0.0.1:{port}/")
         requests.get(f"http://127.0.0.1:{port}/api/action=next", timeout=5)
         wait_until((frame.directory / "display_frame.png").exists, "photo")
+        # next is refused (409) until the display shows the photo
+        wait_until(lambda: idle(port), "the end of the photo change")
         photo.unlink()  # the next update fails: no photos
-        requests.get(f"http://127.0.0.1:{port}/api/action=next", timeout=5)
+        answer = requests.get(f"http://127.0.0.1:{port}/api/action=next", timeout=5)
+        assert answer.status_code == HTTPStatus.OK
         wait_until(
             lambda: (
                 state.exists() and json.loads(state.read_text())["shown"] == ["error"]
