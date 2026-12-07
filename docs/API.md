@@ -38,7 +38,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | 401 | no valid API key (when there are users): `{"error": "Unauthorized"}` |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
-| 409 | the frame is changing the photo (`upload_photo`): try again when it is shown |
+| 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown |
 
 ## Commands
 
@@ -46,7 +46,8 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|
 | `GET /api/get_status` | The status of the frame (see [below](#status)) |
 | `GET /api/get_image` | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
-| `GET /api/action=<action>` | `next` - change the photo, `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}` |
+| `GET /api/action=<action>` | `next` - change the photo, `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `409` when it can't run now (`next` while the frame changes the photo) |
+| `GET /api/get_commands` | The commands of the frame and its plugins (see [below](#commands-list)) |
 | `GET /api/display_power=<power>` | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
 | `GET /api/display_power=` | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
 | `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
@@ -90,6 +91,17 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   units, time since the system start
 * `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo, until the display shows it)
 * `update` - when the photo changes next; `version` - the ePiframe version
+
+### Commands list
+
+`get_commands` answers `{"commands": [...]}`, one entry per command in the order of the WebUI:
+* `name`, `description` - e.g. `next`, `Show the next photo`
+* `level` - what running it needs: `viewer`, `control` (changes the photo) or `admin` (restarts, reboots or powers
+  off the frame)
+* `argument` - the name of its argument (e.g. `times` of `longer`), empty: none
+* `api`, `bot`, `button` - whether `/api/action=<name>`, the Telegram bot or a button on the WebUI *Tools* page runs
+  it
+* `plugin` - the plugin that added it, empty: ePiframe
 
 ### Statistics
 

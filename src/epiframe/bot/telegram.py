@@ -12,7 +12,6 @@ import telebot
 from telebot.types import BotCommand, Document, Message
 
 from epiframe.bot.commands import (
-    COMMANDS,
     ERROR_REP,
     LATER_REP,
     NOT_ALLOWED_REP,
@@ -147,7 +146,8 @@ class TelegramBot:
     def register_commands(self) -> None:
         """Show the commands in the Telegram menu (no BotFather setup needed)."""
         commands = [
-            BotCommand(command.name, command.description) for command in COMMANDS
+            BotCommand(command.name, command.description)
+            for command in self.commands.menu()
         ]
         try:
             self.bot.set_my_commands(commands)

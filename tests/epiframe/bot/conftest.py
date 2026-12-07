@@ -5,6 +5,7 @@ import pytest
 from telebot.types import Message
 
 from epiframe.bot.commands import Commands
+from epiframe.service import commands as frame_commands
 
 
 def message(chat_id: int = 1, **fields: Any) -> Message:
@@ -14,7 +15,7 @@ def message(chat_id: int = 1, **fields: Any) -> Message:
 
 
 class FakeMultiplier:
-    """:class:`epiframe.bot.commands.Multiplier` recording saves in ``calls``."""
+    """:class:`epiframe.service.commands.Multiplier` recording saves in ``calls``."""
 
     def __init__(self, calls: list[tuple[Any, ...]]) -> None:
         self.calls = calls
@@ -42,6 +43,7 @@ class FakeFrame:
         self.download = tmp_path / "photo"
         self.current: Path | None = None
         self.original: Path | None = None
+        self.commands = frame_commands.Commands(frame_commands.frame_commands(self))
 
     def refresh(self) -> None:
         self.calls.append(("refresh",))
@@ -66,6 +68,12 @@ class FakeFrame:
 
     def reboot(self) -> None:
         self.calls.append(("reboot",))
+
+    def restart(self) -> None:
+        self.calls.append(("restart",))
+
+    def power_off(self) -> None:
+        self.calls.append(("power_off",))
 
 
 class FakeChat:

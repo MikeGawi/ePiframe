@@ -4,6 +4,8 @@ import pytest
 
 from epiframe.bot import commands as bot
 from epiframe.bot.commands import COMMANDS, Command, Commands, help_text, parse
+from epiframe.service.commands import BUSY, Level
+from epiframe.service.commands import Command as FrameCommand
 from tests.epiframe.bot.conftest import FakeChat, FakeFrame
 
 HELP = """\
@@ -15,12 +17,12 @@ Commands:
 /ping - Ping frame
 /echo # - Say # text
 /status - Show frame status
-/reboot - Reboot frame
 /when - Show next update time
-/next - Trigger frame update
 /current - Show current photo
 /original - Show current original photo
-/longer # - Display current photo # times longer
+/next - Show the next photo
+/longer # - Show the current photo # times longer
+/reboot - Reboot the frame
 
 Upload photo to display it on frame"""
 
@@ -40,8 +42,31 @@ def test_commands_have_handlers(commands: Commands) -> None:
     assert [command.name for command in COMMANDS] == list(commands.handlers)
 
 
-def test_help_text() -> None:
-    assert help_text() == HELP
+def test_help_text(commands: Commands) -> None:
+    assert help_text(commands.menu()) == HELP
+
+
+def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
+    names = [command.name for command in commands.menu()]
+
+    assert names[len(COMMANDS) :] == ["next", "longer", "reboot"]
+
+
+def test_frame_command_not_for_the_bot(commands: Commands, frame: FakeFrame) -> None:
+    assert run(commands, "/restart") == [("text", "Unsupported command")]
+    assert run(commands, "/poweroff") == [("text", "Unsupported command")]
+    assert frame.calls == []
+
+
+def test_frame_command_cannot_shadow_the_bot_ones(
+    commands: Commands, frame: FakeFrame
+) -> None:
+    frame.commands.add(
+        FrameCommand("status", "Not the status", Level.CONTROL, lambda _: "taken")
+    )
+
+    assert [c.name for c in commands.menu()].count("status") == 1
+    assert str(run(commands, "/status")[0][1]).startswith("State: ")
 
 
 @pytest.mark.parametrize(
@@ -108,7 +133,7 @@ def test_next(commands: Commands, frame: FakeFrame) -> None:
 def test_next_busy(commands: Commands, frame: FakeFrame) -> None:
     frame.busy = True
 
-    assert run(commands, "/next") == [("text", "Frame update already in progress")]
+    assert run(commands, "/next") == [("text", BUSY)]
     assert frame.calls == []
 
 

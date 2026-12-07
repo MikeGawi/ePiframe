@@ -338,12 +338,12 @@ help - Show help
 ping - Ping frame
 echo - Say # text
 status - Show frame status
-reboot - Reboot frame
 when - Show next update time
-next - Trigger frame update
 current - Show current photo
 original - Show current original photo
-longer - Display current photo # times longer
+next - Show the next photo
+longer - Show the current photo # times longer
+reboot - Reboot the frame
 ```
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
 

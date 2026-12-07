@@ -11,6 +11,7 @@ from werkzeug.datastructures import FileStorage
 from epiframe.core.media_types import EXTENSION_TO_TYPE, EXTENSIONS
 from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.model import Report
+from epiframe.service.commands import BUSY, Command, Refused
 from epiframe.service.frame import Frame
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
@@ -23,7 +24,7 @@ from epiframe.web.status import Status, read_status
 
 BAD_REQUEST = HTTPStatus.BAD_REQUEST
 CONFLICT = HTTPStatus.CONFLICT
-BUSY_ERROR = "The frame is changing the photo: try again when it is shown"
+BUSY_ERROR = BUSY  # one text for the refused uploads and commands
 NOT_FOUND = HTTPStatus.NOT_FOUND
 OFF_ON = ("0", "1")
 
@@ -171,28 +172,77 @@ class ActionPath:
     action: str = field(
         metadata=doc(
             "next (photo), restart (the service), reboot, poweroff or an action"
-            " of a plugin"
+            " of a plugin: the commands with api true in get_commands"
         )
     )
 
 
 def run_action(name: str) -> None:
-    found = context().actions.get(name)
-    if found is None:
+    command = context().frame.commands.get(name)
+    if command is None or not command.api:
         raise ApiError(f"Unknown action {name!r}!")
-    found.run()
+    try:
+        command.run("")
+    except Refused as refused:
+        raise ApiError(refused.message, CONFLICT) from refused
 
 
 @api(
     "Action",
-    description="Runs the action at once, **without confirmation**.",
+    description="Runs the action at once, **without confirmation**. Refused"
+    " (409) when it can't run now, e.g. next while the frame changes the photo.",
     path=ActionPath,
     response=Done,
-    errors=(BAD_REQUEST,),
+    errors=(BAD_REQUEST, CONFLICT),
 )
 def action(path: ActionPath) -> Done:
     run_action(path.action)
     return DONE
+
+
+@dataclass(frozen=True)
+class CommandInfo:
+    name: str = field(metadata=doc("The name, e.g. next"))
+    description: str = field(metadata=doc("What it does"))
+    level: str = field(
+        metadata=doc(
+            "What it needs: viewer, control (changes the photo) or admin"
+            " (restarts, reboots or powers off)"
+        )
+    )
+    argument: str = field(metadata=doc("The name of its argument; empty: none"))
+    api: bool = field(metadata=doc("Run by /api/action=<name>"))
+    bot: bool = field(metadata=doc("A command of the Telegram bot"))
+    button: bool = field(metadata=doc("A button on the WebUI Tools page"))
+    plugin: str = field(metadata=doc("The plugin that added it; empty: ePiframe"))
+
+
+@dataclass(frozen=True)
+class CommandList:
+    commands: list[CommandInfo] = field(metadata=doc("In the order of the WebUI"))
+
+
+def command_info(command: Command) -> CommandInfo:
+    return CommandInfo(
+        name=command.name,
+        description=command.description,
+        level=command.level.name.lower(),
+        argument=command.argument.name if command.argument else "",
+        api=command.api,
+        bot=command.bot,
+        button=command.button is not None,
+        plugin=command.plugin,
+    )
+
+
+@api(
+    "Commands",
+    description="The commands of the frame and of its plugins, with where they"
+    " can be run.",
+    response=CommandList,
+)
+def get_commands() -> CommandList:
+    return CommandList([command_info(c) for c in context().frame.commands])
 
 
 @dataclass(frozen=True)
@@ -248,6 +298,7 @@ ROUTES = (
     Route("/api/get_support_bundle", get_support_bundle),
     Route("/api/upload_photo", upload_photo, ("POST",)),
     Route("/api/action=<action>", action),
+    Route("/api/get_commands", get_commands),
     Route("/api/display_power=", display_power_state),
     Route("/api/display_power=<power>", display_power),
     Route("/api/openapi.json", openapi),
