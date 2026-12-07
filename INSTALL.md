@@ -423,6 +423,7 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
+* under *Tools → Update ePiframe*, with installation steps and a link to the release,
 * in the status bar of the WebUI (*Update: v2.2.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package),
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),

@@ -17,6 +17,17 @@
 		{{ action_button(action, "btn-primary") }}
 		{% endfor %}
 	</div>
+	{% if release %}
+	<hr class="my-4"/>
+	<details>
+		<summary class="btn btn-outline-primary w-100">Update ePiframe</summary>
+		<div class="pt-3">
+			<p>{{ release.tag }} is available.</p>
+			<p>{{ update_instructions }}</p>
+			<a href="{{ release.url }}" target="_blank" rel="noopener">Release notes and downloads</a>
+		</div>
+	</details>
+	{% endif %}
 	{% if power_off %}
 	<hr class="my-4"/>
 	<div class="d-grid mx-auto">
