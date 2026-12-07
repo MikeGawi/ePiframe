@@ -31,6 +31,7 @@ TOKEN = "1:abc"  # noqa: S105 (fake)
 def test_trigger_arguments() -> None:
     assert Trigger.NEXT_PHOTO.arguments == ("prepare",)
     assert Trigger.REDISPLAY.arguments == ("prepare", "--again")
+    assert Trigger.CALIBRATE.arguments == ("prepare", "--calibrate")
     assert all(Trigger)  # members are true: the service checks "if trigger"
 
 
@@ -252,7 +253,11 @@ def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:
 
 @pytest.mark.parametrize(
     ("action", "trigger"),
-    [("next_photo", Trigger.NEXT_PHOTO), ("redisplay", Trigger.REDISPLAY)],
+    [
+        ("next_photo", Trigger.NEXT_PHOTO),
+        ("redisplay", Trigger.REDISPLAY),
+        ("calibrate", Trigger.CALIBRATE),
+    ],
 )
 def test_triggers(
     frame: Frame,

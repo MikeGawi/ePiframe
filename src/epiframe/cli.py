@@ -187,6 +187,9 @@ def prepare(
     if arguments.again:
         FileCommands(pipeline(config, plugins)).test_convert()
         return
+    if arguments.calibrate:
+        FileCommands(pipeline(config, plugins)).calibrate()
+        return
     # run by the service: its background indexing does the full scans
     deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
     PhotoUpdate(
@@ -255,10 +258,17 @@ def _frame_parsers(
         help="get and convert the next photo, don't show it (the service runs it "
         "and shows the photo)",
     )
-    service_update.add_argument(
+    instead = service_update.add_mutually_exclusive_group()
+    instead.add_argument(
         "--again",
         action="store_true",
         help="convert the original photo again instead (e.g. a new one uploaded)",
+    )
+    instead.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="make the pattern of the display safe area (safe_margin_* settings) "
+        "instead",
     )
     service_update.set_defaults(handler=partial(frame_command, prepare, True))
     # not a photo change (no PID file): never stopped by one

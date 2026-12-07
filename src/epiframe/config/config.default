@@ -204,21 +204,33 @@ icons_position=1
 # Default: 32
 icons_size=32
 
-# Extra pixels reserved at the left of the display for mounted frame edges.
-# Margins affect overlays only, in the viewer's orientation. Default: 0.
+# Safe margins: the pixels at the left edge of the display hidden by the frame's
+# mount, as you look at the frame. The weather stamp, the status icons and the
+# plugins that support them stay inside the safe margins. The WebUI shows them on
+# the frame: Settings -> Display -> Calibrate display margins.
+# Value >= 0.
+# Default: 0
 safe_margin_left=0
 
-# Extra pixels reserved at the top of the display. Default: 0.
+# The pixels at the top edge of the display hidden by the frame's mount.
+# Value >= 0.
+# Default: 0
 safe_margin_top=0
 
-# Extra pixels reserved at the right of the display. Default: 0.
+# The pixels at the right edge of the display hidden by the frame's mount.
+# Value >= 0.
+# Default: 0
 safe_margin_right=0
 
-# Extra pixels reserved at the bottom of the display. Default: 0.
+# The pixels at the bottom edge of the display hidden by the frame's mount.
+# Value >= 0.
+# Default: 0
 safe_margin_bottom=0
 
-# Fit photos within the safe margins, filling hidden edges with the background color.
-# Off: only overlays respect the margins. Default: 0 (off).
+# Fit the photos inside the safe margins too (the hidden edges get the background
+# color). Off: the photos fill the whole display, only the overlays keep away from
+# the edges.
+# Default: 0 (off)
 safe_margin_image=0
 
 # The status icons on an e-Paper display: after this many partial refreshes in a

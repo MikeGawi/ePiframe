@@ -374,6 +374,8 @@ def test_update_needs_a_valid_config(update: MagicMock, frame_folder: Path) -> N
         (["redisplay"], "redisplay", ()),
         # the service's redisplay: convert only, the service shows the photo
         (Trigger.REDISPLAY.arguments, "test_convert", ()),
+        # the safe area pattern as the converted photo, the service shows it
+        (Trigger.CALIBRATE.arguments, "calibrate", ()),
     ],
 )
 @pytest.mark.usefixtures("plugins")
@@ -496,3 +498,9 @@ def test_status(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli.main(["status"]) == 0
 
     console.return_value.run.assert_called_once_with()
+
+
+def test_prepare_again_or_calibrate(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["prepare", "--again", "--calibrate"])
+    assert "not allowed with argument" in capsys.readouterr().err

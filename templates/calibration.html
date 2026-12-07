@@ -1,28 +1,48 @@
 {% extends "base.html" %}
 {% block title %}Calibrate display margins{% endblock %}
+
 {% block content %}
-<div class="container py-3">
-	<h1 class="h4">Calibrate display margins</h1>
-	<p>Adjust the insets in pixels, then preview the box on your frame. Repeat until all four edges of the box are visible. A scheduled photo change may replace the preview.</p>
+<div class="calibration container py-4">
+	<p><a href="{{ url_for('settings', section='Display') }}"><i class="bi bi-arrow-left me-1"></i>Display settings</a></p>
+	<h1 class="h5">Calibrate display margins</h1>
+	<p>When the frame's mount hides the edges of the display, set how many pixels it covers on each side, as you look
+		at the frame. The weather stamp, the status icons and plugins that support it stay inside the safe area.</p>
+	<ol class="mb-4">
+		<li><strong>Save and show on the frame</strong> saves the margins and shows a border around the safe area
+			instead of the photo.</li>
+		<li>Change the margins until all four lines of the border are visible, but close to the mount.</li>
+		<li><strong>Done</strong> shows the photo again (the next photo change does it too).</li>
+	</ol>
+	{% if unsaved %}
+	<div class="alert alert-info py-2" role="status">
+		<i class="bi bi-info-circle me-1"></i>Some settings are changed but not saved: save or discard them on the
+		<a href="{{ url_for('settings_home') }}">Settings</a> page first.
+	</div>
+	{% endif %}
 	<form method="post">
 		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 		<div class="row g-3 mb-3">
 			{% for name in names %}
-			<div class="col-6">
-				<label class="form-label" for="{{ name }}">{{ name.removeprefix('safe_margin_') | capitalize }}</label>
+			<div class="col-6 col-md-3">
+				<label class="form-label" for="{{ name }}">{{ name.removeprefix('safe_margin_') | capitalize }} (pixels)</label>
 				<input class="form-control" type="number" min="0" step="1" required id="{{ name }}" name="{{ name }}" value="{{ values[name] }}"/>
 			</div>
 			{% endfor %}
 		</div>
-		<div class="form-check mb-3">
-			<input class="form-check-input" type="checkbox" id="safe_margin_image" name="safe_margin_image" value="y"{{ ' checked' if values.safe_margin_image }}/>
-			<label class="form-check-label" for="safe_margin_image">Fit photos inside the safe area</label>
+		<div class="form-check form-switch mb-1">
+			<input class="form-check-input" type="checkbox" role="switch" id="safe_margin_image" name="safe_margin_image" value="y"{{ ' checked' if values.safe_margin_image }}/>
+			<label class="form-check-label" for="safe_margin_image">Fit the photos inside the safe area too</label>
 		</div>
+		<div class="form-text mt-0 mb-3">Off: the photos fill the whole display and only the overlays keep away from the edges.</div>
 		<div class="d-flex flex-wrap gap-2">
-			<button class="btn btn-outline-primary" name="action" value="preview">Preview on display</button>
-			<button class="btn btn-primary" name="action" value="save">Save and restore photo</button>
-			<button class="btn btn-outline-secondary" name="action" value="restore" formnovalidate>Cancel and restore photo</button>
+			<button class="btn btn-primary" name="action" value="calibrate"{{ ' disabled' if unsaved }}>
+				<i class="bi bi-bounding-box me-1"></i>Save and show on the frame
+			</button>
+			<button class="btn btn-outline-secondary" name="action" value="done" formnovalidate>
+				<i class="bi bi-image me-1"></i>Done: show the photo
+			</button>
 		</div>
+		<div class="form-text">An e-Paper display needs up to a minute or two to refresh.</div>
 	</form>
 </div>
 {% endblock %}

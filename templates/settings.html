@@ -22,7 +22,10 @@
 		</div>
 		{% endif %}
 		{% if display_calibration %}
-		<p><a class="btn btn-outline-primary" href="{{ url_for('calibrate_display') }}">Calibrate display margins</a></p>
+		<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 py-2">
+			<i class="bi bi-bounding-box"></i><span>Does the frame's mount hide the edges of the display?</span>
+			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('calibrate_display') }}" id="calibrate-display">Calibrate display margins</a>
+		</div>
 		{% endif %}
 		{{ settings_form(form, reset_needed, unsaved) }}
 

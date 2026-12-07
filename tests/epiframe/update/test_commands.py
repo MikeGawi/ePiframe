@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from PIL import Image
 
 from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.update import UpdateError
@@ -133,3 +134,29 @@ def test_convert_of_an_unknown_format(
         match=re.escape(f"Unknown file {source} format! convert: no decode"),
     ):
         make_commands().convert(source, tmp_path / "out.bmp")
+
+
+@pytest.mark.parametrize(("horizontal", "size"), [("1", (100, 60)), ("0", (100, 60))])
+def test_calibrate(
+    make_commands: MakeCommands, horizontal: str, size: tuple[int, int]
+) -> None:
+    make_commands(
+        image_width="100",
+        image_height="60",
+        horizontal=horizontal,
+        safe_margin_left="5",
+        safe_margin_bottom="7",
+    ).calibrate()
+
+    # the stored size of the display, turned like the photos
+    with Image.open("photo.bmp") as pattern:
+        assert pattern.format == "BMP"
+        assert pattern.size == size
+    with Image.open("photo_thumb.jpg") as thumbnail:
+        assert max(thumbnail.size) <= 200
+    assert not Path(".photo.bmp").exists()
+
+
+def test_calibrate_without_visible_area(make_commands: MakeCommands) -> None:
+    with pytest.raises(UpdateError, match="No calibration pattern: the safe margins"):
+        make_commands(image_width="100", safe_margin_left="100").calibrate()

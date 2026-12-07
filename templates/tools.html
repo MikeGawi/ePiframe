@@ -19,14 +19,18 @@
 	</div>
 	{% if release %}
 	<hr class="my-4"/>
-	<details>
-		<summary class="btn btn-outline-primary w-100">Update ePiframe</summary>
-		<div class="pt-3">
-			<p>{{ release.tag }} is available.</p>
-			<p>{{ update_instructions }}</p>
-			<a href="{{ release.url }}" target="_blank" rel="noopener">Release notes and downloads</a>
-		</div>
-	</details>
+	<section class="update mx-auto" aria-labelledby="update-title">
+		<h2 class="h6 d-flex align-items-center" id="update-title">
+			<i class="bi bi-arrow-up-circle me-2"></i>ePiframe <a class="ms-1" href="{{ release.url }}" target="_blank" rel="noopener">{{ release.tag }}</a>&nbsp;is available
+		</h2>
+		{% if deb %}
+		<p class="mb-1">Download the DEB package for this device from the release page and install it:</p>
+		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb</code></pre>
+		{% else %}
+		<p class="mb-1">Update it in the ePiframe folder (see <em>Update</em> in INSTALL.md):</p>
+		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo ./install.sh --update</code></pre>
+		{% endif %}
+	</section>
 	{% endif %}
 	{% if power_off %}
 	<hr class="my-4"/>
