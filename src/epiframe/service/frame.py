@@ -39,6 +39,7 @@ class Trigger(Enum):
 
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
+    CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
 
     @property
     def arguments(self) -> tuple[str, ...]:
@@ -223,6 +224,11 @@ class Frame:
     def redisplay(self) -> None:
         """Convert and show the downloaded photo again (e.g. a new one uploaded)."""
         self._trigger(Trigger.REDISPLAY)
+
+    def calibrate(self) -> None:
+        """Show the pattern of the safe area (safe_margin_* settings) until the
+        next photo change."""
+        self._trigger(Trigger.CALIBRATE)
 
     def _trigger(self, trigger: Trigger) -> None:
         self.multiplier.remove()

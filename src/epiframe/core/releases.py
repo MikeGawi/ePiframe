@@ -109,9 +109,14 @@ def _follows(key: VersionKey, current: VersionKey | None) -> bool:
     return key > current and (is_pre_release(current) or not is_pre_release(key))
 
 
+def deb_installed() -> bool:
+    """Whether ePiframe runs from the DEB package (else: install.sh)."""
+    return Path(paths.CONFIG_FILE).parent == Path(DEB_CONFIG_DIR)
+
+
 def update_hint(release: Release) -> str:
     """How to update to ``release`` (install.sh or the DEB package)."""
-    if Path(paths.CONFIG_FILE).parent == Path(DEB_CONFIG_DIR):
+    if deb_installed():
         return (
             f"Download the DEB package of {release.tag} for this device from"
             f" {release.url} and install it: sudo apt install"

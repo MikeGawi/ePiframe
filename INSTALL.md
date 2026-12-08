@@ -25,6 +25,7 @@
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
+      * [Safe margins](#safe-margins)
    * [Command line](#command-line)
    * [Service control](#service-control)
       * [Network recovery](#network-recovery)
@@ -423,7 +424,7 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* under *Tools → Update ePiframe*, with installation steps and a link to the release,
+* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package) and a link to the release,
 * in the status bar of the WebUI (*Update: v2.2.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package),
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
@@ -479,6 +480,14 @@ Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but
 * `control_display_power` switches the screen off in the off hours
 * Test it with `epiframe test-display`
 
+### Safe margins
+
+A frame's mount (passe-partout) often hides a few pixels at the edges of the display. The safe margins (`[Display]->safe_margin_left`, `safe_margin_top`, `safe_margin_right`, `safe_margin_bottom`, in pixels, as you look at the frame, `0` by default) keep the weather stamp, the status icons and the plugins that support them away from the hidden edges. With `safe_margin_image=1` the photos are fitted inside the safe area too (the hidden edges get the background color); by default they fill the whole display.
+
+To find the margins, open *Settings → Display → Calibrate display margins* in the WebUI: *Save and show on the frame* saves the margins and shows a border around the safe area instead of the photo; change them until all four lines are visible, then *Done* shows the photo again (the next photo change does it too). The same pattern comes from `epiframe prepare --calibrate` (it becomes the converted photo; show it with `epiframe test-display`).
+
+Plugins get the margins in `PhotoFile.margins` (see the [plugin documentation](https://github.com/MikeGawi/ePiframe_plugin/blob/master/docs/SETUP.md)).
+
 ## Command line
 
 ePiframe is controlled with the `epiframe` command. Without a command it changes the photo now. The other commands help with the setup, tests and debugging (`epiframe <command> --help` describes a command):
@@ -492,7 +501,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
-* `prepare [--again]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords, show API keys, delete, etc.

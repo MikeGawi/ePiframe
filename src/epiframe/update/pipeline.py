@@ -8,16 +8,13 @@ The photo is shown through the :class:`~epiframe.display.controller.DisplayContr
 
 import shutil
 from pathlib import Path
-from tempfile import TemporaryDirectory
-
-from PIL import Image
 
 from epiframe.config.property import ValueSource
 from epiframe.core.logs import get_logger
 from epiframe.display.controller import DisplayController
 from epiframe.display.options import DisplayType
 from epiframe.photos.model import Photo
-from epiframe.plugins.base import PhotoFile, Plugin
+from epiframe.plugins.base import PhotoFile
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import (
     ConvertSettings,
@@ -25,7 +22,7 @@ from epiframe.processing.imagemagick import (
     ImageMagickError,
     Thumbnails,
 )
-from epiframe.processing.orientation import Orientation, SafeMargins
+from epiframe.processing.orientation import SafeMargins
 from epiframe.update import UpdateError
 from epiframe.weather.openweather import fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
@@ -89,7 +86,7 @@ class Pipeline:
             self._convert(work, target, thumbnails)
         finally:
             work.unlink(missing_ok=True)
-        self._postprocess(target, photo)
+        self._plugins("postprocess_photo", target, photo)
         if bool(self.config.getint("show_weather")):
             self._weather(target)
 
@@ -118,107 +115,24 @@ class Pipeline:
             raise UpdateError(f"Fail! {error}") from error
         log.info("Success!")
 
-    def _photo_file(
-        self, path: Path, photo: Photo | None, size: tuple[int, int] | None = None
-    ) -> PhotoFile:
-        width, height = size or (
-            self.config.getint("image_width"),
-            self.config.getint("image_height"),
-        )
+    def _photo_file(self, path: Path, photo: Photo | None) -> PhotoFile:
         return PhotoFile(
             path=path,
             photo=photo,
-            width=width,
-            height=height,
+            width=self.config.getint("image_width"),
+            height=self.config.getint("image_height"),
             horizontal=bool(self.config.getint("horizontal")),
             rotation=self.config.getint("rotation"),
             image_magick=self.magick,
+            margins=SafeMargins.from_config(self.config),
         )
 
     def _plugins(self, hook: str, path: Path, photo: Photo | None) -> None:
-        self._run_plugins(
-            hook, self.plugins.with_hook(hook), self._photo_file(path, photo)
-        )
-
-    @staticmethod
-    def _run_plugins(hook: str, plugins: list[Plugin], photo: PhotoFile) -> None:
         verb = "Preprocessing" if hook == "preprocess_photo" else "Postprocessing"
-        for plugin in plugins:
+        for plugin in self.plugins.with_hook(hook):
             log.info(f"{verb} photo by plugin '{plugin.name}'...")
-            getattr(plugin, hook)(photo)
+            getattr(plugin, hook)(self._photo_file(path, photo))
             log.info("Success!")
-
-    def _postprocess(self, path: Path, photo: Photo | None) -> None:
-        """Give postprocessors the visible area at its native pixel dimensions."""
-        plugins = self.plugins.with_hook("postprocess_photo")
-        if not plugins:
-            return
-        margins = SafeMargins.from_config(self.config)
-        if margins == SafeMargins():
-            self._run_plugins(
-                "postprocess_photo", plugins, self._photo_file(path, photo)
-            )
-            return
-        self._postprocess_region(path, photo, plugins, margins)
-
-    def _postprocess_region(
-        self,
-        path: Path,
-        photo: Photo | None,
-        plugins: list[Plugin],
-        margins: SafeMargins,
-    ) -> None:
-        with Image.open(path) as source:
-            image = source.copy()
-            image_format = source.format
-        bounds = self._plugin_bounds(image.size, margins)
-        with TemporaryDirectory(dir=path.parent) as folder:
-            region = Path(folder) / path.name
-            crop = image.crop(bounds)
-            crop.save(region, format=image_format)
-            before = region.read_bytes()
-            self._run_plugins(
-                "postprocess_photo", plugins, self._photo_file(region, photo, crop.size)
-            )
-            if region.read_bytes() != before:
-                result = self._merge_plugin_region(image, region, bounds)
-                output = Path(folder) / ("full_" + path.name)
-                result.save(output, format=image_format)
-                output.replace(path)
-
-    def _plugin_bounds(
-        self, size: tuple[int, int], margins: SafeMargins
-    ) -> tuple[int, int, int, int]:
-        orientation = Orientation.from_config(self.config)
-        rotation = (
-            (180 if orientation.turned else 0)
-            if orientation.horizontal
-            else orientation.rotation
-        )
-        bounds = margins.stored(rotation).bounds(size)
-        if bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
-            raise UpdateError("Safe margins leave no visible area for photo plugins")
-        return bounds
-
-    @staticmethod
-    def _merge_plugin_region(
-        image: Image.Image, region: Path, bounds: tuple[int, int, int, int]
-    ) -> Image.Image:
-        left, top, right, bottom = bounds
-        with Image.open(region) as source:
-            if source.size != (right - left, bottom - top):
-                raise UpdateError(
-                    "A postprocessing plugin changed the size of the visible photo"
-                )
-            if image.mode != source.mode or (
-                image.mode == "P" and image.getpalette() != source.getpalette()
-            ):
-                image = image.convert("RGB")
-                edited = source.convert("RGB")
-            else:
-                edited = source
-            image.paste(edited, (left, top))
-        return image
 
     def _weather(self, target: Path) -> None:
         # the stamp is optional: any failure is logged, the photo is shown anyway
