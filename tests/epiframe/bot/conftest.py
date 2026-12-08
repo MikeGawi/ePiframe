@@ -1,10 +1,11 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from telebot.types import Message
 
-from epiframe.bot.commands import Commands
+from epiframe.bot.commands import Button, Commands
 from epiframe.service import commands as frame_commands
 
 
@@ -59,6 +60,9 @@ class FakeFrame:
         self.current: Path | None = None
         self.original: Path | None = None
         self.commands = frame_commands.Commands(frame_commands.frame_commands(self))
+        self.stats_enabled = True
+        self.stats_file = tmp_path / "stats.db"
+        self.log_file = tmp_path / "ePiframe.log"
 
     def refresh(self) -> None:
         self.calls.append(("refresh",))
@@ -102,8 +106,13 @@ class FakeChat:
     def send_text(self, text: str, markdown: bool = False) -> None:
         self.sent.append(("markdown" if markdown else "text", text))
 
-    def send_photo(self, path: Path) -> None:
+    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None:
         self.sent.append(("photo", path))
+        self.buttons = list(buttons)
+
+    def send_image(self, data: bytes, caption: str) -> None:
+        self.sent.append(("image", caption))
+        self.image = data
 
 
 @pytest.fixture

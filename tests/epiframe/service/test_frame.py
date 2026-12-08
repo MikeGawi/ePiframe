@@ -160,6 +160,7 @@ def test_settings(make_frame: MakeFrame) -> None:
     assert frame.telegram_enabled is True
     assert frame.stats_enabled is False
     assert frame.stats_file == Path("data/stats.db")
+    assert frame.log_file == Path("logs/ePiframe.log")
 
 
 def test_settings_other_values(make_frame: MakeFrame) -> None:

@@ -73,6 +73,9 @@ HDMI:
 - [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner
 - [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
       `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
+- [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
+      *Longer ×2*, *Original* sends the original photo; `/stats`, `/stats week` (picture with 4 charts),
+      `/stats` with `show_stats=0` (message); `/log`, `/log 100` (one message, no cut line)
 - [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
       stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
       (restart, reboot), plugins, API docs

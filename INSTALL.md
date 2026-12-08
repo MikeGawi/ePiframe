@@ -341,6 +341,8 @@ status - Show frame status
 when - Show next update time
 current - Show current photo
 original - Show current original photo
+stats - Show statistics charts (# = day, week, month or year)
+log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
 display - Turn the HDMI display on or off (# = on/off), show its state
@@ -350,6 +352,12 @@ poweroff - Power off the frame
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
+
+The photos of `current` and `original` come with buttons: *Next*, *Longer ×2* and *Original* (or *Current*). A button does
+what its command does (also the log line of who did it) and answers with a short popup. `stats` sends one picture with the
+charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
+values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
+for more, as much as fits in one Telegram message).
 
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 
