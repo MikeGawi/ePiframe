@@ -8,14 +8,14 @@ from epiframe.service.commands import (
     Button,
     Command,
     Commands,
-    Level,
+    InvalidArgument,
     MissingArgument,
     Refused,
     action_command,
     add_plugin_actions,
     positive,
 )
-from epiframe.web.extensions import Action
+from epiframe.web.extensions import Action, Level
 
 
 def command(name: str, **fields: Any) -> Command:
@@ -59,10 +59,11 @@ def test_positive(text: str, value: int) -> None:
 
 @pytest.mark.parametrize("text", ["0", "-1", "x", "1.5"])
 def test_positive_invalid(text: str) -> None:
-    with pytest.raises(Refused, match="Invalid number") as error:
+    with pytest.raises(InvalidArgument, match="Invalid number") as error:
         positive(text)
 
     assert not isinstance(error.value, MissingArgument)
+    assert isinstance(error.value, Refused)
 
 
 def test_positive_missing() -> None:
@@ -86,9 +87,40 @@ def test_action_command() -> None:
         "Lights",
     )
     assert result.button == Button("Light On", "bi bi-lightbulb")
-    assert (result.level, result.api, result.bot) == (Level.CONTROL, True, False)
+    assert (result.level, result.api, result.bot) == (Level.CONTROL, True, True)
     assert result.run("") == OK
     assert ran == ["on"]
+
+
+def test_action_command_description_and_level() -> None:
+    action = Action(
+        "lamp",
+        "Lamp",
+        lambda: None,
+        "bi bi-lamp",
+        description="Switch the lamp",
+        level=Level.ADMIN,
+    )
+
+    result = action_command(action, "P")
+
+    assert (result.description, result.level) == ("Switch the lamp", Level.ADMIN)
+
+
+@pytest.mark.parametrize(
+    ("name", "bot"),
+    [
+        ("light_2", True),
+        ("x" * 32, True),
+        ("x" * 33, False),
+        ("light-off", False),
+        ("LightOff", False),
+    ],
+)
+def test_action_command_on_the_bot_with_a_telegram_name(name: str, bot: bool) -> None:
+    action = Action(name, "Light", lambda: None, "bi bi-x")
+
+    assert action_command(action, "P").bot is bot
 
 
 def test_action_command_without_button() -> None:

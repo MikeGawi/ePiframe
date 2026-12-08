@@ -343,8 +343,12 @@ current - Show current photo
 original - Show current original photo
 next - Show the next photo
 longer - Show the current photo # times longer
+display - Turn the HDMI display on or off (# = on/off), show its state
+restart - Restart the ePiframe service
 reboot - Reboot the frame
+poweroff - Power off the frame
 ```
+Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
 
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.

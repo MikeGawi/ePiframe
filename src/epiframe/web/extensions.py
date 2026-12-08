@@ -5,6 +5,7 @@ Plain data, no Flask: the plugin base class refers to these types.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import Any
 
 
@@ -21,15 +22,27 @@ class Route:
     methods: Sequence[str] = ("GET",)
 
 
+class Level(IntEnum):
+    """What running a command needs (higher levels include the lower ones)."""
+
+    VIEWER = 1  # looks only
+    CONTROL = 2  # changes the photo or the display
+    ADMIN = 3  # restarts, reboots or powers off the frame
+
+
 @dataclass(frozen=True)
 class Action:
-    """A WebUI tool button, also run by ``/api/action=<id>``."""
+    """A command of a plugin: a WebUI tool button, ``/api/action=<id>`` and, when
+    ``id`` is a Telegram command name (lowercase letters, digits and ``_``, at
+    most 32), a command of the Telegram bot."""
 
     id: str
     label: str
     run: Callable[[], object]
     icon: str  # Bootstrap icon classes, e.g. "bi bi-lightbulb"
     button: bool = True  # shown on the Tools page
+    description: str = ""  # the bot's help and menu, get_commands (default: label)
+    level: Level = Level.CONTROL  # what an API key needs to run it (ePiframe 2.2+)
 
 
 @dataclass(frozen=True)

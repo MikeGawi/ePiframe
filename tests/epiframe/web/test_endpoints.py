@@ -356,10 +356,35 @@ def test_action_next_while_busy(
 
 
 def test_action_only_for_the_bot(client: FlaskClient) -> None:
-    response = client.get("/api/action=longer")  # needs its argument: not yet
+    response = client.get("/api/action=display")  # the API has display_power
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
-    assert response.json == {"error": "Unknown action 'longer'!"}
+    assert response.json == {"error": "Unknown action 'display'!"}
+
+
+def test_action_longer(client: FlaskClient, frame: Frame, check: Checker) -> None:
+    response = client.get("/api/action=longer?argument=3")
+
+    assert check(response, "/api/action=<action>") == {"status": "OK"}
+    assert frame.multiplier.read() == 3
+
+
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("", "Missing parameter 'argument'"),
+        ("?argument=0", "Invalid number"),
+        ("?argument=x", "Invalid number"),
+    ],
+)
+def test_action_longer_wrong_argument(
+    client: FlaskClient, frame: Frame, check: Checker, query: str, error: str
+) -> None:
+    response = client.get(f"/api/action=longer{query}")
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert check(response, "/api/action=<action>") == {"error": error}
+    assert frame.multiplier.read() <= 0
 
 
 def test_get_commands(client: FlaskClient, check: Checker) -> None:
@@ -369,6 +394,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
     assert [command["name"] for command in commands] == [
         "next",
         "longer",
+        "display",
         "restart",
         "reboot",
         "poweroff",
@@ -378,9 +404,9 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "description": "Show the current photo # times longer",
         "level": "control",
         "argument": "times",
-        "api": False,
+        "api": True,
         "bot": True,
-        "button": False,
+        "button": True,
         "plugin": "",
     }
     assert {command["name"]: command["level"] for command in commands}["reboot"] == (

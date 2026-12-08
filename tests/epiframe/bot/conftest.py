@@ -28,6 +28,20 @@ class FakeMultiplier:
         self.calls.append(("save_multiplier", multiplier))
 
 
+class FakeHdmi:
+    """:class:`epiframe.service.commands.Display` recording in ``calls``."""
+
+    def __init__(self, calls: list[tuple[Any, ...]]) -> None:
+        self.calls = calls
+        self.on: bool | None = None
+
+    def set(self, on: bool) -> None:
+        self.calls.append(("display", on))
+
+    def state(self) -> bool | None:
+        return self.on
+
+
 class FakeFrame:
     """:class:`epiframe.bot.commands.Frame` recording the actions in ``calls``."""
 
@@ -40,6 +54,7 @@ class FakeFrame:
         self.interval_enabled = True
         self.max_interval = 5
         self.multiplier = FakeMultiplier(self.calls)
+        self.hdmi = FakeHdmi(self.calls)
         self.download = tmp_path / "photo"
         self.current: Path | None = None
         self.original: Path | None = None

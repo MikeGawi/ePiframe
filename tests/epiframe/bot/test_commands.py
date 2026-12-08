@@ -4,8 +4,9 @@ import pytest
 
 from epiframe.bot import commands as bot
 from epiframe.bot.commands import COMMANDS, Command, Commands, help_text, parse
-from epiframe.service.commands import BUSY, Level
+from epiframe.service.commands import BUSY
 from epiframe.service.commands import Command as FrameCommand
+from epiframe.web.extensions import Level
 from tests.epiframe.bot.conftest import FakeChat, FakeFrame
 
 HELP = """\
@@ -22,7 +23,10 @@ Commands:
 /original - Show current original photo
 /next - Show the next photo
 /longer # - Show the current photo # times longer
+/display # - Turn the HDMI display on or off (# = on/off), show its state
+/restart - Restart the ePiframe service
 /reboot - Reboot the frame
+/poweroff - Power off the frame
 
 Upload photo to display it on frame"""
 
@@ -49,12 +53,67 @@ def test_help_text(commands: Commands) -> None:
 def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
     names = [command.name for command in commands.menu()]
 
-    assert names[len(COMMANDS) :] == ["next", "longer", "reboot"]
+    assert names[len(COMMANDS) :] == [
+        "next",
+        "longer",
+        "display",
+        "restart",
+        "reboot",
+        "poweroff",
+    ]
 
 
 def test_frame_command_not_for_the_bot(commands: Commands, frame: FakeFrame) -> None:
-    assert run(commands, "/restart") == [("text", "Unsupported command")]
-    assert run(commands, "/poweroff") == [("text", "Unsupported command")]
+    frame.commands.add(
+        FrameCommand("apionly", "API only", Level.CONTROL, lambda _: "ran", bot=False)
+    )
+
+    assert run(commands, "/apionly") == [("text", "Unsupported command")]
+    assert "apionly" not in [command.name for command in commands.menu()]
+
+
+@pytest.mark.parametrize(
+    ("text", "call"), [("/restart", "restart"), ("/poweroff", "power_off")]
+)
+def test_stopping_commands_answer_first(
+    commands: Commands, frame: FakeFrame, text: str, call: str
+) -> None:
+    chat = FakeChat()
+    frame.calls.append(("before",))
+
+    commands.run(text, chat)
+
+    assert chat.sent == [("text", "OK")]
+    assert frame.calls == [("before",), (call,)]
+
+
+@pytest.mark.parametrize(
+    ("text", "on"), [("/display on", True), ("/display OFF", False)]
+)
+def test_display_power(
+    commands: Commands, frame: FakeFrame, text: str, on: bool
+) -> None:
+    assert run(commands, text) == [("text", "OK")]
+    assert frame.calls == [("display", on)]
+
+
+@pytest.mark.parametrize(
+    ("state", "text"),
+    [(True, "on"), (False, "off or unknown"), (None, "off or unknown")],
+)
+def test_display_state(
+    commands: Commands, frame: FakeFrame, state: bool | None, text: str
+) -> None:
+    frame.hdmi.on = state
+
+    assert run(commands, "/display") == [("text", f"HDMI display: {text}")]
+    assert frame.calls == []
+
+
+def test_display_wrong_word(commands: Commands, frame: FakeFrame) -> None:
+    assert run(commands, "/display dim") == [
+        ("text", "Wrong power 'dim', expected on or off")
+    ]
     assert frame.calls == []
 
 

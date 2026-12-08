@@ -46,7 +46,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|
 | `GET /api/get_status` | The status of the frame (see [below](#status)) |
 | `GET /api/get_image` | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
-| `GET /api/action=<action>` | `next` - change the photo, `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `409` when it can't run now (`next` while the frame changes the photo) |
+| `GET /api/action=<action>` | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `409` when it can't run now (`next` while the frame changes the photo, `longer` when `[Display]->interval_mult` is off) |
 | `GET /api/get_commands` | The commands of the frame and its plugins (see [below](#commands-list)) |
 | `GET /api/display_power=<power>` | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
 | `GET /api/display_power=` | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
@@ -146,6 +146,9 @@ curl "$FRAME/api/get_status?api_key=$KEY"
 
 # change the photo now
 curl "$FRAME/api/action=next?api_key=$KEY"
+
+# show the current photo 3 times longer
+curl "$FRAME/api/action=longer?argument=3&api_key=$KEY"
 
 # download the original of the current photo
 curl -o photo.jpg "$FRAME/api/get_image?original&api_key=$KEY"

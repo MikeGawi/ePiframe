@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Tools{% endblock %}
 
+{% macro command_form(command) -%}
+<form class="input-group" id="{{ command.name }}" hx-get="{{ url_for('action', action=command.name) }}" hx-swap="none"
+	data-done="{{ command.button.label }}: requested.">
+	<input class="form-control" type="number" min="1" step="1" value="2" required name="argument"
+		aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}"/>
+	<span class="input-group-text" aria-hidden="true">&times;</span>
+	<button class="btn btn-primary d-flex align-items-center justify-content-center" type="submit">
+		<i class="{{ command.button.icon }} me-2"></i>{{ command.button.label }}
+	</button>
+</form>
+{%- endmacro %}
+
 {% macro command_button(command, style) -%}
 <button class="btn {{ style }} d-flex align-items-center justify-content-center" type="button" id="{{ command.name }}"
 	hx-get="{{ url_for('action', action=command.name) }}" hx-swap="none"
@@ -14,7 +26,7 @@
 <div class="tools container py-4">
 	<div class="d-grid gap-2 mx-auto">
 		{% for command in commands %}
-		{{ command_button(command, "btn-primary") }}
+		{% if command.argument %}{{ command_form(command) }}{% else %}{{ command_button(command, "btn-primary") }}{% endif %}
 		{% endfor %}
 	</div>
 	{% if release %}
