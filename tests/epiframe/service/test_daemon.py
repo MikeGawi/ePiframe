@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, call, create_autospec
 import pytest
 import requests
 
+from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
 from epiframe.config import paths
 from epiframe.core.logs import get_logger, setup_logging
@@ -71,12 +72,14 @@ def info(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.fixture
 def refresher() -> MagicMock:
     mock: MagicMock = create_autospec(Refresher, instance=True)
+    mock.problem = "broken"  # an instance attribute: not in the spec
     return mock
 
 
 def indexer() -> MagicMock:
     mock: MagicMock = create_autospec(Refresher, instance=True)
     mock.run.return_value = 0
+    mock.problem = "broken"
     return mock
 
 
@@ -1007,3 +1010,130 @@ def test_run_with_a_broken_config(
     assert run() == 1
 
     assert f"Error loading {config} configuration file!" in capsys.readouterr().out
+
+
+# ------------------------------------------------------ Telegram notifications
+
+
+def spy(service: Service) -> MagicMock:
+    """Replace the notifier of ``service`` with a recording double."""
+    notifier: MagicMock = create_autospec(Notifier, instance=True)
+    service.notifier = notifier
+    return notifier
+
+
+def test_notifier_of_the_frame(make_service: MakeService) -> None:
+    service = make_service()
+
+    assert service.notifier.frame is service.frame
+
+
+def test_shown_photo_resolves_the_photo_problem(
+    make_service: MakeService, refresher: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    notifier = spy(service)
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    service.start_update(("prepare",))
+
+    notifier.resolved.assert_called_once_with(Kind.PHOTO)
+    notifier.problem.assert_not_called()
+
+
+def test_failed_photo_changes_are_reported(
+    make_service: MakeService, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    notifier = spy(service)
+
+    service.updated(1)  # the refresher's problem: "broken"
+    service.updated(0)  # no converted photo
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    display.show.side_effect = OSError("GPIO busy")
+    service.updated(0)
+
+    assert notifier.problem.call_args_list == [
+        call(Kind.PHOTO, "broken"),
+        call(Kind.PHOTO, "no converted photo"),
+        call(Kind.PHOTO, "the display: GPIO busy"),
+    ]
+    notifier.resolved.assert_not_called()
+
+
+def test_indexing_is_reported(make_service: MakeService) -> None:
+    service = make_service()
+    notifier = spy(service)
+    service.indexer.run.return_value = 1  # type: ignore[attr-defined]
+
+    service.index_photos()
+    service.indexer.run.return_value = 0  # type: ignore[attr-defined]
+    service.index_photos()
+
+    notifier.problem.assert_called_once_with(Kind.INDEX, "broken")
+    notifier.resolved.assert_called_once_with(Kind.INDEX)
+
+
+def test_indexing_error_is_reported(
+    make_service: MakeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = make_service()
+    notifier = spy(service)
+
+    def broken() -> float:
+        service.stop()
+        raise ValueError("broken index")
+
+    monkeypatch.setattr(service, "index_photos", broken)
+    service.run_indexing()
+
+    notifier.problem.assert_called_once_with(Kind.INDEX, "broken index")
+
+
+def test_unclean_stop_is_reported(make_service: MakeService) -> None:
+    unclean.started(boot="before the power cut")
+    service = make_service()
+    notifier = spy(service)
+
+    service.check_last_stop()
+
+    notifier.event.assert_called_once_with(UNCLEAN_STOP)
+
+
+def test_clean_stop_is_not_reported(make_service: MakeService) -> None:
+    service = make_service()
+    notifier = spy(service)
+
+    service.check_last_stop()  # the first start: no marker yet
+
+    notifier.event.assert_not_called()
+
+
+def test_notifications_are_sent_while_online(
+    make_service: MakeService, connection: list[str | None]
+) -> None:
+    service = make_service()
+    notifier = spy(service)
+    service.recovery = MagicMock(spec=NetworkRecovery)
+    connection.extend(["timed out", None])
+
+    service.check_network()
+    notifier.flush.assert_not_called()
+    service.check_network()
+
+    notifier.flush.assert_called_once_with()
+
+
+def test_notification_error_is_logged(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+    notifier = spy(service)
+    notifier.flush.side_effect = ValueError("broken config")
+
+    service.notify()
+
+    assert messages(caplog) == [
+        "Error sending the Telegram notifications! broken config"
+    ]

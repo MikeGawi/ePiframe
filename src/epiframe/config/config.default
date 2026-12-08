@@ -455,6 +455,15 @@ token=
 # Default: empty (nobody can control the bot)
 chat_id=
 
+# Chat ids that get a message when something goes wrong (comma separated), e.g. 123456789.
+# A failed photo change, a failed background photo indexing (e.g. the local folder is not
+# mounted) and an unclean stop of the service; one message when it starts and one when it is
+# resolved, the same problem at most once per hour, nothing out of the working hours (what is
+# still wrong comes at the wake-up). Uses the token above, also when use_telebot is off.
+# These chats don't have to be in chat_id: they get the messages but can't control the frame.
+# Default: empty (no messages)
+notify_chat_id=
+
 [Web interface]
 
 ; Restart the service after changing the entries of this section.

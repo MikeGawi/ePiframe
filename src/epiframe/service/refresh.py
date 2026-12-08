@@ -12,9 +12,14 @@ download) is stopped after a time limit (the slide interval, as in 1.x, where
 the next run stopped it) — first with SIGINT, so it cleans up (PID file), then
 with SIGKILL. The update never drives the display, so stopping it can't
 interrupt a refresh.
+
+After a run that didn't end well :attr:`Refresher.problem` says why: the last
+line of its output (the update logs its error last), or that it was stopped or
+couldn't be started (the Telegram notifications show it).
 """
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -29,7 +34,15 @@ STOP_GRACE = 10  # seconds after SIGINT until SIGKILL
 OUTPUT_WAIT = 10  # seconds to wait for the last output lines
 IDLE_POLL = 5  # seconds between the checks of a process without output
 
+# the time a line of the log starts with (core.logs.LINE_FORMAT)
+LINE_TIME = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d : ")
+
 log = get_logger("service")
+
+
+def line_message(line: str) -> str:
+    """``line`` of the log without its time."""
+    return LINE_TIME.sub("", line.strip(), count=1)
 
 
 class Refresher:
@@ -49,6 +62,8 @@ class Refresher:
         self.environment = environment or {}  # added to the process's
         self._process: subprocess.Popen[str] | None = None
         self._last_output = 0.0
+        self._last_line = ""
+        self.problem = ""  # why the last run didn't end well
 
     def command(self, arguments: Sequence[str]) -> list[str]:
         return [self.python, "-P", "-m", self.module, *arguments]
@@ -68,6 +83,7 @@ class Refresher:
         without output (a long job that logs its progress); ``nice`` lowers its
         priority.
         """
+        self.problem = self._last_line = ""
         process = self._start(arguments)
         if process is None:
             return None
@@ -84,11 +100,20 @@ class Refresher:
             self._process = None
         output.join(OUTPUT_WAIT)
         if code:
-            log.warning(f"{self.name} ended with exit code {code}")
+            self._failed(code)
         return code
 
-    def _output_seen(self) -> None:
+    def _failed(self, code: int) -> None:
+        log.warning(f"{self.name} ended with exit code {code}")
+        # stopped or the error the process logged last
+        self.problem = (
+            self.problem or line_message(self._last_line) or f"exit code {code}"
+        )
+
+    def _output_seen(self, line: str) -> None:
         self._last_output = time.monotonic()
+        if line.strip():
+            self._last_line = line
 
     def stop(self) -> None:
         """Stop the running update (the service stops); safe from any thread."""
@@ -111,6 +136,7 @@ class Refresher:
             )
         except OSError as error:
             log.error(f"Can't start the {self.name}: {error}")
+            self.problem = f"it can't be started: {error}"
             return None
         return self._process
 
@@ -125,6 +151,7 @@ class Refresher:
             log.warning(
                 f"{self.name} still running after {timeout:g} seconds: stopping it"
             )
+            self.problem = f"it was stopped after {timeout:g} seconds"
             return stop(process)
 
     def _wait_for_progress(self, process: subprocess.Popen[str], idle: float) -> int:
@@ -136,6 +163,9 @@ class Refresher:
                 if time.monotonic() - self._last_output >= idle:
                     log.warning(
                         f"{self.name}: no progress for {idle:g} seconds, stopping it"
+                    )
+                    self.problem = (
+                        f"it was stopped after {idle:g} seconds without progress"
                     )
                     return stop(process)
 
@@ -160,12 +190,12 @@ def lower_priority(pid: int, nice: int) -> None:
 
 
 def copy_output(
-    process: subprocess.Popen[str], seen: Callable[[], None] = lambda: None
+    process: subprocess.Popen[str], seen: Callable[[str], None] = lambda _line: None
 ) -> None:
     """Log the lines of ``process`` until its output ends (``seen`` is called
     for every line)."""
     if process.stdout is not None:
         with process.stdout:
             for line in process.stdout:
-                seen()
+                seen(line)
                 log_line(log, line.rstrip("\n"))

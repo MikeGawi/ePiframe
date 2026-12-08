@@ -76,6 +76,10 @@ HDMI:
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
       *Longer ×2*, *Original* sends the original photo; `/stats`, `/stats week` (picture with 4 charts),
       `/stats` with `show_stats=0` (message); `/log`, `/log 100` (one message, no cut line)
+- [ ] Telegram notifications (`notify_chat_id`): a failed photo change (e.g. `use_local=1` with an empty folder
+      only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
+      power plug: a message about the unclean stop after the start; a problem out of the working hours comes at
+      the wake-up; with `use_telebot=0` the notifications still come
 - [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
       stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
       (restart, reboot), plugins, API docs
