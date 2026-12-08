@@ -18,6 +18,12 @@ of the pass is marked as seen), so a stopped scan never removes photos. The
 service runs full scans in the background (``epiframe index``); a photo change
 then skips the source while a full scan is due or running (``full_scans=False``).
 
+A folder that is missing, unreadable or completely empty while the index has
+photos of it is **unavailable** (e.g. a NAS share or a USB drive not mounted:
+its mount point is an empty folder): the index is left as it is, so the photos
+and their shown flags are back when it is mounted again, instead of being
+removed by the next scan and indexed as new (``ScanResult.unavailable``).
+
 The id of a local photo is its path (as configured, e.g. ``photos/a.jpg``) and
 its time is the file modification time.
 """
@@ -74,6 +80,7 @@ class ScanResult:
     photos: int  # photos of the source after the scan
     full: bool
     deferred: bool = False  # a full scan is due or running: nothing was done
+    unavailable: bool = False  # missing or empty (not mounted?): nothing was done
 
 
 def _order(path: str) -> tuple[str, ...]:
@@ -173,6 +180,14 @@ class LocalSource:
         for folder in self.folders():
             yield from self._photos(folder)
 
+    def empty(self) -> bool:
+        """The folder is missing, unreadable or has no entries at all."""
+        try:
+            with os.scandir(self.directory) as iterator:
+                return next(iterator, None) is None
+        except OSError:
+            return True
+
     # -------------------------------------------------------------------- index
 
     def sync(
@@ -186,14 +201,28 @@ class LocalSource:
         """Bring the photos of this source in ``index`` up to date.
 
         With ``full_scans=False`` a due or running full scan is left to the
-        background indexing: nothing is done (``ScanResult.deferred``).
+        background indexing: nothing is done (``ScanResult.deferred``). An
+        unavailable folder changes nothing (``ScanResult.unavailable``).
         """
         now = now or datetime.now()
+        known = index.count_source(LOCAL_SOURCE)
+        if known and self.empty():
+            return ScanResult(0, 0, known, full=False, unavailable=True)
+        return self._scan(index, now, known, full_scans, progress)
+
+    def _scan(
+        self,
+        index: PhotoIndex,
+        now: datetime,
+        known: int,
+        full_scans: bool,
+        progress: Progress | None,
+    ) -> ScanResult:
+        """The full scan (when due) or the incremental scan of :meth:`sync`."""
         state = index.source_state(LOCAL_SOURCE)
         if self.full_scan_pending(state, now):
             if not full_scans:
-                count = index.count_source(LOCAL_SOURCE)
-                return ScanResult(0, 0, count, full=True, deferred=True)
+                return ScanResult(0, 0, known, full=True, deferred=True)
             folders = self._full_scan(index, state, now, progress)
             return ScanResult(folders, folders, index.count_source(LOCAL_SOURCE), True)
         with index.batch():
