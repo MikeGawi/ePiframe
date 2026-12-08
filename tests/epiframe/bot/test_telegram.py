@@ -225,8 +225,9 @@ def test_start(api: MagicMock, bot: TelegramBot) -> None:
 
     commands = api.set_my_commands.call_args.args[0]
     assert [(command.command, command.description) for command in commands] == [
-        (command.name, command.description) for command in COMMANDS
+        (command.name, command.description) for command in bot.commands.menu()
     ]
+    assert len(commands) > len(COMMANDS)  # with the frame's commands
     assert all(isinstance(command, BotCommand) for command in commands)
     api.infinity_polling.assert_called_once_with(
         timeout=CONNECTION_TIMEOUT, long_polling_timeout=POLL_TIMEOUT
@@ -265,7 +266,9 @@ def test_handle_refreshes_once(
 def test_handle_command(api: MagicMock, bot: TelegramBot) -> None:
     bot.handle([message(chat_id=-2, text="/help@ePiframeBot")])
 
-    api.send_message.assert_called_once_with(-2, help_text(), parse_mode="Markdown")
+    api.send_message.assert_called_once_with(
+        -2, help_text(bot.commands.menu()), parse_mode="Markdown"
+    )
 
 
 def test_handle_not_allowed_chat(

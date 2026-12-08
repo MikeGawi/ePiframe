@@ -382,3 +382,10 @@ def test_power_display(
     assert hdmi.set.call_count == calls
     if calls:
         hdmi.set.assert_called_once_with(False)
+
+
+def test_commands_are_made_once(frame: Frame) -> None:
+    commands = frame.commands
+
+    assert frame.commands is commands
+    assert [command.name for command in commands][:2] == ["next", "longer"]

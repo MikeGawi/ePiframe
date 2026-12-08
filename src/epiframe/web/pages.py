@@ -89,14 +89,16 @@ def index() -> Any:
 @login_required
 def tools() -> Any:
     ctx = context()
-    actions = ctx.actions
+    commands = ctx.frame.commands
     release = new_version(ctx.frame)
-    buttons = [action for action in actions.values() if action.button]
-    # the page shows it apart from the other buttons
+    buttons = commands.buttons()
     return render_template(
         "tools.html",
-        actions=buttons,
-        power_off=actions.get(POWER_OFF),
+        commands=[
+            command for command in buttons if command.button and command.button.tools
+        ],
+        # the page shows it apart from the other buttons
+        power_off=commands.get(POWER_OFF),
         release=release,
         deb=deb_installed(),
     )

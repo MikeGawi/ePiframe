@@ -39,11 +39,12 @@ def test_menu_without_stats(make_web: MakeWeb) -> None:
     assert context["dark_theme"] is False
 
 
-def test_builtin_actions(web: WebUI) -> None:
-    actions = web.context.actions
+def test_tools_buttons(web: WebUI) -> None:
+    page = web.app.test_client().get("/tools").text
 
-    assert list(actions) == ["next", "restart", "reboot", "poweroff"]
-    assert [action.button for action in actions.values()] == [True, True, True, False]
+    for name in ("next", "restart", "reboot", "poweroff"):
+        assert f'id="{name}"' in page
+    assert 'id="longer"' not in page  # not a WebUI button (yet)
 
 
 def test_add_menu_entries(web: WebUI) -> None:
@@ -108,9 +109,11 @@ def test_broken_plugin_is_skipped(
 
     with patch("tests.plugins.plugin1._plugin.Plugin.add_action", broken):
         web = make_web(plugins=True)
+        names = [command.name for command in web.frame.commands]
 
-    assert "Plugin Plugin1 failed to extend the WebUI" in caplog.text
-    assert "lightoff" not in web.context.actions
+    assert "Plugin Plugin1 failed to add its actions" in caplog.text
+    assert "lightoff" not in names
+    assert "next" in names  # the frame's own commands work
     assert "get_text" in web.app.view_functions  # the other hooks work
 
 

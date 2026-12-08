@@ -344,6 +344,50 @@ def test_unknown_action(client: FlaskClient, check: Checker) -> None:
     }
 
 
+def test_action_next_while_busy(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    with frame.changing():
+        response = client.get("/api/action=next")
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert check(response, "/api/action=<action>") == {"error": BUSY_ERROR}
+    assert triggers == []
+
+
+def test_action_only_for_the_bot(client: FlaskClient) -> None:
+    response = client.get("/api/action=longer")  # needs its argument: not yet
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.json == {"error": "Unknown action 'longer'!"}
+
+
+def test_get_commands(client: FlaskClient, check: Checker) -> None:
+    response = client.get("/api/get_commands")
+
+    commands = check(response, "/api/get_commands")["commands"]
+    assert [command["name"] for command in commands] == [
+        "next",
+        "longer",
+        "restart",
+        "reboot",
+        "poweroff",
+    ]
+    assert commands[1] == {
+        "name": "longer",
+        "description": "Show the current photo # times longer",
+        "level": "control",
+        "argument": "times",
+        "api": False,
+        "bot": True,
+        "button": False,
+        "plugin": "",
+    }
+    assert {command["name"]: command["level"] for command in commands}["reboot"] == (
+        "admin"
+    )
+
+
 def test_no_action(client: FlaskClient) -> None:
     response = client.get("/api/action=")
 

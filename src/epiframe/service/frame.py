@@ -27,6 +27,7 @@ from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
+from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
@@ -107,6 +108,8 @@ class Frame:
         self.hdmi = hdmi or HdmiPower()
         self._refresh_lock = threading.Lock()  # the service's threads refresh
         self._changing = threading.Event()  # set by the service: changing()
+        self._commands: Commands | None = None
+        self._commands_lock = threading.Lock()  # the WebUI and the bot ask
         self._load()
         # a multiplier left by the previous run belongs to a photo shown long ago
         self.multiplier.remove()
@@ -183,6 +186,17 @@ class Frame:
     @property
     def stats_enabled(self) -> bool:
         return self._enabled("show_stats")
+
+    @property
+    def commands(self) -> Commands:
+        """The commands of ePiframe and the actions of the plugins (made once:
+        the plugins' ``add_action`` runs once)."""
+        with self._commands_lock:
+            if self._commands is None:
+                commands = Commands(frame_commands(self))
+                add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
+                self._commands = commands
+            return self._commands
 
     @property
     def stats_file(self) -> Path:

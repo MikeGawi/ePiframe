@@ -24,7 +24,7 @@ from epiframe.web.api import API_PREFIX, declaration, error_response, login_requ
 from epiframe.web.context import WebContext
 from epiframe.web.drive_setup import DriveSetup, create_blueprint
 from epiframe.web.endpoints import ROUTES
-from epiframe.web.extensions import Action, MenuEntry, Route, Website
+from epiframe.web.extensions import MenuEntry, Route, Website
 from epiframe.web.secret import secret_key
 
 log = get_logger("web")
@@ -41,16 +41,6 @@ MENU = (
     MenuEntry("Plugins", "/plugins", "plugins-menu", "bi bi-plug"),
 )
 STATS_MENU = "/stats"
-
-
-def builtin_actions(frame: Frame) -> list[Action]:
-    return [
-        Action("next", "Next Photo", frame.next_photo, "bi bi-skip-end"),
-        Action("restart", "Restart Service", frame.restart, "bi bi-arrow-repeat"),
-        Action("reboot", "Reboot", frame.reboot, "bi bi-arrow-counterclockwise"),
-        # the Tools page has its own button
-        Action("poweroff", "Power Off", frame.power_off, "bi bi-power", button=False),
-    ]
 
 
 def _login() -> Any:
@@ -97,7 +87,6 @@ class WebUI:
         self._drive_setup()
         for route in ROUTES:
             self.add_route(route)
-        self.add_actions(builtin_actions(frame))
         self._extend()
         self.app.context_processor(self.template_context)
         self.app.register_error_handler(HTTPException, api_http_error)
@@ -139,9 +128,6 @@ class WebUI:
             route.rule, view_func=route.view, methods=list(route.methods)
         )
 
-    def add_actions(self, actions: Iterable[Action]) -> None:
-        self.context.actions.update({action.id: action for action in actions})
-
     def add_menu_entries(self, entries: Iterable[MenuEntry]) -> None:
         self.context.menu.extend(entries)
 
@@ -149,8 +135,7 @@ class WebUI:
         plugins = self.frame.plugins
         for plugin in plugins.with_hook("extend_api"):
             self._plugin_hook(plugin, self._plugin_routes)
-        for plugin in plugins.with_hook("add_action"):
-            self._plugin_hook(plugin, self._plugin_actions)
+        # the plugins' actions are commands of the frame (Frame.commands)
         for plugin in plugins.with_hook("add_website"):
             self._plugin_hook(plugin, self._plugin_websites)
 
@@ -173,9 +158,6 @@ class WebUI:
                     route.rule,
                     API_PREFIX,
                 )
-
-    def _plugin_actions(self, plugin: Plugin) -> None:
-        self.add_actions(plugin.add_action(self.frame))
 
     def _plugin_websites(self, plugin: Plugin) -> None:
         for website in plugin.add_website(self.frame):
