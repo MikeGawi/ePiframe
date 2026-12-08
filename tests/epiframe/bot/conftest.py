@@ -94,6 +94,8 @@ class FakeFrame:
 class FakeChat:
     """:class:`epiframe.bot.commands.Chat` recording what was sent."""
 
+    who = "Telegram chat 7 (Bob)"
+
     def __init__(self) -> None:
         self.sent: list[tuple[str, Any]] = []
 

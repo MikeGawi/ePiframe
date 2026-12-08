@@ -8,6 +8,7 @@ from typing import Any
 from flask import Response, current_app, jsonify, send_file
 from werkzeug.datastructures import FileStorage
 
+from epiframe.core.audit import audit
 from epiframe.core.media_types import EXTENSION_TO_TYPE, EXTENSIONS
 from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.model import Report
@@ -17,19 +18,22 @@ from epiframe.service.commands import (
     InvalidArgument,
     MissingArgument,
     Refused,
+    run_by,
 )
 from epiframe.service.frame import Frame
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
-from epiframe.web.api import DONE, ApiError, Done, api, doc
+from epiframe.web.actor import who
+from epiframe.web.api import DONE, ApiError, Done, allowed, api, doc, forbidden_text
 from epiframe.web.context import context
-from epiframe.web.extensions import Route
+from epiframe.web.extensions import Level, Route
 from epiframe.web.openapi import document
 from epiframe.web.status import Status, read_status
 
 BAD_REQUEST = HTTPStatus.BAD_REQUEST
 CONFLICT = HTTPStatus.CONFLICT
+FORBIDDEN = HTTPStatus.FORBIDDEN
 BUSY_ERROR = BUSY  # one text for the refused uploads and commands
 NOT_FOUND = HTTPStatus.NOT_FOUND
 OFF_ON = ("0", "1")
@@ -59,6 +63,7 @@ def image_file(frame: Frame, query: ImageQuery) -> Path | None:
     query=ImageQuery,
     media_type="image/*",
     errors=(NOT_FOUND,),
+    level=Level.VIEWER,
 )
 def get_image(query: ImageQuery) -> Response:
     path = image_file(context().frame, query)
@@ -83,6 +88,7 @@ def save_upload(frame: Frame, file: FileStorage) -> None:
     if frame.busy:
         raise ApiError(BUSY_ERROR, CONFLICT)
     file.save(frame.download_file(extension))
+    audit(who(), f"photo {file.filename!r} uploaded")
     frame.redisplay()
 
 
@@ -93,6 +99,7 @@ def save_upload(frame: Frame, file: FileStorage) -> None:
     form=UploadForm,
     response=Done,
     errors=(BAD_REQUEST, CONFLICT),
+    level=Level.CONTROL,
 )
 def upload_photo(form: UploadForm) -> Done:
     save_upload(context().frame, form.file)
@@ -102,7 +109,12 @@ def upload_photo(form: UploadForm) -> Done:
 # ------------------------------------------------------------------------ status
 
 
-@api("Status", description="Status of the frame and the system.", response=Status)
+@api(
+    "Status",
+    description="Status of the frame and the system.",
+    response=Status,
+    level=Level.VIEWER,
+)
 def get_status() -> Status:
     return read_status(context().frame)
 
@@ -115,6 +127,7 @@ def get_status() -> Status:
     query=StatsQuery,
     response=Chart,
     errors=(BAD_REQUEST,),
+    level=Level.VIEWER,
 )
 def get_stats(query: StatsQuery) -> Chart:
     try:
@@ -199,8 +212,10 @@ def run_action(name: str, argument: str = "") -> None:
     command = context().frame.commands.get(name)
     if command is None or not command.api:
         raise ApiError(f"Unknown action {name!r}!")
+    if not allowed(command.level):
+        raise ApiError(forbidden_text(command.level), FORBIDDEN)
     try:
-        command.run(argument)
+        run_by(command, argument, who())
     except Refused as refused:
         raise refused_error(refused) from refused
 
@@ -217,11 +232,14 @@ def refused_error(refused: Refused) -> ApiError:
 @api(
     "Action",
     description="Runs the action at once, **without confirmation**. Refused"
-    " (409) when it can't run now, e.g. next while the frame changes the photo.",
+    " (409) when it can't run now, e.g. next while the frame changes the photo;"
+    " 403 when the user's level is lower than the command's (level in"
+    " get_commands).",
     path=ActionPath,
     query=ActionQuery,
     response=Done,
-    errors=(BAD_REQUEST, CONFLICT),
+    errors=(BAD_REQUEST, FORBIDDEN, CONFLICT),
+    level=Level.VIEWER,
 )
 def action(path: ActionPath, query: ActionQuery) -> Done:
     run_action(path.action, query.argument)
@@ -254,7 +272,7 @@ def command_info(command: Command) -> CommandInfo:
     return CommandInfo(
         name=command.name,
         description=command.description,
-        level=command.level.name.lower(),
+        level=command.level.text,
         argument=command.argument.name if command.argument else "",
         api=command.api,
         bot=command.bot,
@@ -268,6 +286,7 @@ def command_info(command: Command) -> CommandInfo:
     description="The commands of the frame and of its plugins, with where they"
     " can be run.",
     response=CommandList,
+    level=Level.VIEWER,
 )
 def get_commands() -> CommandList:
     return CommandList([command_info(c) for c in context().frame.commands])
@@ -282,6 +301,7 @@ class PowerState:
     "Display power state",
     description="Power of an HDMI display.",
     response=PowerState,
+    level=Level.VIEWER,
 )
 def display_power_state() -> PowerState:
     return PowerState(OFF_ON[bool(context().frame.hdmi.state())])
@@ -298,8 +318,10 @@ class PowerPath:
     path=PowerPath,
     response=Done,
     errors=(BAD_REQUEST,),
+    level=Level.CONTROL,
 )
 def display_power(path: PowerPath) -> Done:
+    audit(who(), f"display power {OFF_ON[path.power]}")
     context().frame.hdmi.set(path.power)
     return DONE
 

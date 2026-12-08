@@ -78,6 +78,9 @@ HDMI:
       (restart, reboot), plugins, API docs
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
+- [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
+      `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
+      as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins
 - [ ] WebUI on port 80 by the service (no root)
 - [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
       e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing

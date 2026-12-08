@@ -90,7 +90,10 @@ def parse(text: str) -> tuple[str, str]:
 
 
 class Chat(Protocol):
-    """Where the answers go."""
+    """Where the answers go; ``who`` names the chat in the audit lines."""
+
+    @property
+    def who(self) -> str: ...
 
     def send_text(self, text: str, markdown: bool = False) -> None: ...
 
@@ -170,10 +173,10 @@ def status_lines(metric: bool, proc: Path, thermal: Path) -> list[str]:
     ]
 
 
-def _answer(command: frame_commands.Command, argument: str) -> str | None:
+def _answer(command: frame_commands.Command, argument: str, chat: Chat) -> str | None:
     """What the bot answers to ``command`` (``None``: it answered already)."""
     try:
-        answer = command.run(argument)
+        answer = frame_commands.run_by(command, argument, chat.who)
     except MissingArgument:
         question = command.argument.question if command.argument else ""
         return f"{question} {bot_command(command).usage}".strip()
@@ -225,7 +228,7 @@ class Commands:
     def run_command(command: frame_commands.Command, argument: str, chat: Chat) -> None:
         if command.stops:  # the answer would not get out after it
             chat.send_text(OK_REP)
-        answer = _answer(command, argument)
+        answer = _answer(command, argument, chat)
         if answer is not None:
             chat.send_text(answer)
 

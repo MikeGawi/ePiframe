@@ -6,6 +6,10 @@ salt in the ``salts`` table; such a hash is still accepted and replaced by a
 scrypt hash on the first successful login (also when :data:`PASSWORD_METHOD`
 changes). Every query is parameterized (1.x built SQL from strings).
 
+The level of a user (``viewer``, ``control``, ``admin``; ePiframe 2.2) is kept
+in the ``level`` column added to the 1.x table; users without one (all users
+of older files) are admins, as they were.
+
 A connection is opened per operation: the WebUI calls from several threads, and
 the file is small.
 """
@@ -21,6 +25,7 @@ from pathlib import Path
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from epiframe.users.model import User
+from epiframe.web.extensions import Level
 
 # Werkzeug's default; about 60 ms on a desktop, measure on a Pi Zero
 PASSWORD_METHOD = "scrypt:32768:8:1"  # noqa: S105 - not a password
@@ -35,7 +40,7 @@ CREATE_SALTS = (
     "CREATE TABLE salts (id INTEGER PRIMARY KEY ASC, userid INTEGER, salt text,"
     " FOREIGN KEY(userid) REFERENCES users(id))"
 )
-COLUMNS = "id, username, hash, api"
+COLUMNS = "id, username, hash, api, level"
 
 
 class UserError(Exception):
@@ -56,9 +61,17 @@ def _names(db: sqlite3.Connection, query: str, column: int) -> set[str]:
     return {row[column] for row in db.execute(query)}
 
 
-def _row_to_user(row: tuple[int, str, str, str | None]) -> User:
-    identifier, username, password_hash, api_key = row
-    return User(identifier, username, password_hash or "", api_key or "")
+def _level(text: str | None) -> Level:
+    """The stored level; none (older files) or an unknown one: admin."""
+    try:
+        return Level.of(text) if text else Level.ADMIN
+    except ValueError:
+        return Level.ADMIN
+
+
+def _row_to_user(row: tuple[int, str, str, str | None, str | None]) -> User:
+    identifier, username, password_hash, api_key, level = row
+    return User(identifier, username, password_hash or "", api_key or "", _level(level))
 
 
 class Users:
@@ -85,9 +98,12 @@ class Users:
             db.execute(CREATE_USERS)
         if "salts" not in tables:
             db.execute(CREATE_SALTS)
-        if "api" not in _names(db, "PRAGMA table_info(users)", 1):
+        columns = _names(db, "PRAGMA table_info(users)", 1)
+        if "api" not in columns:
             # users.db of 1.x versions before the API keys
             db.execute("ALTER TABLE users ADD COLUMN api text")
+        if "level" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN level text")
 
     @staticmethod
     def _fill_api_keys(db: sqlite3.Connection) -> None:
@@ -121,7 +137,7 @@ class Users:
         with self._connect() as db:
             return db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
 
-    def add(self, username: str, password: str) -> User:
+    def add(self, username: str, password: str, level: Level = Level.ADMIN) -> User:
         """Add a user (an empty password is allowed, as 1.x)."""
         if not username:
             raise UserError("Username can't be empty!")
@@ -129,10 +145,15 @@ class Users:
             raise UserError("User already exists!")
         with self._connect() as db:
             db.execute(
-                "INSERT INTO users (username, hash, api) VALUES (?, ?, ?)",
-                (username, self._hash(password), new_api_key()),
+                "INSERT INTO users (username, hash, api, level) VALUES (?, ?, ?, ?)",
+                (username, self._hash(password), new_api_key(), level.text),
             )
         return self._existing(username)
+
+    def set_level(self, username: str, level: Level) -> None:
+        user = self._existing(username)
+        with self._connect() as db:
+            db.execute("UPDATE users SET level = ? WHERE id = ?", (level.text, user.id))
 
     def delete(self, username: str) -> None:
         user = self._existing(username)

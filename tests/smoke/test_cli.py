@@ -329,7 +329,13 @@ def test_weather_offline_still_shows_the_photo(frame: Frame) -> None:
 def test_users_management(frame: Frame) -> None:
     # piped input: passwords are read without a terminal (no getpass)
     answers = "\n".join(
-        ["1", "admin", "secret", "secret", "", "5", "admin", "secret", "", "6", ""]
+        [
+            *("1", "admin", "secret", "secret", "", ""),  # the default level: admin
+            *("5", "admin", "secret", ""),
+            *("6", "admin", "viewer", ""),
+            "7",
+            "",
+        ]
     )
 
     result = frame.run("users", answers=answers)
@@ -337,8 +343,12 @@ def test_users_management(frame: Frame) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "USER ADDED SUCCESSFULLY!" in result.stdout
     assert "YOU HAVE LOGGED IN SUCCESSFULLY!" in result.stdout
-    assert "User admin added!" in result.stdout
+    assert "User admin added (admin)!" in result.stdout
+    assert "User admin level changed to viewer!" in result.stdout
     with sqlite3.connect(frame.directory / "users.db") as database:
-        (password_hash,) = database.execute("SELECT hash FROM users").fetchone()
+        password_hash, level = database.execute(
+            "SELECT hash, level FROM users"
+        ).fetchone()
     database.close()
     assert password_hash.startswith("scrypt:")
+    assert level == "viewer"

@@ -13,6 +13,7 @@ from epiframe.users.store import (
     Users,
     new_api_key,
 )
+from epiframe.web.extensions import Level
 from tests.epiframe.users.conftest import FAST_METHOD, LEGACY_PASSWORDS
 
 
@@ -31,9 +32,10 @@ def test_new_database_has_the_1x_schema(users: Users, database: Path) -> None:
         for name, sql in rows(database, "SELECT name, sql FROM sqlite_master")
     }
 
+    # the 1.x table with the level column of 2.2 added
     assert schema["users"] == (
         "CREATE TABLE users (id INTEGER PRIMARY KEY ASC, username text, hash text,"
-        " api text)"
+        " api text, level text)"
     )
     assert "FOREIGN KEY(userid) REFERENCES users(id)" in schema["salts"]
     assert not users.login_needed()
@@ -234,6 +236,32 @@ def test_1x_api_keys_work(legacy_database: Path) -> None:
         1, "alice", "1ff3bc398c2ac5cbc6c57b35a587d37f", user.api_key if user else ""
     )
     assert users.login_needed()
+
+
+def test_1x_users_are_admins(legacy_database: Path) -> None:
+    users = Users(legacy_database, method=FAST_METHOD)
+
+    assert {user.level for user in users.all()} == {Level.ADMIN}
+    assert rows(legacy_database, "SELECT level FROM users") == [(None,)] * 3
+
+
+def test_levels(users: Users, database: Path) -> None:
+    users.add("kitchen", "", Level.VIEWER)
+    users.set_level("kitchen", Level.CONTROL)
+    with pytest.raises(UserError, match="User doesn't exist!"):
+        users.set_level("nobody", Level.VIEWER)
+
+    assert users.by_username("kitchen").level is Level.CONTROL  # type: ignore[union-attr]
+    assert rows(database, "SELECT level FROM users") == [("control",)]
+
+
+def test_unknown_level_is_admin(users: Users, database: Path) -> None:
+    users.add("alice", "")
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE users SET level = 'root'")
+    db.close()
+
+    assert users.by_username("alice").level is Level.ADMIN  # type: ignore[union-attr]
 
 
 def test_1x_delete_removes_the_salt(legacy_database: Path) -> None:

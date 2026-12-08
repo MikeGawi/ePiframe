@@ -21,6 +21,7 @@ from epiframe.bot.commands import (
     Commands,
     Frame,
 )
+from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.core.media_types import EXTENSIONS, MIME_PREFIX, TYPE_TO_EXTENSION
 from epiframe.core.network import check_internet
@@ -86,6 +87,13 @@ def _name_extension(name: str | None) -> str:
     return Path(name or "").suffix[1:].lower()
 
 
+def chat_name(message: Message) -> str:
+    """The name of the chat: the title of a group, else the person's user name
+    or first name."""
+    chat = message.chat
+    return chat.title or chat.username or chat.first_name or ""
+
+
 def attachment(message: Message) -> tuple[str, str] | None:
     """``(file id, extension)`` of the photo in ``message``, ``None`` without one.
 
@@ -102,9 +110,16 @@ def attachment(message: Message) -> tuple[str, str] | None:
 class TelegramChat:
     """:class:`epiframe.bot.commands.Chat` of one Telegram chat."""
 
-    def __init__(self, bot: telebot.TeleBot, chat_id: int) -> None:
+    def __init__(self, bot: telebot.TeleBot, chat_id: int, name: str = "") -> None:
         self.bot = bot
         self.chat_id = chat_id
+        self.name = name  # the user name or the title of the chat
+
+    @property
+    def who(self) -> str:
+        """``Telegram chat 12345 (Bob)`` (see :mod:`epiframe.core.audit`)."""
+        name = f" ({self.name})" if self.name else ""
+        return f"Telegram chat {self.chat_id}{name}"
 
     def send_text(self, text: str, markdown: bool = False) -> None:
         # no parse mode by default: "_" or "*" in an echo or a path would break it
@@ -163,7 +178,7 @@ class TelegramBot:
             self.handle_message(message)
 
     def handle_message(self, message: Message) -> None:
-        chat = TelegramChat(self.bot, message.chat.id)
+        chat = TelegramChat(self.bot, message.chat.id, chat_name(message))
         try:
             self.dispatch(message, chat)
         except Exception as exception:
@@ -198,5 +213,6 @@ class TelegramBot:
             raise ValueError("Telegram gave no file to download")
         content = self.bot.download_file(info.file_path)
         self.frame.download_file(extension).write_bytes(content)
+        audit(chat.who, "photo uploaded")
         self.frame.redisplay()
         chat.send_text(SENDING_REP)

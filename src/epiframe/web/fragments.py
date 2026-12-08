@@ -9,9 +9,10 @@ from flask import Flask, render_template, request
 
 from epiframe.diagnostics.doctor import checked_at, grouped, summary
 from epiframe.service.frame import Frame
-from epiframe.web.api import login_required
+from epiframe.web.api import level_required, login_required
 from epiframe.web.context import context
 from epiframe.web.endpoints import diagnose
+from epiframe.web.extensions import Level
 from epiframe.web.status import read_status
 
 HTMX_HEADER = "HX-Request"
@@ -105,7 +106,7 @@ def _shown() -> int | None:
         return None
 
 
-@login_required
+@level_required(Level.ADMIN)
 def log() -> Any:
     """New lines of the log page (``204`` when there are none)."""
     path = Path(context().frame.config.get("log_files"))
@@ -129,7 +130,7 @@ def photos() -> Any:
     return render_template("_photos.html", photos=current)
 
 
-@login_required
+@level_required(Level.ADMIN)
 def diagnostics() -> Any:
     """The results of the diagnostics page (the checks run now)."""
     report = diagnose(context().frame)

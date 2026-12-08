@@ -220,6 +220,6 @@ a template and a tutorial.
 | `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document. |
 | `bot/` | The Telegram bot. |
 | `stats/` | Statistics samples and their SQLite store. |
-| `users/` | WebUI users and API keys. |
+| `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
 | `plugins/` | The Plugin API v2 base class and the plugin manager. |

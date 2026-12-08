@@ -319,6 +319,34 @@ def test_handle_photo(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> Non
     )
 
 
+@pytest.mark.parametrize(
+    ("chat", "who"),
+    [
+        ({"username": "bob", "first_name": "Bob"}, "Telegram chat 1 (bob)"),
+        ({"first_name": "Bob"}, "Telegram chat 1 (Bob)"),
+        ({"title": "Family", "type": "group"}, "Telegram chat 1 (Family)"),
+        ({}, "Telegram chat 1"),
+    ],
+)
+def test_audit_names_the_chat(
+    api: MagicMock,
+    bot: TelegramBot,
+    caplog: pytest.LogCaptureFixture,
+    chat: dict[str, str],
+    who: str,
+) -> None:
+    caplog.set_level(logging.INFO, logger="epiframe")
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
+    sender = {"id": 1, "type": "private"} | chat
+
+    bot.handle([message(photo=photo_sizes("big"), chat=sender)])
+    bot.handle([message(text="/next", chat=sender)])
+
+    assert f"{who}: photo uploaded" in caplog.messages
+    assert f"{who}: command next" in caplog.messages
+
+
 def test_handle_document(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> None:
     api.get_file.return_value.file_path = "documents/file_2.png"
     api.download_file.return_value = b"PNG"

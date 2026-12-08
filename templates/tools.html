@@ -29,7 +29,7 @@
 		{% if command.argument %}{{ command_form(command) }}{% else %}{{ command_button(command, "btn-primary") }}{% endif %}
 		{% endfor %}
 	</div>
-	{% if release %}
+	{% if release and admin %}
 	<hr class="my-4"/>
 	<section class="update mx-auto" aria-labelledby="update-title">
 		<h2 class="h6 d-flex align-items-center" id="update-title">
