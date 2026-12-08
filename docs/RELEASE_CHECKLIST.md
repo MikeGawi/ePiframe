@@ -83,6 +83,10 @@ HDMI:
 - [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
       stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
       (restart, reboot), plugins, API docs
+- [ ] Cross-site requests: with a user logged in, a link on another page (e.g. a local HTML file) to
+      `http://<frame>/api/action=next` is refused (403); the WebUI buttons (next, tools, display), the upload, the
+      login, the settings and the Drive setup still work in Chrome, Firefox and Safari; `curl .../api/action=next`
+      (with the key when there are users) works; *Try* in `/api-docs` with the key works
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
 - [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for

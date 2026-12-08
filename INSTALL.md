@@ -431,6 +431,9 @@ calibration, change of the plugin order, Google Drive setup step, login and fail
 e.g. `WebUI user 'alice' (192.168.1.20): command next`, `API key of 'kitchen' (192.168.1.30): display power 0` or
 `Telegram chat 12345 (Bob): photo uploaded`. Reading the photo or the status is not logged.
 
+Another website can't use your browser to change the frame (next photo, reboot, settings...): the WebUI refuses
+changes coming from other sites and its forms carry a token of your session ([details](docs/API.md#cross-site-requests)).
+
 ### API
 
 The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.

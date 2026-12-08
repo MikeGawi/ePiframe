@@ -18,8 +18,6 @@ from flask import (
     url_for,
 )
 from flask_login import login_user, logout_user
-from flask_wtf.csrf import validate_csrf
-from wtforms import ValidationError
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
@@ -39,6 +37,7 @@ from epiframe.version import VERSION
 from epiframe.web.actor import address, who
 from epiframe.web.api import ApiError, allowed, level_required, login_required
 from epiframe.web.context import context
+from epiframe.web.csrf import check_csrf, token_valid
 from epiframe.web.endpoints import save_upload
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
@@ -67,6 +66,9 @@ PERIOD_LABELS = {
 def login() -> Any:
     if request.method == "GET":
         return render_template("login.html")
+    if not token_valid():  # e.g. the page was left open past the session
+        flash("The page has expired, please log in again.")
+        return redirect(url_for("login"))
     username = request.form.get("username")
     if not username:
         flash("Please fill in all required data!")
@@ -169,6 +171,7 @@ def stats() -> Any:
 @control_required
 def upload_photo_page() -> Any:
     """The upload form of the home page (the REST API answers JSON instead)."""
+    check_csrf()
     file = request.files.get("file")
     try:
         if file is None:
@@ -180,17 +183,6 @@ def upload_photo_page() -> Any:
 
 
 # -------------------------------------------------------------------- settings
-
-
-def check_csrf() -> None:
-    """``400`` for a posted form without the token of the session (a form sent
-    by another site)."""
-    if not current_app.config.get("WTF_CSRF_ENABLED", True):
-        return
-    try:
-        validate_csrf(request.form.get("csrf_token"))
-    except ValidationError:
-        abort(400, "The form has expired, reload the page and try again.")
 
 
 def apply_settings(config: ConfigBase, names: list[str], what: str) -> None:
