@@ -9,7 +9,9 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (:mod:`epiframe.display.controller`: the service owns the display, the update
   process never touches it). Every display change runs in a short-lived process
   (:mod:`epiframe.display.process`), so the service doesn't keep the GPIO lines
-  of the display between refreshes;
+  of the display between refreshes. The frame is busy (``Frame.changing``, also
+  published for ``epiframe status``) from the start of the update until the
+  display shows the photo;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
 - the internet connection check (every minute): it logs the changes, shows the
@@ -75,6 +77,7 @@ from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
+from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
 from epiframe.service.scheduler import PREFIX, PhotoScheduler
@@ -181,11 +184,15 @@ class Service:
         photo; an update that hangs is stopped after the slide interval."""
         interval = self.frame.slide_interval
         self.update_deadline = time.monotonic() + interval + UPDATE_EXTRA
-        try:
-            self.icons(on=(Icon.BUSY,))
-            self.updated(self.refresher.run(arguments, interval))
-        finally:
-            self.update_deadline = None
+        # busy for the WebUI, the bot and epiframe status until the display shows it
+        with self.frame.changing():
+            publish(self.frame.next_update, busy=True)
+            try:
+                self.icons(on=(Icon.BUSY,))
+                self.updated(self.refresher.run(arguments, interval))
+            finally:
+                self.update_deadline = None
+                publish(self.frame.next_update)
 
     def updated(self, code: int | None) -> None:
         """Show the photo prepared by the update that ended with exit ``code``."""

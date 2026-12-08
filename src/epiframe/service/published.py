@@ -1,12 +1,12 @@
 """What the service tells other processes (``epiframe status``): the next
-photo change, in a small file in RAM (``paths.STATUS_FILE``).
+photo change and whether the photo changes now, in a small file in RAM
+(``paths.STATUS_FILE``).
 
 The folder is the systemd ``RuntimeDirectory`` of the service: it exists only
-while the service runs. The service writes the file when it starts and after
-every photo change, so a missing file means that the system service doesn't
-run. A service that
-doesn't run under systemd (``epiframe service`` in a terminal) has no folder and
-writes nothing.
+while the service runs. The service writes the file when it starts, when a
+photo change starts and after it, so a missing file means that the system
+service doesn't run. A service that doesn't run under systemd (``epiframe
+service`` in a terminal) has no folder and writes nothing.
 """
 
 import json
@@ -24,16 +24,22 @@ log = get_logger("service")
 @dataclass(frozen=True)
 class Published:
     next_update: datetime | None  # None: no photo change is planned
+    busy: bool = False  # the photo changes now (the update and the display refresh)
 
 
-def publish(next_update: datetime | None, path: str | None = None) -> None:
-    """Write the next photo change (nothing without the folder)."""
+def publish(
+    next_update: datetime | None, path: str | None = None, *, busy: bool = False
+) -> None:
+    """Write the next photo change and whether the photo changes now (nothing
+    without the folder)."""
     target = Path(path or paths.STATUS_FILE)
     if not target.parent.is_dir():
         return
     value = next_update.timestamp() if next_update else None
     try:
-        write_text_atomic(target, json.dumps({"next_update": value}) + "\n")
+        write_text_atomic(
+            target, json.dumps({"next_update": value, "busy": busy}) + "\n"
+        )
     except OSError as error:
         log.debug(f"Can't write {target}: {error}")
 
@@ -44,6 +50,6 @@ def read_published(path: str | None = None) -> Published | None:
         data = json.loads(Path(path or paths.STATUS_FILE).read_text())
         value = data["next_update"]
         when = None if value is None else datetime.fromtimestamp(value).astimezone()
-        return Published(when)
+        return Published(when, data.get("busy") is True)
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return None

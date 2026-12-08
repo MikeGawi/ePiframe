@@ -25,7 +25,7 @@ from epiframe.sources.local import (
 )
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
-from epiframe.web.endpoints import ImageQuery, image_file
+from epiframe.web.endpoints import BUSY_ERROR, ImageQuery, image_file
 from tests.epiframe.web.conftest import Checker, MakeWeb
 
 
@@ -100,6 +100,20 @@ def test_upload_photo(
     assert check(response, "/api/upload_photo", "post") == {"status": "OK"}
     assert frame.download_file("jpg").read_bytes() == b"jpeg data"
     assert triggers == [Trigger.REDISPLAY]
+
+
+def test_upload_while_busy(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    data = {"file": (BytesIO(b"jpeg data"), "Holiday.jpg")}
+
+    with frame.changing():
+        response = client.post("/api/upload_photo", data=data)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert check(response, "/api/upload_photo", "post") == {"error": BUSY_ERROR}
+    assert not frame.download_file("jpg").exists()  # the update reads this file
+    assert triggers == []
 
 
 def test_upload_unknown_file(

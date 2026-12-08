@@ -14,6 +14,7 @@ from epiframe.core.releases import Release
 from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
+from epiframe.web.endpoints import BUSY_ERROR
 from epiframe.web.forms import label
 from epiframe.web.pages import moved
 from tests.epiframe.web.conftest import PASSWORD, MakeWeb
@@ -185,6 +186,19 @@ def test_upload_page_errors(
 
     assert response.location == "/"
     assert flashes(client) == [message]
+
+
+def test_upload_page_while_busy(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    with frame.changing():
+        response = client.post(
+            "/_upload_photo", data={"file": (BytesIO(b"png"), "a.png")}
+        )
+
+    assert response.location == "/"
+    assert flashes(client) == [BUSY_ERROR]
+    assert triggers == []
 
 
 # ------------------------------------------------------------------------ API docs
