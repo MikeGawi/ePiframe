@@ -48,7 +48,7 @@ def test_tools_buttons(web: WebUI) -> None:
     # longer asks for its argument
     assert '<form class="input-group" id="longer"' in page
     assert 'name="argument"' in page
-    assert '<span class="input-group-text" aria-hidden="true">&times;</span>' in page
+    assert "input-group-text" not in page  # the number field sits next to the button
 
 
 def test_add_menu_entries(web: WebUI) -> None:
