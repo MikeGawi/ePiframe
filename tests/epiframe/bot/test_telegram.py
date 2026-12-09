@@ -9,10 +9,10 @@ import requests
 import requests_mock
 import telebot
 from telebot.apihelper import ApiTelegramException
-from telebot.types import BotCommand
+from telebot.types import BotCommand, CallbackQuery
 
 from epiframe.bot import telegram
-from epiframe.bot.commands import COMMANDS, help_text
+from epiframe.bot.commands import COMMANDS, Button, help_text
 from epiframe.bot.telegram import (
     API_URL,
     CONNECTION_TIMEOUT,
@@ -25,6 +25,7 @@ from epiframe.bot.telegram import (
     check_token,
     connect,
     hide_token,
+    keyboard,
 )
 from tests.epiframe.bot.conftest import FakeFrame, message
 
@@ -179,7 +180,7 @@ def test_chat_send_photo(api: MagicMock, tmp_path: Path) -> None:
     photo = tmp_path / "photo.bmp"
     photo.write_bytes(b"BM")
     sent: list[bytes] = []
-    api.send_photo.side_effect = lambda _chat, file: sent.append(file.read())
+    api.send_photo.side_effect = lambda _chat, file, **_: sent.append(file.read())
 
     TelegramChat(api, 5).send_photo(photo)
 
@@ -319,6 +320,34 @@ def test_handle_photo(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> Non
     )
 
 
+@pytest.mark.parametrize(
+    ("chat", "who"),
+    [
+        ({"username": "bob", "first_name": "Bob"}, "Telegram chat 1 (bob)"),
+        ({"first_name": "Bob"}, "Telegram chat 1 (Bob)"),
+        ({"title": "Family", "type": "group"}, "Telegram chat 1 (Family)"),
+        ({}, "Telegram chat 1"),
+    ],
+)
+def test_audit_names_the_chat(
+    api: MagicMock,
+    bot: TelegramBot,
+    caplog: pytest.LogCaptureFixture,
+    chat: dict[str, str],
+    who: str,
+) -> None:
+    caplog.set_level(logging.INFO, logger="epiframe")
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
+    sender = {"id": 1, "type": "private"} | chat
+
+    bot.handle([message(photo=photo_sizes("big"), chat=sender)])
+    bot.handle([message(text="/next", chat=sender)])
+
+    assert f"{who}: photo uploaded" in caplog.messages
+    assert f"{who}: command next" in caplog.messages
+
+
 def test_handle_document(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> None:
     api.get_file.return_value.file_path = "documents/file_2.png"
     api.download_file.return_value = b"PNG"
@@ -382,3 +411,138 @@ def test_handle_error_reply_fails(
     # both messages handled, the failing reply is only logged
     assert api.send_message.call_count == 4
     assert caplog.text.count("Telegram bot error:") == 2
+
+
+# --------------------------------------------------------------- buttons
+
+
+def press(data: str, chat_id: int = 1) -> CallbackQuery:
+    parsed: CallbackQuery = CallbackQuery.de_json(  # type: ignore[no-untyped-call]
+        {
+            "id": "42",
+            "from": {"id": 9, "is_bot": False, "first_name": "Bob"},
+            "chat_instance": "x",
+            "data": data,
+            "message": {
+                "message_id": 1,
+                "date": 0,
+                "chat": {"id": chat_id, "type": "private", "first_name": "Bob"},
+            },
+        }
+    )
+    return parsed
+
+
+def test_keyboard() -> None:
+    markup = keyboard([Button("A", "a"), Button("B", "b 2")])
+
+    assert markup is not None
+    data = markup.to_dict()  # type: ignore[no-untyped-call]
+    assert data == {
+        "inline_keyboard": [
+            [{"text": "A", "callback_data": "a"}, {"text": "B", "callback_data": "b 2"}]
+        ]
+    }
+    assert keyboard([]) is None
+
+
+def test_chat_send_photo_with_buttons(api: MagicMock, tmp_path: Path) -> None:
+    photo = tmp_path / "photo.bmp"
+    photo.write_bytes(b"BM")
+
+    TelegramChat(api, 5).send_photo(photo, [Button("A", "a")])
+
+    markup = api.send_photo.call_args.kwargs["reply_markup"]
+    data = markup.to_dict()
+    assert data["inline_keyboard"][0][0]["callback_data"] == "a"
+
+
+def test_chat_send_image(api: MagicMock) -> None:
+    TelegramChat(api, 5).send_image(b"PNG", "Last 24 h")
+
+    api.send_chat_action.assert_called_once_with(5, "upload_photo")
+    api.send_photo.assert_called_once_with(5, b"PNG", caption="Last 24 h")
+
+
+def test_presses_are_handled(api: MagicMock, bot: TelegramBot) -> None:
+    api.register_callback_query_handler.assert_called_once_with(
+        bot.handle_press, func=telegram.every_press
+    )
+    assert telegram.every_press(press("next"))
+
+
+def test_handle_press(
+    frame: FakeFrame,
+    api: MagicMock,
+    bot: TelegramBot,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bot.handle_press(press("next"))
+
+    assert ("next_photo",) in frame.calls
+    api.answer_callback_query.assert_called_once_with("42", "OK")
+    assert "Telegram chat 1 (Bob): command next" in caplog.messages
+
+
+def test_handle_press_sending_a_photo(
+    frame: FakeFrame, api: MagicMock, bot: TelegramBot, tmp_path: Path
+) -> None:
+    frame.original = tmp_path / "original.jpg"
+    frame.original.write_bytes(b"JPEG")
+
+    bot.handle_press(press("original"))
+
+    api.send_photo.assert_called_once()
+    api.answer_callback_query.assert_called_once_with("42", None)  # no popup
+
+
+def test_handle_press_in_a_not_allowed_chat(
+    frame: FakeFrame,
+    api: MagicMock,
+    bot: TelegramBot,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bot.handle_press(press("next", chat_id=99))
+
+    assert ("next_photo",) not in frame.calls
+    api.answer_callback_query.assert_called_once_with(
+        "42", "This chat is not allowed to control the frame"
+    )
+    assert "button pressed in a not allowed chat 99" in caplog.text
+
+
+def test_handle_press_error(
+    frame: FakeFrame,
+    api: MagicMock,
+    bot: TelegramBot,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    api.answer_callback_query.side_effect = [OSError("offline"), None]
+    frame.original = Path("/missing/original.jpg")  # sending it fails
+
+    bot.handle_press(press("original"))
+    bot.handle_press(press("next"))  # a failed answer doesn't stop the bot
+
+    assert "Telegram bot error: " in caplog.text
+    assert api.answer_callback_query.call_args_list[0].args == ("42", "Error")
+
+
+def test_handle_press_without_a_message(
+    api: MagicMock, bot: TelegramBot, caplog: pytest.LogCaptureFixture
+) -> None:
+    pressed = press("next")
+    pressed.message = None
+
+    bot.handle_press(pressed)
+
+    assert "The pressed button has no message" in caplog.text
+    api.answer_callback_query.assert_called_once_with("42", "Error")
+
+
+def test_handle_press_long_answer(
+    frame: FakeFrame, api: MagicMock, bot: TelegramBot
+) -> None:
+    with patch.object(bot.commands, "press", return_value="x" * 300):
+        bot.handle_press(press("next"))
+
+    api.answer_callback_query.assert_called_once_with("42", "x" * 200)

@@ -349,6 +349,8 @@ status - Show frame status
 when - Show next update time
 current - Show current photo
 original - Show current original photo
+stats - Show statistics charts (# = day, week, month or year)
+log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
 display - Turn the HDMI display on or off (# = on/off), show its state
@@ -358,6 +360,12 @@ poweroff - Power off the frame
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
+
+The photos of `current` and `original` come with buttons: *Next*, *Longer ×2* and *Original* (or *Current*). A button does
+what its command does (also the log line of who did it) and answers with a short popup. `stats` sends one picture with the
+charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
+values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
+for more, as much as fits in one Telegram message).
 
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 
@@ -394,6 +402,24 @@ To configure:
 The WebUI can be protected with user names and passwords: create users (one or more) with `epiframe users`.
 
 **_NOTE_** - With at least one user the WebUI asks to log in, and the API needs a key. Deleting all users opens both for everyone again.
+
+Every user has a level, the same in the WebUI and for the user's [API key](#api):
+
+| Level | May |
+|---|---|
+| `viewer` | look: the home page with the photo and the status, the statistics, the API documentation |
+| `control` | also change the photo and the display: next photo, show it longer, upload a photo, display power, plugin actions (the *Tools* page) |
+| `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot and power off |
+
+New users are admins unless you pick another level (`epiframe users` asks; *Change user level* changes it later),
+and users of older versions are admins. For a wall tablet or Home Assistant add a user of its own with a lower
+level (e.g. `kitchen` as `viewer`) and use its API key, so that key can't change the settings or reboot the frame.
+Pages and menu entries the level doesn't allow are hidden; opening them answers `403 Forbidden`.
+
+The log says who changed what: each command (also from the Telegram bot), uploaded photo, saved settings, display
+calibration, change of the plugin order, Google Drive setup step, login and failed login is logged with the user,
+e.g. `WebUI user 'alice' (192.168.1.20): command next`, `API key of 'kitchen' (192.168.1.30): display power 0` or
+`Telegram chat 12345 (Bob): photo uploaded`. Reading the photo or the status is not logged.
 
 ### API
 
@@ -516,7 +542,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
-* `users` - manage users for the WebUI and the API: add, change passwords, show API keys, delete, etc.
+* `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.
 * `setup-drive [--web]` - set up the [Google Drive Source](#google-drive-source): shows the steps, stores the service account key, checks the access to the folders and saves the configuration; with `--web` the same in a browser on another computer (the key file is uploaded there; a temporary server with a one-time link printed in the console, it stops after saving or in 15 minutes)
 * `test-telegram` - test the [Telegram Bot](#telegram-bot) token and connection; the bot answers every chat that writes to it with the chat id; offers to save the token and the chat ids
 * `test-weather` - test the [Weather Stamp](#weather-stamp) OpenWeather API key and coordinates; offers to save them

@@ -203,6 +203,11 @@ class Frame:
         """The statistics database (``epiframe.stats.store``)."""
         return Path(self.config.get("stats_db_file"))
 
+    @property
+    def log_file(self) -> Path:
+        """The log of the current day."""
+        return Path(self.config.get("log_files"))
+
     # ------------------------------------------------------------- photo change
 
     @contextmanager

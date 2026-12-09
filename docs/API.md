@@ -28,6 +28,17 @@ user every request needs the API key of a user (`epiframe users` shows it), eith
 
 A logged-in WebUI session works too (that's how `/api-docs` tries the requests).
 
+### Levels
+
+What a request may do depends on the [level of the user](../INSTALL.md#webui-users) of the key: `viewer` (reads
+the photo, the status, the statistics, the commands), `control` (also changes the photo and the display) or `admin`
+(everything). The level of each endpoint is in the [table](#commands) below and in the OpenAPI document (the
+`x-level` field of every operation, also in its description). A key of a lower level gets `403`. Without users
+every request may do everything.
+
+A wall tablet or Home Assistant should get a user of its own with the lowest level it needs, e.g. `viewer` for a
+dashboard showing the photo and the status, `control` for buttons that change the photo.
+
 ## Responses and errors
 
 Commands answer with JSON (or the photo). Errors always come as `{"error": "<message>"}`:
@@ -36,26 +47,29 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|
 | 400 | wrong parameters, e.g. `{"error": "Unknown action 'what'!"}` |
 | 401 | no valid API key (when there are users): `{"error": "Unauthorized"}` |
+| 403 | the user's level is too low: `{"error": "Forbidden: this needs the control level"}` |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
 | 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown |
 
 ## Commands
 
-| Method and path | What it does |
-|---|---|
-| `GET /api/get_status` | The status of the frame (see [below](#status)) |
-| `GET /api/get_image` | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
-| `GET /api/action=<action>` | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `409` when it can't run now (`next` while the frame changes the photo, `longer` when `[Display]->interval_mult` is off) |
-| `GET /api/get_commands` | The commands of the frame and its plugins (see [below](#commands-list)) |
-| `GET /api/display_power=<power>` | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
-| `GET /api/display_power=` | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
-| `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
-| `GET /api/get_log` | The log of the frame |
-| `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
-| `GET /api/get_diagnostics` | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
-| `GET /api/get_support_bundle` | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
-| `GET /api/openapi.json` | The OpenAPI document |
+| Method and path | Level | What it does |
+|---|---|---|
+| `GET /api/get_status` | viewer | The status of the frame (see [below](#status)) |
+| `GET /api/get_image` | viewer | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
+| `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer` and plugin actions are `control`, `restart`, `reboot`, `poweroff` are `admin`), `409` when it can't run now (`next` while the frame changes the photo, `longer` when `[Display]->interval_mult` is off) |
+| `GET /api/get_commands` | viewer | The commands of the frame and its plugins (see [below](#commands-list)) |
+| `GET /api/display_power=<power>` | control | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
+| `GET /api/display_power=` | viewer | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
+| `POST /api/upload_photo` | control | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
+| `GET /api/get_log` | admin | The log of the frame |
+| `GET /api/get_stats` | viewer | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
+| `GET /api/get_diagnostics` | admin | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
+| `GET /api/get_support_bundle` | admin | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
+| `GET /api/openapi.json` | none | The OpenAPI document |
+
+Endpoints added by plugins need the `admin` level unless the plugin declares a lower one.
 
 Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value) and `0`/`false`/`no`/`off`.
 

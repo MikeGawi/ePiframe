@@ -5,11 +5,13 @@ import pytest
 
 from epiframe.users.console import USERS_ACTIONS_TAG, UsersConsole
 from epiframe.users.store import Users
+from epiframe.web.extensions import Level
 from tests.epiframe.users.conftest import FAST_METHOD, LEGACY_PASSWORDS
 from tests.helpers.console import Answer, Console
 
 ENTER = ""  # "Press Enter to continue..."
-EXIT = "6"
+DEFAULT = ""  # the default level
+EXIT = "7"
 
 
 def run(users: Users, *answers: Answer) -> Console:
@@ -29,12 +31,13 @@ def test_menu_and_exit(users: Users) -> None:
     console = run(users, EXIT)
 
     assert "<NO USERS!>" in console.lines
-    assert "6. Exit" in console.lines
-    assert console.prompts == ["Enter your choice [1-6]: "]
+    assert "6. Change user level" in console.lines
+    assert "7. Exit" in console.lines
+    assert console.prompts == ["Enter your choice [1-7]: "]
     assert console.lines[-1] == "Exiting..."
 
 
-@pytest.mark.parametrize("choice", ["0", "7", "x", ""])
+@pytest.mark.parametrize("choice", ["0", "8", "x", ""])
 def test_wrong_selection(users: Users, choice: str) -> None:
     console = run(users, choice, EXIT)
 
@@ -53,25 +56,57 @@ def test_ctrl_c_or_end_of_input(alice: Users, stop: BaseException) -> None:
 def test_add_user(users: Users, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="epiframe")
 
-    console = run(users, "1", "bob", "pw", "typo", "pw", "pw", ENTER, EXIT)
+    console = run(
+        users, "1", "bob", "pw", "typo", "pw", "pw", "boss", DEFAULT, ENTER, EXIT
+    )
 
     assert "----- Adding new user -----" in console.lines
     assert "Passwords are not the same!" in console.lines
+    assert "Wrong level 'boss', use one of: viewer, control, admin" in console.lines
     assert "USER ADDED SUCCESSFULLY!" in console.lines
-    assert users.authenticate("bob", "pw")
-    assert f"{USERS_ACTIONS_TAG}User bob added!" in caplog.text
-    # the next menu lists the user
-    assert console.lines.count("bob") == 1
+    assert users.authenticate("bob", "pw").level is Level.ADMIN
+    assert f"{USERS_ACTIONS_TAG}User bob added (admin)!" in caplog.text
+    assert "Level [viewer/control/admin, default admin]: " in console.prompts
+    # the next menu lists the user with the level
+    assert console.lines.count("bob (admin)") == 1
+
+
+def test_add_user_with_a_level(users: Users) -> None:
+    run(users, "1", "kitchen", "", "", "Viewer", ENTER, EXIT)
+
+    assert users.authenticate("kitchen", "").level is Level.VIEWER
+
+
+def test_change_level(alice: Users, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="epiframe")
+
+    console = run(alice, "6", "nobody", "alice", "control", ENTER, EXIT)
+
+    assert "----- Changing user level -----" in console.lines
+    assert "User doesn't exist!" in console.lines
+    assert "LEVEL CHANGED SUCCESSFULLY!" in console.lines
+    assert alice.by_username("alice").level is Level.CONTROL  # type: ignore[union-attr]
+    assert f"{USERS_ACTIONS_TAG}User alice level changed to control!" in caplog.text
+    assert "alice (control)" in console.lines
+
+
+def test_change_level_keeps_the_current_one(alice: Users) -> None:
+    alice.set_level("alice", Level.VIEWER)
+
+    console = run(alice, "6", "alice", DEFAULT, ENTER, EXIT)
+
+    assert "Level [viewer/control/admin, default viewer]: " in console.prompts
+    assert alice.by_username("alice").level is Level.VIEWER  # type: ignore[union-attr]
 
 
 def test_add_user_with_empty_password(users: Users) -> None:
-    run(users, "1", "kiosk", "", "", ENTER, EXIT)
+    run(users, "1", "kiosk", "", "", DEFAULT, ENTER, EXIT)
 
     assert users.authenticate("kiosk", "")
 
 
 def test_add_existing_or_empty_username(alice: Users) -> None:
-    console = run(alice, "1", "alice", "", "bob", "", "", ENTER, EXIT)
+    console = run(alice, "1", "alice", "", "bob", "", "", DEFAULT, ENTER, EXIT)
 
     assert "User already exists!" in console.lines
     assert "Username can't be empty!" in console.lines

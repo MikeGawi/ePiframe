@@ -2,14 +2,26 @@
 
 Only the chats listed in ``chat_id`` control the frame. With an empty list nobody
 does: the bot answers every chat with its id, so the owner knows what to add.
+
+Buttons under a message (inline keyboards) need no setup at BotFather: a press
+comes as a callback query over the same long polling; it is answered with a
+short popup in the chat (``answerCallbackQuery``).
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from pathlib import Path
 
 import telebot
-from telebot.types import BotCommand, Document, Message
+from telebot.types import (
+    BotCommand,
+    CallbackQuery,
+    Chat,
+    Document,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 
 from epiframe.bot.commands import (
     ERROR_REP,
@@ -18,9 +30,11 @@ from epiframe.bot.commands import (
     PROGRESS_REP,
     SENDING_REP,
     UNSUPPORTED_REP,
+    Button,
     Commands,
     Frame,
 )
+from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.core.media_types import EXTENSIONS, MIME_PREFIX, TYPE_TO_EXTENSION
 from epiframe.core.network import check_internet
@@ -36,6 +50,8 @@ MARKDOWN = "Markdown"
 UPLOAD_PHOTO_ACTION = "upload_photo"
 PHOTO_EXTENSION = "jpg"  # Telegram sends compressed photos as JPEG
 HIDDEN = "<token>"
+NOT_ALLOWED_PRESS = "This chat is not allowed to control the frame"
+POPUP_LIMIT = 200  # characters of a button press answer
 
 log = get_logger("telegram")
 
@@ -86,6 +102,26 @@ def _name_extension(name: str | None) -> str:
     return Path(name or "").suffix[1:].lower()
 
 
+def chat_name(chat: Chat) -> str:
+    """The name of the chat: the title of a group, else the person's user name
+    or first name."""
+    return chat.title or chat.username or chat.first_name or ""
+
+
+def every_press(_press: CallbackQuery) -> bool:
+    """The filter of the button press handler: every press."""
+    return True
+
+
+def keyboard(buttons: Sequence[Button]) -> InlineKeyboardMarkup | None:
+    """``buttons`` in one row under a message (``None`` without buttons)."""
+    if not buttons:
+        return None
+    markup = InlineKeyboardMarkup()
+    markup.row(*(InlineKeyboardButton(b.text, callback_data=b.data) for b in buttons))
+    return markup
+
+
 def attachment(message: Message) -> tuple[str, str] | None:
     """``(file id, extension)`` of the photo in ``message``, ``None`` without one.
 
@@ -102,9 +138,16 @@ def attachment(message: Message) -> tuple[str, str] | None:
 class TelegramChat:
     """:class:`epiframe.bot.commands.Chat` of one Telegram chat."""
 
-    def __init__(self, bot: telebot.TeleBot, chat_id: int) -> None:
+    def __init__(self, bot: telebot.TeleBot, chat_id: int, name: str = "") -> None:
         self.bot = bot
         self.chat_id = chat_id
+        self.name = name  # the user name or the title of the chat
+
+    @property
+    def who(self) -> str:
+        """``Telegram chat 12345 (Bob)`` (see :mod:`epiframe.core.audit`)."""
+        name = f" ({self.name})" if self.name else ""
+        return f"Telegram chat {self.chat_id}{name}"
 
     def send_text(self, text: str, markdown: bool = False) -> None:
         # no parse mode by default: "_" or "*" in an echo or a path would break it
@@ -112,10 +155,14 @@ class TelegramChat:
             self.chat_id, text, parse_mode=MARKDOWN if markdown else ""
         )
 
-    def send_photo(self, path: Path) -> None:
+    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None:
         self.bot.send_chat_action(self.chat_id, UPLOAD_PHOTO_ACTION)
         with path.open("rb") as photo:
-            self.bot.send_photo(self.chat_id, photo)
+            self.bot.send_photo(self.chat_id, photo, reply_markup=keyboard(buttons))
+
+    def send_image(self, data: bytes, caption: str) -> None:
+        self.bot.send_chat_action(self.chat_id, UPLOAD_PHOTO_ACTION)
+        self.bot.send_photo(self.chat_id, data, caption=caption)
 
 
 class TelegramBot:
@@ -128,6 +175,7 @@ class TelegramBot:
         self.bot = bot or connect(self.token)
         self.commands = Commands(frame)
         self.bot.set_update_listener(self.handle)
+        self.bot.register_callback_query_handler(self.handle_press, func=every_press)
         if not allowed_chats(frame.chat_id):
             log.warning(
                 "Telegram bot: chat_id is empty, nobody can control the frame "
@@ -163,13 +211,36 @@ class TelegramBot:
             self.handle_message(message)
 
     def handle_message(self, message: Message) -> None:
-        chat = TelegramChat(self.bot, message.chat.id)
+        chat = TelegramChat(self.bot, message.chat.id, chat_name(message.chat))
         try:
             self.dispatch(message, chat)
         except Exception as exception:
             log.error("Telegram bot error: %s", hide_token(str(exception), self.token))
             with suppress(Exception):
                 chat.send_text(ERROR_REP)
+
+    def handle_press(self, press: CallbackQuery) -> None:
+        """A pressed button: run its command for the chat of the message."""
+        self.frame.refresh()
+        try:
+            answer = self.press_answer(press)
+        except Exception as exception:
+            log.error("Telegram bot error: %s", hide_token(str(exception), self.token))
+            answer = ERROR_REP
+        with suppress(Exception):
+            self.bot.answer_callback_query(press.id, answer[:POPUP_LIMIT] or None)
+
+    def press_answer(self, press: CallbackQuery) -> str:
+        message = press.message
+        if message is None:  # only for inline mode, not used by the bot
+            raise ValueError("The pressed button has no message")
+        chat = TelegramChat(self.bot, message.chat.id, chat_name(message.chat))
+        if chat.chat_id not in allowed_chats(self.frame.chat_id):
+            log.warning(
+                "Telegram bot: button pressed in a not allowed chat %s", chat.chat_id
+            )
+            return NOT_ALLOWED_PRESS
+        return self.commands.press(press.data or "", chat)
 
     def dispatch(self, message: Message, chat: TelegramChat) -> None:
         allowed = allowed_chats(self.frame.chat_id)
@@ -198,5 +269,6 @@ class TelegramBot:
             raise ValueError("Telegram gave no file to download")
         content = self.bot.download_file(info.file_path)
         self.frame.download_file(extension).write_bytes(content)
+        audit(chat.who, "photo uploaded")
         self.frame.redisplay()
         chat.send_text(SENDING_REP)

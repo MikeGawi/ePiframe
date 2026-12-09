@@ -75,11 +75,17 @@ HDMI:
 - [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner
 - [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
       `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
+- [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
+      *Longer ×2*, *Original* sends the original photo; `/stats`, `/stats week` (picture with 4 charts),
+      `/stats` with `show_stats=0` (message); `/log`, `/log 100` (one message, no cut line)
 - [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
       stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
       (restart, reboot), plugins, API docs
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
+- [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
+      `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
+      as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins
 - [ ] WebUI on port 80 by the service (no root)
 - [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
       e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing

@@ -10,6 +10,7 @@ What only shows something (the status, the photo, the log) stays with each
 surface: the REST API answers JSON, the bot formats text and sends photos.
 
 Every command has a :class:`Level`: what a user or an API key needs to run it.
+Each surface runs a command with :func:`run_by`, which logs who ran it.
 """
 
 import re
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
+from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
 from epiframe.web.extensions import Action, Level
@@ -87,6 +89,13 @@ class Command:
     # the command stops the service or the frame: answer before running it
     stops: bool = False
     plugin: str = ""  # the plugin that added it
+
+
+def run_by(command: Command, argument: str, who: str) -> str:
+    """Run ``command`` for ``who`` (see :mod:`epiframe.core.audit`): logged before
+    it runs, since a command that stops the service doesn't come back."""
+    audit(who, f"command {command.name}" + (f" {argument}" if argument else ""))
+    return command.run(argument)
 
 
 def positive(argument: str) -> int:

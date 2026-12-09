@@ -4,10 +4,13 @@
 through a :class:`Chat`; the Telegram part (:mod:`epiframe.bot.telegram`) only moves
 messages and files. The commands that change something come from the frame's
 command list (:mod:`epiframe.service.commands`, the ones with ``bot``); the bot
-has its own only for what it shows (help, status, photos).
+has its own only for what it shows (help, status, photos, statistics, log).
+
+The photos of ``/current`` and ``/original`` come with :data:`PHOTO_BUTTONS`;
+a pressed button is handled by :meth:`Commands.press`.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -15,7 +18,17 @@ from typing import Protocol
 
 from epiframe.core import system
 from epiframe.service import commands as frame_commands
-from epiframe.service.commands import MissingArgument, Refused
+from epiframe.service.commands import (
+    INVALID_NUMBER,
+    InvalidArgument,
+    MissingArgument,
+    Refused,
+    positive,
+)
+from epiframe.stats.charts import chart_data
+from epiframe.stats.image import NAMES as STATS_NAMES
+from epiframe.stats.image import caption, chart_image
+from epiframe.stats.store import MetricsStore, Period
 
 OK_REP = frame_commands.OK
 PROGRESS_REP = "Frame update already in progress"
@@ -39,7 +52,40 @@ UPLOAD_MSG = "Upload photo to display it on frame"
 COMMANDS_MSG = "Commands:"
 NEXT_UPDATE_MSG = "Next update:"
 
+STATS_OFF_REP = "Statistics are off: turn on show_stats in the [Web interface] section"
+STATS_USAGE_REP = "Use /stats day, week, month or year"
+LOG_EMPTY_REP = "The log is empty"
+
 MEGABYTE = 1000 * 1000
+LOG_LINES = 20  # /log without a number
+MESSAGE_LIMIT = 4096  # characters of a Telegram message
+LOG_TAIL_BYTES = 16 * 1024  # read from the end of the log: more than a message
+CODE = "```"  # a Markdown code block
+NOT_CODE = "` ` `"  # three backticks in a log line would end the block
+
+
+@dataclass(frozen=True)
+class Button:
+    """A button under a message; pressing it sends ``data`` back
+    (:meth:`Commands.press`): a command line without the slash."""
+
+    text: str
+    data: str
+
+
+NEXT_BUTTON = Button(
+    "\N{BLACK RIGHT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Next", "next"
+)
+LONGER_BUTTON = Button(
+    "\N{HOURGLASS WITH FLOWING SAND} Longer \N{MULTIPLICATION SIGN}2", "longer 2"
+)
+ORIGINAL_BUTTON = Button("\N{FRAME WITH PICTURE} Original", "original")
+CURRENT_BUTTON = Button("\N{FRAME WITH PICTURE} Current", "current")
+# the buttons under the photo of /current and of /original
+PHOTO_BUTTONS = {
+    "current": (NEXT_BUTTON, LONGER_BUTTON, ORIGINAL_BUTTON),
+    "original": (NEXT_BUTTON, LONGER_BUTTON, CURRENT_BUTTON),
+}
 
 
 @dataclass(frozen=True)
@@ -63,6 +109,10 @@ COMMANDS = (
     Command("when", "Show next update time"),
     Command("current", "Show current photo"),
     Command("original", "Show current original photo"),
+    Command(
+        "stats", "Show statistics charts (# = day, week, month or year)", argument=True
+    ),
+    Command("log", "Show the last lines of the log (# = how many)", argument=True),
 )
 
 
@@ -90,11 +140,16 @@ def parse(text: str) -> tuple[str, str]:
 
 
 class Chat(Protocol):
-    """Where the answers go."""
+    """Where the answers go; ``who`` names the chat in the audit lines."""
+
+    @property
+    def who(self) -> str: ...
 
     def send_text(self, text: str, markdown: bool = False) -> None: ...
 
-    def send_photo(self, path: Path) -> None: ...
+    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None: ...
+
+    def send_image(self, data: bytes, caption: str) -> None: ...
 
 
 class Frame(Protocol):
@@ -114,6 +169,15 @@ class Frame(Protocol):
 
     @property
     def commands(self) -> frame_commands.Commands: ...
+
+    @property
+    def stats_enabled(self) -> bool: ...
+
+    @property
+    def stats_file(self) -> Path: ...
+
+    @property
+    def log_file(self) -> Path: ...
 
     def refresh(self) -> None: ...
 
@@ -170,10 +234,37 @@ def status_lines(metric: bool, proc: Path, thermal: Path) -> list[str]:
     ]
 
 
-def _answer(command: frame_commands.Command, argument: str) -> str | None:
+def log_tail(path: Path, count: int) -> list[str]:
+    """The last ``count`` lines of the log at ``path`` (read from its end only:
+    a message shows a few kilobytes anyway)."""
+    try:
+        with path.open("rb") as file:
+            size = file.seek(0, 2)
+            file.seek(max(size - LOG_TAIL_BYTES, 0))
+            lines = file.read().decode(errors="replace").splitlines()
+    except OSError:
+        return []
+    if size > LOG_TAIL_BYTES:
+        lines = lines[1:]  # cut in the middle
+    return lines[-count:]
+
+
+def log_message(lines: Sequence[str]) -> str:
+    """``lines`` as a Markdown code block of at most :data:`MESSAGE_LIMIT`
+    characters (the oldest lines are left out)."""
+    body = [line.replace(CODE, NOT_CODE) for line in lines]
+    while body:
+        message = f"{CODE}\n" + "\n".join(body) + f"\n{CODE}"
+        if len(message) <= MESSAGE_LIMIT:
+            return message
+        body.pop(0)
+    return LOG_EMPTY_REP
+
+
+def _answer(command: frame_commands.Command, argument: str, chat: Chat) -> str | None:
     """What the bot answers to ``command`` (``None``: it answered already)."""
     try:
-        answer = command.run(argument)
+        answer = frame_commands.run_by(command, argument, chat.who)
     except MissingArgument:
         question = command.argument.question if command.argument else ""
         return f"{question} {bot_command(command).usage}".strip()
@@ -203,6 +294,8 @@ class Commands:
             "when": self.when,
             "current": self.current,
             "original": self.original,
+            "stats": self.stats,
+            "log": self.log,
         }
 
     def menu(self) -> list[Command]:
@@ -221,11 +314,29 @@ class Commands:
             return
         self.run_command(command, argument, chat)
 
+    def press(self, data: str, chat: Chat) -> str:
+        """Handle a pressed button (``data`` of a :class:`Button`); return the
+        short answer shown on the button press ("" when the chat got one)."""
+        name, argument = parse(f"/{data}")
+        if name in PHOTO_BUTTONS:
+            self.handlers[name](argument, chat)
+            return ""
+        command = self.button_command(name)
+        if command is None:
+            return UNKNOWN_REP
+        return _answer(command, argument, chat) or OK_REP
+
+    def button_command(self, name: str) -> frame_commands.Command | None:
+        """The frame's command a button may run: one of the bot, but not one
+        that stops the service or the frame."""
+        command = self.frame.commands.get(name)
+        return command if command and command.bot and not command.stops else None
+
     @staticmethod
     def run_command(command: frame_commands.Command, argument: str, chat: Chat) -> None:
         if command.stops:  # the answer would not get out after it
             chat.send_text(OK_REP)
-        answer = _answer(command, argument)
+        answer = _answer(command, argument, chat)
         if answer is not None:
             chat.send_text(answer)
 
@@ -247,17 +358,43 @@ class Commands:
         chat.send_text(f"{NEXT_UPDATE_MSG}\n{self.frame.next_update_text()}")
 
     def current(self, _argument: str, chat: Chat) -> None:
-        self._send_file(self.frame.current_file(), chat)
+        self._send_file(self.frame.current_file(), chat, PHOTO_BUTTONS["current"])
 
     def original(self, _argument: str, chat: Chat) -> None:
-        self._send_file(self.frame.original_file(), chat)
+        self._send_file(self.frame.original_file(), chat, PHOTO_BUTTONS["original"])
 
     @staticmethod
-    def _send_file(path: Path | None, chat: Chat) -> None:
+    def _send_file(path: Path | None, chat: Chat, buttons: Sequence[Button]) -> None:
         if path:
-            chat.send_photo(path)
+            chat.send_photo(path, buttons)
         else:
             chat.send_text(ERROR_REP)
+
+    def stats(self, argument: str, chat: Chat) -> None:
+        """The statistics charts of the last day (or ``argument``: the period)."""
+        if not self.frame.stats_enabled:
+            chat.send_text(STATS_OFF_REP)
+            return
+        try:
+            period = Period(argument.strip().lower() or Period.DAY)
+        except ValueError:
+            chat.send_text(STATS_USAGE_REP)
+            return
+        series = MetricsStore(self.frame.stats_file).series(period, STATS_NAMES)
+        chart = chart_data(series, period, self.frame.metric)
+        chat.send_image(chart_image(chart), caption(chart))
+
+    def log(self, argument: str, chat: Chat) -> None:
+        """The last lines of today's log (``argument``: how many)."""
+        try:
+            count = positive(argument)
+        except MissingArgument:
+            count = LOG_LINES
+        except InvalidArgument:
+            chat.send_text(INVALID_NUMBER)
+            return
+        lines = log_tail(self.frame.log_file, count)
+        chat.send_text(log_message(lines) if lines else LOG_EMPTY_REP, markdown=True)
 
     def unknown(self, _argument: str, chat: Chat) -> None:
         chat.send_text(UNKNOWN_REP)
