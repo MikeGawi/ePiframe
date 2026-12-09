@@ -68,6 +68,8 @@ HDMI:
 ## 3. The frame
 
 - [ ] Local folder with subfolders: photos found, new and deleted photos picked up on the next change
+- [ ] Local folder on a mounted share: unmount it, the photo change fails with "missing or empty (not
+      mounted?)" and the photos stay in the index; mounted again, the shown ones are not repeated
 - [ ] Google Drive: `epiframe setup-drive` (console) and the WebUI setup (`--web` or *Settings → Sources*);
       photos shown, a new photo in Drive picked up
 - [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner

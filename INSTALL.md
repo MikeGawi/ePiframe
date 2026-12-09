@@ -257,6 +257,14 @@ Photos are recognized by their extension (case-insensitive, all formats includin
 sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
 a full scan runs once a day.
 
+#### Network share or USB drive
+
+The local folder can be a mounted NAS share (e.g. SMB with `cifs` in `/etc/fstab`, with the `nofail` option) or a
+USB drive. While it isn't mounted, the folder is missing or empty: ePiframe then keeps its photos in the index
+(with the information which of them were shown) and logs `The local folder ... is missing or empty (not
+mounted?)`; the photo change fails with that error until the folder is back (with other sources, their photos are
+shown meanwhile). If you empty the folder on purpose, turn the local source off or put new photos into it.
+
 #### Cloud sync
 
 As proposed by [@spn91](https://github.com/spn91) the local folder can be synchronized with nearly every cloud
