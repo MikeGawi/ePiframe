@@ -7,7 +7,7 @@ from flask import Flask, current_app
 
 from epiframe.service.frame import Frame
 from epiframe.users.store import Users
-from epiframe.web.extensions import Action, MenuEntry
+from epiframe.web.extensions import MenuEntry
 
 EXTENSION = "epiframe"
 
@@ -16,7 +16,6 @@ EXTENSION = "epiframe"
 class WebContext:
     frame: Frame
     users: Users
-    actions: dict[str, Action] = field(default_factory=dict)
     menu: list[MenuEntry] = field(default_factory=list)
 
     def install(self, app: Flask) -> None:

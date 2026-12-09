@@ -21,7 +21,7 @@ overrides:
 import logging
 import threading
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
@@ -29,6 +29,7 @@ from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
 from epiframe.photos.model import Photo
 from epiframe.processing.imagemagick import ImageMagick
+from epiframe.processing.orientation import SafeMargins
 from epiframe.web.extensions import Action, Route, Website
 
 if TYPE_CHECKING:
@@ -77,6 +78,10 @@ class PhotoFile:
     horizontal: bool  # False: vertical frame, the file is stored turned
     rotation: int  # of a vertical frame: 90 or 270
     image_magick: ImageMagick
+    # the edges hidden by the frame's mount, as the viewer sees them (safe_margin_*
+    # settings, all 0 by default): keep text and stamps inside margins.bounds() of
+    # the upright photo
+    margins: SafeMargins = field(default_factory=SafeMargins)
 
 
 class PluginConfig(ConfigBase):

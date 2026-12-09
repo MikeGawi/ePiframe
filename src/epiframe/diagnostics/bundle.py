@@ -86,6 +86,7 @@ SUMMARIES: dict[str, Callable[[str], str]] = {
     "lat": lambda _: "<set>",
     "lon": lambda _: "<set>",
     "chat_id": chat_ids,
+    "notify_chat_id": chat_ids,
 }
 
 

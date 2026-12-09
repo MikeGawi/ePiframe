@@ -16,6 +16,7 @@
       * [Google Drive Source](#google-drive-source)
    * [Weather Stamp](#weather-stamp)
    * [Telegram Bot](#telegram-bot)
+      * [Problem Notifications](#problem-notifications)
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
@@ -25,6 +26,7 @@
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
+      * [Safe margins](#safe-margins)
    * [Command line](#command-line)
    * [Service control](#service-control)
       * [Network recovery](#network-recovery)
@@ -256,6 +258,14 @@ Photos are recognized by their extension (case-insensitive, all formats includin
 sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
 a full scan runs once a day.
 
+#### Network share or USB drive
+
+The local folder can be a mounted NAS share (e.g. SMB with `cifs` in `/etc/fstab`, with the `nofail` option) or a
+USB drive. While it isn't mounted, the folder is missing or empty: ePiframe then keeps its photos in the index
+(with the information which of them were shown) and logs `The local folder ... is missing or empty (not
+mounted?)`; the photo change fails with that error until the folder is back (with other sources, their photos are
+shown meanwhile). If you empty the folder on purpose, turn the local source off or put new photos into it.
+
 #### Cloud sync
 
 As proposed by [@spn91](https://github.com/spn91) the local folder can be synchronized with nearly every cloud
@@ -337,14 +347,43 @@ help - Show help
 ping - Ping frame
 echo - Say # text
 status - Show frame status
-reboot - Reboot frame
 when - Show next update time
-next - Trigger frame update
 current - Show current photo
 original - Show current original photo
-longer - Display current photo # times longer
+stats - Show statistics charts (# = day, week, month or year)
+log - Show the last lines of the log (# = how many)
+next - Show the next photo
+longer - Show the current photo # times longer
+display - Turn the HDMI display on or off (# = on/off), show its state
+restart - Restart the ePiframe service
+reboot - Reboot the frame
+poweroff - Power off the frame
 ```
+Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
+
+The photos of `current` and `original` come with buttons: *Next*, *Longer ×2* and *Original* (or *Current*). A button does
+what its command does (also the log line of who did it) and answers with a short popup. `stats` sends one picture with the
+charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
+values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
+for more, as much as fits in one Telegram message).
+
+### Problem Notifications
+
+With `[Telegram bot]->notify_chat_id` (comma separated chat ids) the frame tells you when something goes wrong:
+
+* a failed photo change (the error icon), with the reason: the last error of the update, e.g. a Google Drive error;
+* a failed background photo indexing, e.g. a local folder that is not mounted;
+* an unclean stop of the service (a power cut, a hang or a crash).
+
+A problem gets one message when it starts and one when it is resolved (the next photo is shown, the next indexing
+works). The same problem again within an hour waits until the hour has passed. Nothing comes out of the working hours
+(`start_times` / `stop_times`): what is still wrong at the wake-up (and what was resolved meanwhile) comes in one
+message then. A message that can't be sent because the frame is offline is sent when it is back online.
+
+The notifications use the bot's `token` but don't need the running bot (`use_telebot` may be off), and the chats don't
+have to be in `chat_id`: they get the messages but can't control the frame. `epiframe test-telegram` shows the id of a
+chat.
 
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 
@@ -363,7 +402,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
-* **Tools** - next photo, restart the service, reboot, power off
+* **Tools** - next photo, show it longer, plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
@@ -381,6 +420,27 @@ To configure:
 The WebUI can be protected with user names and passwords: create users (one or more) with `epiframe users`.
 
 **_NOTE_** - With at least one user the WebUI asks to log in, and the API needs a key. Deleting all users opens both for everyone again.
+
+Every user has a level, the same in the WebUI and for the user's [API key](#api):
+
+| Level | May |
+|---|---|
+| `viewer` | look: the home page with the photo and the status, the statistics, the API documentation |
+| `control` | also change the photo and the display: next photo, show it longer, upload a photo, display power, plugin actions (the *Tools* page) |
+| `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot and power off |
+
+New users are admins unless you pick another level (`epiframe users` asks; *Change user level* changes it later),
+and users of older versions are admins. For a wall tablet or Home Assistant add a user of its own with a lower
+level (e.g. `kitchen` as `viewer`) and use its API key, so that key can't change the settings or reboot the frame.
+Pages and menu entries the level doesn't allow are hidden; opening them answers `403 Forbidden`.
+
+The log says who changed what: each command (also from the Telegram bot), uploaded photo, saved settings, display
+calibration, change of the plugin order, Google Drive setup step, login and failed login is logged with the user,
+e.g. `WebUI user 'alice' (192.168.1.20): command next`, `API key of 'kitchen' (192.168.1.30): display power 0` or
+`Telegram chat 12345 (Bob): photo uploaded`. Reading the photo or the status is not logged.
+
+Another website can't use your browser to change the frame (next photo, reboot, settings...): the WebUI refuses
+changes coming from other sites and its forms carry a token of your session ([details](docs/API.md#cross-site-requests)).
 
 ### API
 
@@ -423,10 +483,11 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* in the status bar of the WebUI (*Update: v2.2.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
+* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package) and a link to the release,
+* in the status bar of the WebUI (*Update: v2.3.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package),
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
-* once in the log of the service (`ePiframe v2.2.0 is available: ...`).
+* once in the log of the service (`ePiframe v2.3.0 is available: ...`).
 
 Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
 
@@ -478,6 +539,14 @@ Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but
 * `control_display_power` switches the screen off in the off hours
 * Test it with `epiframe test-display`
 
+### Safe margins
+
+A frame's mount (passe-partout) often hides a few pixels at the edges of the display. The safe margins (`[Display]->safe_margin_left`, `safe_margin_top`, `safe_margin_right`, `safe_margin_bottom`, in pixels, as you look at the frame, `0` by default) keep the weather stamp, the status icons and the plugins that support them away from the hidden edges. With `safe_margin_image=1` the photos are fitted inside the safe area too (the hidden edges get the background color); by default they fill the whole display.
+
+To find the margins, open *Settings → Display → Calibrate display margins* in the WebUI: *Save and show on the frame* saves the margins and shows a border around the safe area instead of the photo; change them until all four lines are visible, then *Done* shows the photo again (the next photo change does it too). The same pattern comes from `epiframe prepare --calibrate` (it becomes the converted photo; show it with `epiframe test-display`).
+
+Plugins get the margins in `PhotoFile.margins` (see the [plugin documentation](https://github.com/MikeGawi/ePiframe_plugin/blob/master/docs/SETUP.md)).
+
 ## Command line
 
 ePiframe is controlled with the `epiframe` command. Without a command it changes the photo now. The other commands help with the setup, tests and debugging (`epiframe <command> --help` describes a command):
@@ -491,10 +560,10 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
-* `prepare [--again]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
-* `users` - manage users for the WebUI and the API: add, change passwords, show API keys, delete, etc.
+* `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.
 * `setup-drive [--web]` - set up the [Google Drive Source](#google-drive-source): shows the steps, stores the service account key, checks the access to the folders and saves the configuration; with `--web` the same in a browser on another computer (the key file is uploaded there; a temporary server with a one-time link printed in the console, it stops after saving or in 15 minutes)
 * `test-telegram` - test the [Telegram Bot](#telegram-bot) token and connection; the bot answers every chat that writes to it with the chat id; offers to save the token and the chat ids
 * `test-weather` - test the [Weather Stamp](#weather-stamp) OpenWeather API key and coordinates; offers to save them

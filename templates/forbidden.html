@@ -1,0 +1,29 @@
+{#- The answer to a WebUI page the user's level doesn't allow (403). -#}
+{% extends "base.html" %}
+{% block title %}No access{% endblock %}
+{% block content %}
+<div class="forbidden container py-5">
+	<div class="forbidden-card mx-auto text-center">
+		<div class="forbidden-icon mx-auto mb-3" aria-hidden="true"><i class="bi bi-shield-lock"></i></div>
+		<h1 class="h4 mb-2">No access to this page</h1>
+		<p class="text-body-secondary mb-4">
+			It needs the <strong>{{ needed.text }}</strong> level{% if current_user.is_authenticated %}, and
+			<strong>{{ current_user.username }}</strong> has the <strong>{{ level.text }}</strong> level{% endif %}.
+		</p>
+		<ol class="levels list-unstyled d-flex justify-content-center gap-2 mb-4" aria-label="Levels">
+			{% for item in levels %}
+			<li class="level{{ ' level-yours' if item == level }}{{ ' level-needed' if item == needed }}">
+				<span class="level-name">{{ item.text }}</span>
+				{% if item == level %}<span class="level-tag">yours</span>
+				{% elif item == needed %}<span class="level-tag">needed</span>{% endif %}
+			</li>
+			{% endfor %}
+		</ol>
+		<p class="small text-body-secondary mb-4">
+			An admin of the frame can change the level with
+			<span class="text-nowrap"><code>epiframe users</code> → <em>Change user level</em></span>.
+		</p>
+		<a class="btn btn-primary" href="/"><i class="bi bi-house me-2"></i>Back to Home</a>
+	</div>
+</div>
+{% endblock %}

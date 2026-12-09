@@ -6,7 +6,7 @@ from datetime import timedelta
 from epiframe.core import releases, system
 from epiframe.core.releases import Release
 from epiframe.service import unclean
-from epiframe.service.frame import Frame
+from epiframe.service.frame import BUSY, Frame
 from epiframe.update.sources import indexing_text
 from epiframe.version import VERSION
 from epiframe.web.api import doc
@@ -65,7 +65,9 @@ class Status:
     load: str = field(metadata=doc("System load of 1, 5 and 15 minutes"))
     mem: str = field(metadata=doc("Used memory, e.g. 21%"))
     service: str = field(metadata=doc("ePiframe service: Running or Not running!"))
-    state: str = field(metadata=doc("Idle or Busy (changing the photo)"))
+    state: str = field(
+        metadata=doc("Idle or Busy (changing the photo, until the display shows it)")
+    )
     temp: str = field(metadata=doc("CPU temperature in the configured units"))
     update: str = field(metadata=doc("When the photo changes next"))
     uptime: str = field(metadata=doc("Time since the system start"))
@@ -104,9 +106,12 @@ def new_version(frame: Frame) -> Release | None:
     return releases.new_release()
 
 
-def read_status(frame: Frame, next_update: str | None = None) -> Status:
+def read_status(
+    frame: Frame, next_update: str | None = None, *, busy: bool = False
+) -> Status:
     """The status now (``-`` for what can't be read); ``next_update``: the text
-    of the next photo change (default: the one of ``frame``)."""
+    of the next photo change (default: the one of ``frame``); ``busy``: the photo
+    changes, as another process (the service) knows (default: as ``frame`` knows)."""
     release = new_version(frame)
     return Status(
         converted=frame.modified("thumb_photo_convert_filename"),
@@ -114,7 +119,7 @@ def read_status(frame: Frame, next_update: str | None = None) -> Status:
         load=load_text(system.load_average()),
         mem=memory_text(system.memory()),
         service=service_text(system.service_running()),
-        state=frame.state,
+        state=BUSY if busy else frame.state,
         temp=temperature_text(system.temperature(), frame.metric),
         update=frame.next_update_text() if next_update is None else next_update,
         uptime=uptime_text(system.uptime()),

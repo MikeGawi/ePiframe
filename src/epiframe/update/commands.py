@@ -1,11 +1,13 @@
 """Commands working on single photo files: ``test-convert``, ``test-display``,
-``redisplay`` and ``convert``."""
+``redisplay``, ``convert`` and ``prepare --calibrate``."""
 
 import shutil
 import tempfile
 from pathlib import Path
 
-from epiframe.processing.imagemagick import ImageMagickError
+from epiframe.display.calibration import calibration_image, save_calibration
+from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
+from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Originals
 from epiframe.update.pipeline import Pipeline
@@ -48,6 +50,21 @@ class FileCommands:
         """Convert and show the original photo again (e.g. a new one uploaded)."""
         self.test_convert()
         self.test_display()
+
+    def calibrate(self) -> None:
+        """Make the pattern of the display safe area the converted photo (and its
+        thumbnail); the service shows it, the next photo change replaces it."""
+        config = self.pipeline.config
+        size = (config.getint("image_width"), config.getint("image_height"))
+        try:
+            image = calibration_image(
+                size, Orientation.from_config(config), SafeMargins.from_config(config)
+            )
+        except ValueError as error:
+            raise UpdateError(f"No calibration pattern: {error}") from error
+        save_calibration(
+            image, self.pipeline.target, Path(Thumbnails.from_config(config).converted)
+        )
 
     def convert(self, source: Path, destination: Path) -> Path:
         """Convert ``source`` to a BMP file ``destination`` (a folder: the file

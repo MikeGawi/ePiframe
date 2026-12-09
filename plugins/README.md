@@ -19,4 +19,8 @@ This is a place to install ePiframe plugins.
   plugin's *requirements.txt* are installed with `sudo dpkg-reconfigure epiframe` (prebuilt
   wheels only, nothing is built as root).
 
+When the frame's mount hides the edges of the display, the safe margins (WebUI *Settings → Display →
+Calibrate display margins*) tell plugins where not to draw: `PhotoFile.margins` (as the viewer sees the
+frame). Postprocessing hooks still get the whole converted photo.
+
 Go to https://github.com/MikeGawi/ePiframe_plugin to find something for You!

@@ -1,9 +1,14 @@
+import logging
 from pathlib import Path
 
 import pytest
 
 from epiframe.bot import commands as bot
 from epiframe.bot.commands import COMMANDS, Command, Commands, help_text, parse
+from epiframe.service.commands import BUSY
+from epiframe.service.commands import Command as FrameCommand
+from epiframe.stats.store import MetricsStore
+from epiframe.web.extensions import Level
 from tests.epiframe.bot.conftest import FakeChat, FakeFrame
 
 HELP = """\
@@ -15,13 +20,19 @@ Commands:
 /ping - Ping frame
 /echo # - Say # text
 /status - Show frame status
-/reboot - Reboot frame
 /when - Show next update time
-/next - Trigger frame update
 /current - Show current photo
 /original - Show current original photo
-/longer # - Display current photo # times longer
+/stats # - Show statistics charts (# = day, week, month or year)
+/log # - Show the last lines of the log (# = how many)
+/next - Show the next photo
+/longer # - Show the current photo # times longer
+/display # - Turn the HDMI display on or off (# = on/off), show its state
+/restart - Restart the ePiframe service
+/reboot - Reboot the frame
+/poweroff - Power off the frame
 
+The photo of /current and /original comes with buttons: Next, Longer and Original
 Upload photo to display it on frame"""
 
 
@@ -40,8 +51,86 @@ def test_commands_have_handlers(commands: Commands) -> None:
     assert [command.name for command in COMMANDS] == list(commands.handlers)
 
 
-def test_help_text() -> None:
-    assert help_text() == HELP
+def test_help_text(commands: Commands) -> None:
+    assert help_text(commands.menu()) == HELP
+
+
+def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
+    names = [command.name for command in commands.menu()]
+
+    assert names[len(COMMANDS) :] == [
+        "next",
+        "longer",
+        "display",
+        "restart",
+        "reboot",
+        "poweroff",
+    ]
+
+
+def test_frame_command_not_for_the_bot(commands: Commands, frame: FakeFrame) -> None:
+    frame.commands.add(
+        FrameCommand("apionly", "API only", Level.CONTROL, lambda _: "ran", bot=False)
+    )
+
+    assert run(commands, "/apionly") == [("text", "Unsupported command")]
+    assert "apionly" not in [command.name for command in commands.menu()]
+
+
+@pytest.mark.parametrize(
+    ("text", "call"), [("/restart", "restart"), ("/poweroff", "power_off")]
+)
+def test_stopping_commands_answer_first(
+    commands: Commands, frame: FakeFrame, text: str, call: str
+) -> None:
+    chat = FakeChat()
+    frame.calls.append(("before",))
+
+    commands.run(text, chat)
+
+    assert chat.sent == [("text", "OK")]
+    assert frame.calls == [("before",), (call,)]
+
+
+@pytest.mark.parametrize(
+    ("text", "on"), [("/display on", True), ("/display OFF", False)]
+)
+def test_display_power(
+    commands: Commands, frame: FakeFrame, text: str, on: bool
+) -> None:
+    assert run(commands, text) == [("text", "OK")]
+    assert frame.calls == [("display", on)]
+
+
+@pytest.mark.parametrize(
+    ("state", "text"),
+    [(True, "on"), (False, "off or unknown"), (None, "off or unknown")],
+)
+def test_display_state(
+    commands: Commands, frame: FakeFrame, state: bool | None, text: str
+) -> None:
+    frame.hdmi.on = state
+
+    assert run(commands, "/display") == [("text", f"HDMI display: {text}")]
+    assert frame.calls == []
+
+
+def test_display_wrong_word(commands: Commands, frame: FakeFrame) -> None:
+    assert run(commands, "/display dim") == [
+        ("text", "Wrong power 'dim', expected on or off")
+    ]
+    assert frame.calls == []
+
+
+def test_frame_command_cannot_shadow_the_bot_ones(
+    commands: Commands, frame: FakeFrame
+) -> None:
+    frame.commands.add(
+        FrameCommand("status", "Not the status", Level.CONTROL, lambda _: "taken")
+    )
+
+    assert [c.name for c in commands.menu()].count("status") == 1
+    assert str(run(commands, "/status")[0][1]).startswith("State: ")
 
 
 @pytest.mark.parametrize(
@@ -108,20 +197,33 @@ def test_next(commands: Commands, frame: FakeFrame) -> None:
 def test_next_busy(commands: Commands, frame: FakeFrame) -> None:
     frame.busy = True
 
-    assert run(commands, "/next") == [("text", "Frame update already in progress")]
+    assert run(commands, "/next") == [("text", BUSY)]
     assert frame.calls == []
 
 
 def test_current(commands: Commands, frame: FakeFrame) -> None:
     frame.current = Path("/frame/photo.bmp")
+    chat = FakeChat()
 
-    assert run(commands, "/current") == [("photo", Path("/frame/photo.bmp"))]
+    commands.run("/current", chat)
+
+    assert chat.sent == [("photo", Path("/frame/photo.bmp"))]
+    assert [button.data for button in chat.buttons] == ["next", "longer 2", "original"]
 
 
 def test_original(commands: Commands, frame: FakeFrame) -> None:
     frame.original = Path("/frame/origphoto.jpg")
+    chat = FakeChat()
 
-    assert run(commands, "/original") == [("photo", Path("/frame/origphoto.jpg"))]
+    commands.run("/original", chat)
+
+    assert chat.sent == [("photo", Path("/frame/origphoto.jpg"))]
+    assert [button.data for button in chat.buttons] == ["next", "longer 2", "current"]
+    assert [button.text for button in chat.buttons] == [
+        "\N{BLACK RIGHT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Next",
+        "\N{HOURGLASS WITH FLOWING SAND} Longer \N{MULTIPLICATION SIGN}2",
+        "\N{FRAME WITH PICTURE} Current",
+    ]
 
 
 @pytest.mark.parametrize("text", ["/current", "/original"])
@@ -200,6 +302,7 @@ def test_status(commands: Commands, tmp_path: Path) -> None:
     assert run(commands, "/status") == [
         (
             "text",
+            "State: Idle\n"
             "Memory: 1000 / 4000 MB used (25 %)\n"
             "Swap: 0 / 105 MB used (0 %)\n"
             "Uptime: 3 days, 4:05:06\n"
@@ -215,11 +318,19 @@ def test_status_fahrenheit(
     (tmp_path / "temp").write_text("50000\n")
     frame.metric = False
 
-    assert run(commands, "/status") == [("text", "Temperature: 122.0 \N{DEGREE SIGN}F")]
+    assert run(commands, "/status") == [
+        ("text", "State: Idle\nTemperature: 122.0 \N{DEGREE SIGN}F")
+    ]
 
 
-def test_status_nothing_available(commands: Commands) -> None:
-    assert run(commands, "/status") == [("text", "Error")]
+def test_status_busy(commands: Commands, frame: FakeFrame) -> None:
+    frame.busy = True
+
+    assert run(commands, "/status") == [("text", "State: Busy (changing the photo)")]
+
+
+def test_status_nothing_else_available(commands: Commands) -> None:
+    assert run(commands, "/status") == [("text", "State: Idle")]
 
 
 def test_status_lines_default_paths() -> None:
@@ -234,3 +345,154 @@ def test_not_allowed_message() -> None:
         "This chat is not allowed to control the frame.\n"
         "Add its id 42 to chat_id in the [Telegram bot] section of the configuration."
     )
+
+
+# ---------------------------------------------------------------- buttons
+
+
+def test_press_next(
+    commands: Commands, frame: FakeFrame, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="epiframe")
+    chat = FakeChat()
+
+    answer = commands.press("next", chat)
+
+    assert (answer, chat.sent) == ("OK", [])
+    assert frame.calls == [("next_photo",)]
+    assert "Telegram chat 7 (Bob): command next" in caplog.messages
+
+
+def test_press_next_busy(commands: Commands, frame: FakeFrame) -> None:
+    frame.busy = True
+
+    assert commands.press("next", FakeChat()) == BUSY
+
+
+def test_press_longer(commands: Commands, frame: FakeFrame) -> None:
+    answer = commands.press("longer 2", FakeChat())
+
+    assert "Will be displayed 2 time(s) longer" in answer
+    assert ("save_multiplier", 2) in frame.calls
+
+
+def test_press_original(commands: Commands, frame: FakeFrame) -> None:
+    frame.original = Path("/frame/origphoto.jpg")
+    chat = FakeChat()
+
+    assert commands.press("original", chat) == ""
+    assert chat.sent == [("photo", Path("/frame/origphoto.jpg"))]
+
+
+@pytest.mark.parametrize("data", ["what", "restart", "", "ping"])
+def test_press_unknown(commands: Commands, frame: FakeFrame, data: str) -> None:
+    # restart stops the service: never from a button; the bot's own commands
+    # other than the photos have no buttons
+    assert commands.press(data, FakeChat()) == "Unsupported command"
+    assert frame.calls == []
+
+
+# ------------------------------------------------------------------ stats
+
+
+def test_stats(commands: Commands, frame: FakeFrame) -> None:
+    MetricsStore(frame.stats_file).add({"cpu": 7.0, "load1": 0.31})
+    chat = FakeChat()
+
+    commands.run("/stats", chat)
+
+    assert chat.sent == [
+        ("image", "Last 24 h \N{MIDDLE DOT} CPU 7 % \N{MIDDLE DOT} load 0.31")
+    ]
+    assert chat.image.startswith(b"\x89PNG")
+
+
+def test_stats_of_a_period(commands: Commands) -> None:
+    assert run(commands, "/stats Week") == [("image", "Last week")]
+
+
+def test_stats_wrong_period(commands: Commands) -> None:
+    assert run(commands, "/stats decade") == [
+        ("text", "Use /stats day, week, month or year")
+    ]
+
+
+def test_stats_off(commands: Commands, frame: FakeFrame) -> None:
+    frame.stats_enabled = False
+
+    assert run(commands, "/stats") == [
+        (
+            "text",
+            "Statistics are off: turn on show_stats in the [Web interface] section",
+        )
+    ]
+
+
+# -------------------------------------------------------------------- log
+
+
+def write_log(frame: FakeFrame, count: int, width: int = 10) -> None:
+    lines = (f"{number:0{width}d}" for number in range(count))
+    frame.log_file.write_text("\n".join(lines) + "\n")
+
+
+def log_text(commands: Commands, line: str) -> str:
+    ((_kind, text),) = run(commands, line)
+    assert isinstance(text, str)
+    return text
+
+
+def test_log(commands: Commands, frame: FakeFrame) -> None:
+    write_log(frame, 30)
+
+    assert run(commands, "/log")[0][0] == "markdown"
+    lines = log_text(commands, "/log").splitlines()
+    assert (lines[0], lines[-1]) == ("```", "```")
+    assert lines[1:-1] == [f"{number:010d}" for number in range(10, 30)]
+
+
+def test_log_with_a_number(commands: Commands, frame: FakeFrame) -> None:
+    write_log(frame, 30)
+
+    assert log_text(commands, "/log 3").splitlines()[1:-1] == [
+        "0000000027",
+        "0000000028",
+        "0000000029",
+    ]
+
+
+def test_log_fits_a_message(commands: Commands, frame: FakeFrame) -> None:
+    write_log(frame, 5000, width=100)  # bigger than the part read from the end
+
+    text = log_text(commands, "/log 1000")
+
+    assert len(text) <= bot.MESSAGE_LIMIT
+    lines = text.splitlines()[1:-1]
+    assert lines[-1] == f"{4999:0100d}"
+    assert all(len(line) == 100 for line in lines)  # no cut line
+
+
+def test_log_hides_code_fences(commands: Commands, frame: FakeFrame) -> None:
+    frame.log_file.write_text("before\n```oops```\n")
+
+    ((_kind, text),) = run(commands, "/log")
+
+    assert text == "```\nbefore\n` ` `oops` ` `\n```"
+
+
+def test_log_of_too_long_lines(commands: Commands, frame: FakeFrame) -> None:
+    frame.log_file.write_text("x" * 5000 + "\n")
+
+    assert run(commands, "/log") == [("markdown", "The log is empty")]
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_log_empty(commands: Commands, frame: FakeFrame, content: str | None) -> None:
+    if content is not None:
+        frame.log_file.write_text(content)
+
+    assert run(commands, "/log") == [("markdown", "The log is empty")]
+
+
+def test_log_invalid_number(commands: Commands) -> None:
+    assert run(commands, "/log many") == [("text", "Invalid number")]

@@ -11,7 +11,8 @@ The service's threads share one frame.
 import glob
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -26,6 +27,7 @@ from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
+from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
@@ -39,6 +41,7 @@ class Trigger(Enum):
 
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
+    CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
 
     @property
     def arguments(self) -> tuple[str, ...]:
@@ -104,6 +107,9 @@ class Frame:
         self.root = Path(root)
         self.hdmi = hdmi or HdmiPower()
         self._refresh_lock = threading.Lock()  # the service's threads refresh
+        self._changing = threading.Event()  # set by the service: changing()
+        self._commands: Commands | None = None
+        self._commands_lock = threading.Lock()  # the WebUI and the bot ask
         self._load()
         # a multiplier left by the previous run belongs to a photo shown long ago
         self.multiplier.remove()
@@ -157,6 +163,10 @@ class Frame:
         return self.config.get("chat_id")
 
     @property
+    def notify_chat_id(self) -> str:
+        return self.config.get("notify_chat_id")
+
+    @property
     def interval_enabled(self) -> bool:
         return self._enabled("interval_mult")
 
@@ -182,16 +192,43 @@ class Frame:
         return self._enabled("show_stats")
 
     @property
+    def commands(self) -> Commands:
+        """The commands of ePiframe and the actions of the plugins (made once:
+        the plugins' ``add_action`` runs once)."""
+        with self._commands_lock:
+            if self._commands is None:
+                commands = Commands(frame_commands(self))
+                add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
+                self._commands = commands
+            return self._commands
+
+    @property
     def stats_file(self) -> Path:
         """The statistics database (``epiframe.stats.store``)."""
         return Path(self.config.get("stats_db_file"))
 
+    @property
+    def log_file(self) -> Path:
+        """The log of the current day."""
+        return Path(self.config.get("log_files"))
+
     # ------------------------------------------------------------- photo change
+
+    @contextmanager
+    def changing(self) -> Iterator[None]:
+        """The service changes the photo: the update and the display refresh."""
+        self._changing.set()
+        try:
+            yield
+        finally:
+            self._changing.clear()
 
     @property
     def busy(self) -> bool:
-        """Whether an update is changing the photo now (its PID file exists)."""
-        return Path(self.config.get("pid_file")).exists()
+        """Whether the photo changes now: the service changes it (the update and
+        the display refresh) or an update runs (its PID file; also one started in
+        a terminal)."""
+        return self._changing.is_set() or Path(self.config.get("pid_file")).exists()
 
     @property
     def state(self) -> str:
@@ -223,6 +260,11 @@ class Frame:
     def redisplay(self) -> None:
         """Convert and show the downloaded photo again (e.g. a new one uploaded)."""
         self._trigger(Trigger.REDISPLAY)
+
+    def calibrate(self) -> None:
+        """Show the pattern of the safe area (safe_margin_* settings) until the
+        next photo change."""
+        self._trigger(Trigger.CALIBRATE)
 
     def _trigger(self, trigger: Trigger) -> None:
         self.multiplier.remove()

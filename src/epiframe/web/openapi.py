@@ -27,6 +27,7 @@ from epiframe.web.api import (
     is_enum,
     required,
 )
+from epiframe.web.extensions import Level
 
 OPENAPI_VERSION = "3.1.0"
 SCHEMAS = "#/components/schemas/"
@@ -191,10 +192,15 @@ class Schemas:
             "summary": endpoint.summary,
             "responses": self.responses(endpoint),
         }
-        if endpoint.description:
-            operation["description"] = endpoint.description
+        description = endpoint.description
         if endpoint.public:
             operation["security"] = []  # no API key needed
+        else:
+            operation["x-level"] = endpoint.level.text
+            needs = f"Needs a user with the {endpoint.level.text} level (or higher)."
+            description = f"{description} {needs}".strip()
+        if description:
+            operation["description"] = description
         return operation | self._parameters(rule, endpoint) | self._body(endpoint)
 
     def _operation_id(self, name: str) -> str:
@@ -240,8 +246,12 @@ class Schemas:
 
     def responses(self, endpoint: Endpoint) -> dict[str, Any]:
         answers = {"200": self._success(endpoint)}
-        unauthorized = () if endpoint.public else (HTTPStatus.UNAUTHORIZED,)
-        for status in (*endpoint.errors, *unauthorized):
+        login: tuple[HTTPStatus, ...] = (
+            () if endpoint.public else (HTTPStatus.UNAUTHORIZED,)
+        )
+        if not endpoint.public and endpoint.level > Level.VIEWER:
+            login += (HTTPStatus.FORBIDDEN,)  # every user has the viewer level
+        for status in sorted({*endpoint.errors, *login}):
             answers[str(int(status))] = self._error(HTTPStatus(status))
         return answers
 

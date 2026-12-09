@@ -20,10 +20,11 @@
 </span>
 {%- endmacro %}
 
+{# flash(text) shows in ``category``, flash(text, "success") etc. in its own #}
 {% macro flashes(category="danger") -%}
-{% with messages = get_flashed_messages() %}
-{% for message in messages %}
-<div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% for kind, message in messages %}
+<div class="alert alert-{{ category if kind == 'message' else kind }} alert-dismissible fade show" role="alert">
 	{{ message }}
 	<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 </div>

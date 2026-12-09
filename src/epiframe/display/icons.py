@@ -8,14 +8,14 @@ black and white, never dithered: they look the same on every display.
 """
 
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cache
 from typing import Protocol, Self
 
 from PIL import Image, ImageColor, ImageDraw
 
-from epiframe.processing.orientation import Orientation, Position
+from epiframe.processing.orientation import Orientation, Position, SafeMargins
 
 MARGIN = 10  # pixels from the edges, like the weather stamp
 SUPERSAMPLING = 8
@@ -77,6 +77,7 @@ class IconSettings:
     position: Position
     size: int
     orientation: Orientation
+    margins: SafeMargins = field(default_factory=SafeMargins)
 
     @classmethod
     def from_config(cls, config: Settings) -> Self:
@@ -85,6 +86,7 @@ class IconSettings:
             position=Position(config.getint("icons_position")),
             size=config.getint("icons_size"),
             orientation=Orientation.from_config(config),
+            margins=SafeMargins.from_config(config),
         )
 
 
@@ -98,7 +100,10 @@ def draw_icons(
     row = _row(icons, settings.position)
     black = ImageColor.getcolor("black", upright.mode)
     white = ImageColor.getcolor("white", upright.mode)
-    for icon, place in zip(row, _places(upright.size, len(row), settings), strict=True):
+    places = _places(upright.size, len(row), settings)
+    if len(places) != len(row):
+        return image.copy()
+    for icon, place in zip(row, places, strict=True):
         white_mask, black_mask = render(icon, settings.size)
         upright.paste(white, place, white_mask)
         upright.paste(black, place, black_mask)
@@ -117,11 +122,17 @@ def _places(
     """Top left corners of ``count`` icons in a row from the corner."""
     size = settings.size
     gap = max(3, size // 4)
-    width, height = image_size
+    left, top, right, bottom = settings.margins.bounds(image_size, MARGIN)
     row_width = count * size + (count - 1) * gap
-    x = width - MARGIN - row_width if settings.position.right else MARGIN
-    y = height - MARGIN - size if settings.position.bottom else MARGIN
+    if not _row_fits(settings.margins, right - left - row_width, bottom - top - size):
+        return []
+    x = right - row_width if settings.position.right else left
+    y = bottom - size if settings.position.bottom else top
     return [(x + index * (size + gap), y) for index in range(count)]
+
+
+def _row_fits(margins: SafeMargins, spare_width: int, spare_height: int) -> bool:
+    return margins == SafeMargins() or min(spare_width, spare_height) >= 0
 
 
 @cache

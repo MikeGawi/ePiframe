@@ -13,15 +13,19 @@ dataclasses of its parameters and result::
 From the declaration the decorator:
 
 - requires the login (the WebUI session or the API key, see
-  :mod:`epiframe.web.auth`), unless it is ``public=True`` (e.g. the OpenAPI
-  document: it describes the API, the same for every frame);
+  :mod:`epiframe.web.auth`) of a user with the ``level`` of the endpoint
+  (default admin: an endpoint names a lower level itself), unless it is
+  ``public=True`` (e.g. the OpenAPI document: it describes the API, the same
+  for every frame); a lower level is answered with ``403``;
 - parses the path, query and form values into the dataclasses (``query=``,
   ``path=``, ``form=``) and passes them to the view as keyword arguments of the
   same names; bad input is answered with ``400`` and ``{"error": "<message>"}``;
 - answers a returned dataclass as JSON (other results, e.g. files, are passed
   through) and :class:`ApiError` raised by the view as ``{"error": ...}``;
 - keeps the declaration on the view for the OpenAPI document
-  (:mod:`epiframe.web.openapi`).
+  (:mod:`epiframe.web.openapi`) and for the protection against cross-site
+  requests (:mod:`epiframe.web.csrf`): a GET endpoint that changes something
+  says ``changes=True`` (other methods always count as changes).
 
 Field types: ``str``, ``int``, ``float``, ``bool``, ``Enum``, ``list[...]``
 (comma separated in a query), ``X | None``, nested dataclasses (results only) and
@@ -39,8 +43,11 @@ from http import HTTPStatus
 from typing import Any, TypeVar, Union, cast, get_args, get_origin, get_type_hints
 
 import flask_login
-from flask import Response, jsonify, request
+from flask import Response, current_app, jsonify, request
 from werkzeug.datastructures import FileStorage
+from werkzeug.exceptions import Forbidden
+
+from epiframe.web.extensions import Level
 
 API_PREFIX = "/api/"
 DECLARATION = "api_endpoint"  # attribute of a declared view
@@ -58,6 +65,58 @@ Converter = Callable[[Any, str], Any]
 def login_required(view: V) -> V:
     """``flask_login.login_required`` (untyped) for typed views."""
     return cast(V, flask_login.login_required(view))
+
+
+def user_level() -> Level:
+    """The level of the user of the request; without users (no login) anyone
+    may do anything, as before the levels."""
+    if current_app.config.get("LOGIN_DISABLED"):
+        return Level.ADMIN
+    user = flask_login.current_user
+    if not user.is_authenticated:
+        return Level.VIEWER  # not reached behind login_required
+    return cast(Level, user.level)
+
+
+def allowed(level: Level) -> bool:
+    """The user of the request has ``level``."""
+    return user_level() >= level
+
+
+def forbidden_text(level: Level) -> str:
+    return f"Forbidden: this needs the {level.text} level"
+
+
+class LevelForbidden(Forbidden):
+    """A WebUI page the user's level doesn't allow (the WebUI shows its page)."""
+
+    def __init__(self, level: Level) -> None:
+        super().__init__(forbidden_text(level))
+        self.level = level
+
+
+def check_level(level: Level) -> Any:
+    """``None`` when the user has ``level``, else the ``403`` answer (JSON for
+    the REST API, the error page for WebUI pages)."""
+    if allowed(level):
+        return None
+    if request.path.startswith(API_PREFIX):
+        return error_response(forbidden_text(level), HTTPStatus.FORBIDDEN)
+    raise LevelForbidden(level)
+
+
+def level_required(level: Level) -> Callable[[V], V]:
+    """The login of a user with ``level`` for a view (``403`` for a lower one)."""
+
+    def decorate(view: V) -> V:
+        @functools.wraps(view)
+        def checked(*arguments: Any, **keywords: Any) -> Any:
+            refused = check_level(level)
+            return view(*arguments, **keywords) if refused is None else refused
+
+        return login_required(cast(V, checked))
+
+    return decorate
 
 
 def doc(description: str) -> dict[str, str]:
@@ -104,6 +163,8 @@ class Endpoint:
     media_type: str | None = None  # the type of other answers ("image/*")
     errors: tuple[int, ...] = ()  # documented error statuses
     public: bool = False  # answered without the login
+    level: Level = Level.ADMIN  # what the user needs (not for public ones)
+    changes: bool = False  # a GET that changes something (see epiframe.web.csrf)
 
 
 def api(  # noqa: PLR0913 (the fields of Endpoint)
@@ -117,10 +178,22 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
     media_type: str | None = None,
     errors: tuple[int, ...] = (),
     public: bool = False,
+    level: Level = Level.ADMIN,
+    changes: bool = False,
 ) -> Callable[[View], View]:
     """Declare a REST API view (see the module documentation)."""
     endpoint = Endpoint(
-        summary, description, query, path, form, response, media_type, errors, public
+        summary,
+        description,
+        query,
+        path,
+        form,
+        response,
+        media_type,
+        errors,
+        public,
+        level,
+        changes,
     )
 
     def decorate(view: View) -> View:
@@ -133,7 +206,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
                 return error_response(error.message, error.status)
 
         setattr(handle, DECLARATION, endpoint)
-        return handle if endpoint.public else login_required(handle)
+        return handle if endpoint.public else level_required(endpoint.level)(handle)
 
     return decorate
 

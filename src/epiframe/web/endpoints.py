@@ -8,20 +8,33 @@ from typing import Any
 from flask import Response, current_app, jsonify, send_file
 from werkzeug.datastructures import FileStorage
 
+from epiframe.core.audit import audit
 from epiframe.core.media_types import EXTENSION_TO_TYPE, EXTENSIONS
 from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.model import Report
+from epiframe.service.commands import (
+    BUSY,
+    Command,
+    InvalidArgument,
+    MissingArgument,
+    Refused,
+    run_by,
+)
 from epiframe.service.frame import Frame
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
-from epiframe.web.api import DONE, ApiError, Done, api, doc
+from epiframe.web.actor import who
+from epiframe.web.api import DONE, ApiError, Done, allowed, api, doc, forbidden_text
 from epiframe.web.context import context
-from epiframe.web.extensions import Route
+from epiframe.web.extensions import Level, Route
 from epiframe.web.openapi import document
 from epiframe.web.status import Status, read_status
 
 BAD_REQUEST = HTTPStatus.BAD_REQUEST
+CONFLICT = HTTPStatus.CONFLICT
+FORBIDDEN = HTTPStatus.FORBIDDEN
+BUSY_ERROR = BUSY  # one text for the refused uploads and commands
 NOT_FOUND = HTTPStatus.NOT_FOUND
 OFF_ON = ("0", "1")
 
@@ -50,6 +63,7 @@ def image_file(frame: Frame, query: ImageQuery) -> Path | None:
     query=ImageQuery,
     media_type="image/*",
     errors=(NOT_FOUND,),
+    level=Level.VIEWER,
 )
 def get_image(query: ImageQuery) -> Response:
     path = image_file(context().frame, query)
@@ -66,21 +80,26 @@ class UploadForm:
 
 
 def save_upload(frame: Frame, file: FileStorage) -> None:
-    """Show the uploaded photo ``file`` now (the timer starts again)."""
+    """Show the uploaded photo ``file`` now (the timer starts again); not while
+    the photo changes (the update writes the same file)."""
     extension = Path(file.filename or "").suffix[1:].lower()
     if extension not in EXTENSIONS:
         raise ApiError(f"Unknown file type {file.filename!r}!")
+    if frame.busy:
+        raise ApiError(BUSY_ERROR, CONFLICT)
     file.save(frame.download_file(extension))
+    audit(who(), f"photo {file.filename!r} uploaded")
     frame.redisplay()
 
 
 @api(
     "Upload photo",
     description="Converts and displays the photo; the next change is a full"
-    " interval later.",
+    " interval later. Refused (409) while the frame changes the photo.",
     form=UploadForm,
     response=Done,
-    errors=(BAD_REQUEST,),
+    errors=(BAD_REQUEST, CONFLICT),
+    level=Level.CONTROL,
 )
 def upload_photo(form: UploadForm) -> Done:
     save_upload(context().frame, form.file)
@@ -90,7 +109,12 @@ def upload_photo(form: UploadForm) -> Done:
 # ------------------------------------------------------------------------ status
 
 
-@api("Status", description="Status of the frame and the system.", response=Status)
+@api(
+    "Status",
+    description="Status of the frame and the system.",
+    response=Status,
+    level=Level.VIEWER,
+)
 def get_status() -> Status:
     return read_status(context().frame)
 
@@ -103,6 +127,7 @@ def get_status() -> Status:
     query=StatsQuery,
     response=Chart,
     errors=(BAD_REQUEST,),
+    level=Level.VIEWER,
 )
 def get_stats(query: StatsQuery) -> Chart:
     try:
@@ -165,29 +190,107 @@ def get_log() -> Response:
 class ActionPath:
     action: str = field(
         metadata=doc(
-            "next (photo), restart (the service), reboot, poweroff or an action"
-            " of a plugin"
+            "next (photo), longer (show it longer), restart (the service), reboot,"
+            " poweroff or an action of a plugin: the commands with api true in"
+            " get_commands"
         )
     )
 
 
-def run_action(name: str) -> None:
-    found = context().actions.get(name)
-    if found is None:
+@dataclass(frozen=True)
+class ActionQuery:
+    argument: str = field(
+        default="",
+        metadata=doc(
+            "The argument of a command that takes one (argument in get_commands),"
+            " e.g. 2 for longer (times)"
+        ),
+    )
+
+
+def run_action(name: str, argument: str = "") -> None:
+    command = context().frame.commands.get(name)
+    if command is None or not command.api:
         raise ApiError(f"Unknown action {name!r}!")
-    found.run()
+    if not allowed(command.level):
+        raise ApiError(forbidden_text(command.level), FORBIDDEN)
+    try:
+        run_by(command, argument, who())
+    except Refused as refused:
+        raise refused_error(refused) from refused
+
+
+def refused_error(refused: Refused) -> ApiError:
+    """400 for a missing or wrong argument, 409 when the frame can't run it now."""
+    if isinstance(refused, MissingArgument):
+        return ApiError("Missing parameter 'argument'")
+    if isinstance(refused, InvalidArgument):
+        return ApiError(refused.message)
+    return ApiError(refused.message, CONFLICT)
 
 
 @api(
     "Action",
-    description="Runs the action at once, **without confirmation**.",
+    description="Runs the action at once, **without confirmation**. Refused"
+    " (409) when it can't run now, e.g. next while the frame changes the photo;"
+    " 403 when the user's level is lower than the command's (level in"
+    " get_commands).",
     path=ActionPath,
+    query=ActionQuery,
     response=Done,
-    errors=(BAD_REQUEST,),
+    errors=(BAD_REQUEST, FORBIDDEN, CONFLICT),
+    level=Level.VIEWER,
+    changes=True,
 )
-def action(path: ActionPath) -> Done:
-    run_action(path.action)
+def action(path: ActionPath, query: ActionQuery) -> Done:
+    run_action(path.action, query.argument)
     return DONE
+
+
+@dataclass(frozen=True)
+class CommandInfo:
+    name: str = field(metadata=doc("The name, e.g. next"))
+    description: str = field(metadata=doc("What it does"))
+    level: str = field(
+        metadata=doc(
+            "What it needs: viewer, control (changes the photo) or admin"
+            " (restarts, reboots or powers off)"
+        )
+    )
+    argument: str = field(metadata=doc("The name of its argument; empty: none"))
+    api: bool = field(metadata=doc("Run by /api/action=<name>"))
+    bot: bool = field(metadata=doc("A command of the Telegram bot"))
+    button: bool = field(metadata=doc("A button on the WebUI Tools page"))
+    plugin: str = field(metadata=doc("The plugin that added it; empty: ePiframe"))
+
+
+@dataclass(frozen=True)
+class CommandList:
+    commands: list[CommandInfo] = field(metadata=doc("In the order of the WebUI"))
+
+
+def command_info(command: Command) -> CommandInfo:
+    return CommandInfo(
+        name=command.name,
+        description=command.description,
+        level=command.level.text,
+        argument=command.argument.name if command.argument else "",
+        api=command.api,
+        bot=command.bot,
+        button=command.button is not None,
+        plugin=command.plugin,
+    )
+
+
+@api(
+    "Commands",
+    description="The commands of the frame and of its plugins, with where they"
+    " can be run.",
+    response=CommandList,
+    level=Level.VIEWER,
+)
+def get_commands() -> CommandList:
+    return CommandList([command_info(c) for c in context().frame.commands])
 
 
 @dataclass(frozen=True)
@@ -199,6 +302,7 @@ class PowerState:
     "Display power state",
     description="Power of an HDMI display.",
     response=PowerState,
+    level=Level.VIEWER,
 )
 def display_power_state() -> PowerState:
     return PowerState(OFF_ON[bool(context().frame.hdmi.state())])
@@ -215,8 +319,11 @@ class PowerPath:
     path=PowerPath,
     response=Done,
     errors=(BAD_REQUEST,),
+    level=Level.CONTROL,
+    changes=True,
 )
 def display_power(path: PowerPath) -> Done:
+    audit(who(), f"display power {OFF_ON[path.power]}")
     context().frame.hdmi.set(path.power)
     return DONE
 
@@ -243,6 +350,7 @@ ROUTES = (
     Route("/api/get_support_bundle", get_support_bundle),
     Route("/api/upload_photo", upload_photo, ("POST",)),
     Route("/api/action=<action>", action),
+    Route("/api/get_commands", get_commands),
     Route("/api/display_power=", display_power_state),
     Route("/api/display_power=<power>", display_power),
     Route("/api/openapi.json", openapi),

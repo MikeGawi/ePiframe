@@ -1,12 +1,15 @@
 """The WebUI and REST API server of the frame (a thread of the service)."""
 
+import dataclasses
 import logging
 import os
 import socket
 from collections.abc import Iterable
+from functools import partial
+from http import HTTPStatus
 from typing import Any
 
-from flask import Flask, request
+from flask import Flask, render_template, request
 from flask_login import LoginManager
 from flask_wtf.csrf import generate_csrf
 from werkzeug.exceptions import HTTPException
@@ -14,55 +17,71 @@ from werkzeug.serving import BaseWSGIServer, make_server
 
 from epiframe.config import paths
 from epiframe.config.base import ConfigBase
+from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
 from epiframe.users.store import Users
 from epiframe.version import VERSION
-from epiframe.web import auth, fragments, pages
-from epiframe.web.api import API_PREFIX, declaration, error_response, login_required
+from epiframe.web import auth, csrf, fragments, pages
+from epiframe.web.actor import who
+from epiframe.web.api import (
+    API_PREFIX,
+    LevelForbidden,
+    allowed,
+    declaration,
+    error_response,
+    level_required,
+    user_level,
+)
 from epiframe.web.context import WebContext
 from epiframe.web.drive_setup import DriveSetup, create_blueprint
 from epiframe.web.endpoints import ROUTES
-from epiframe.web.extensions import Action, MenuEntry, Route, Website
+from epiframe.web.extensions import Level, MenuEntry, Route, Website
 from epiframe.web.secret import secret_key
 
 log = get_logger("web")
 
 MENU = (
     MenuEntry("Home", "/", "home-menu", "bi bi-house"),
-    MenuEntry("Logs", "/logs", "logs-menu", "bi bi-activity"),
+    MenuEntry("Logs", "/logs", "logs-menu", "bi bi-activity", Level.ADMIN),
     MenuEntry("Stats", "/stats", "stats-menu", "bi bi-graph-up"),
-    MenuEntry("Settings", "/settings", "settings-menu", "bi bi-gear"),
-    MenuEntry("Tools", "/tools", "tools-menu", "bi bi-tools"),
+    MenuEntry("Settings", "/settings", "settings-menu", "bi bi-gear", Level.ADMIN),
+    MenuEntry("Tools", "/tools", "tools-menu", "bi bi-tools", Level.CONTROL),
     MenuEntry(
-        "Diagnostics", "/diagnostics", "diagnostics-menu", "bi bi-clipboard-check"
+        "Diagnostics",
+        "/diagnostics",
+        "diagnostics-menu",
+        "bi bi-clipboard-check",
+        Level.ADMIN,
     ),
-    MenuEntry("Plugins", "/plugins", "plugins-menu", "bi bi-plug"),
+    MenuEntry("Plugins", "/plugins", "plugins-menu", "bi bi-plug", Level.ADMIN),
 )
 STATS_MENU = "/stats"
 
 
-def builtin_actions(frame: Frame) -> list[Action]:
-    return [
-        Action("next", "Next Photo", frame.next_photo, "bi bi-skip-end"),
-        Action("restart", "Restart Service", frame.restart, "bi bi-arrow-repeat"),
-        Action("reboot", "Reboot", frame.reboot, "bi bi-arrow-counterclockwise"),
-        # the Tools page has its own button
-        Action("poweroff", "Power Off", frame.power_off, "bi bi-power", button=False),
-    ]
+def _login_check(level: Level) -> Any:
+    """The login check of ``level_required`` for a Blueprint's ``before_request``:
+    ``None`` for a logged-in user with ``level`` (or without users), else the
+    login page or ``403``."""
+    return level_required(level)(lambda: None)()
 
 
-def _login() -> Any:
-    """The login check of ``login_required`` for a Blueprint's ``before_request``:
-    ``None`` for a logged-in user (or without users), else the login answer."""
-    return login_required(lambda: None)()
+def _drive_report(text: str) -> None:
+    """The changes of the Google Drive setup page, with who made them."""
+    audit(who(), f"Google Drive setup: {text}")
 
 
 def api_http_error(error: HTTPException) -> Any:
-    """``404``, ``405``… of the REST API as ``{"error": ...}`` (pages: HTML)."""
+    """``404``, ``405``… of the REST API as ``{"error": ...}`` (pages: HTML; a
+    page the user's level doesn't allow: the no-access page in the WebUI frame)."""
     if request.path.startswith(API_PREFIX):
         return error_response(error.name, error.code or 500)
+    if isinstance(error, LevelForbidden):
+        page = render_template(
+            "forbidden.html", needed=error.level, level=user_level(), levels=list(Level)
+        )
+        return page, HTTPStatus.FORBIDDEN
     return error
 
 
@@ -97,7 +116,6 @@ class WebUI:
         self._drive_setup()
         for route in ROUTES:
             self.add_route(route)
-        self.add_actions(builtin_actions(frame))
         self._extend()
         self.app.context_processor(self.template_context)
         self.app.register_error_handler(HTTPException, api_http_error)
@@ -118,6 +136,7 @@ class WebUI:
         manager.request_loader(auth.user_from_request)
         manager.unauthorized_handler(auth.unauthorized)
         self.app.before_request(self._login_needed)
+        self.app.before_request(csrf.protect)
         self.app.jinja_env.globals["csrf_token"] = generate_csrf
 
     def _login_needed(self) -> None:
@@ -125,8 +144,10 @@ class WebUI:
             self.app.config["LOGIN_DISABLED"] = not self.users.login_needed()
 
     def _drive_setup(self) -> None:
-        DriveSetup(self._config).install(self.app)
-        self.app.register_blueprint(create_blueprint(_login))
+        DriveSetup(self._config, report=_drive_report).install(self.app)
+        self.app.register_blueprint(
+            create_blueprint(partial(_login_check, Level.ADMIN))
+        )
 
     def _config(self) -> ConfigBase:
         self.frame.refresh()
@@ -139,9 +160,6 @@ class WebUI:
             route.rule, view_func=route.view, methods=list(route.methods)
         )
 
-    def add_actions(self, actions: Iterable[Action]) -> None:
-        self.context.actions.update({action.id: action for action in actions})
-
     def add_menu_entries(self, entries: Iterable[MenuEntry]) -> None:
         self.context.menu.extend(entries)
 
@@ -149,8 +167,7 @@ class WebUI:
         plugins = self.frame.plugins
         for plugin in plugins.with_hook("extend_api"):
             self._plugin_hook(plugin, self._plugin_routes)
-        for plugin in plugins.with_hook("add_action"):
-            self._plugin_hook(plugin, self._plugin_actions)
+        # the plugins' actions are commands of the frame (Frame.commands)
         for plugin in plugins.with_hook("add_website"):
             self._plugin_hook(plugin, self._plugin_websites)
 
@@ -174,9 +191,6 @@ class WebUI:
                     API_PREFIX,
                 )
 
-    def _plugin_actions(self, plugin: Plugin) -> None:
-        self.add_actions(plugin.add_action(self.frame))
-
     def _plugin_websites(self, plugin: Plugin) -> None:
         for website in plugin.add_website(self.frame):
             if not isinstance(website, Website):
@@ -184,21 +198,32 @@ class WebUI:
                     "add_website must return epiframe.web.extensions.Website"
                     " objects (Plugin API v2)"
                 )
-            website.blueprint.before_request(_login)
+            website.blueprint.before_request(partial(_login_check, website.level))
             self.app.register_blueprint(website.blueprint)
-            self.add_menu_entries(website.menu)
+            # an entry is shown to the users who may open the pages
+            self.add_menu_entries(
+                dataclasses.replace(entry, level=max(entry.level, website.level))
+                for entry in website.menu
+            )
 
     # ---------------------------------------------------------------- serving
 
+    def _menu(self) -> list[MenuEntry]:
+        """The menu entries of the user's level (Stats only with ``show_stats``)."""
+        stats = bool(self.frame.config.getint("show_stats"))
+        return [
+            entry
+            for entry in self.context.menu
+            if allowed(entry.level) and (stats or entry.url != STATS_MENU)
+        ]
+
     def template_context(self) -> dict[str, Any]:
         config = self.frame.config
-        menu = self.context.menu
-        if not config.getint("show_stats"):
-            menu = [entry for entry in menu if entry.url != STATS_MENU]
         return {
             "dark_theme": bool(config.getint("dark_theme")),
-            "menu": menu,
+            "menu": self._menu(),
             "version": VERSION,
+            "can_control": allowed(Level.CONTROL),  # the home page's controls
         }
 
     def server(

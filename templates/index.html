@@ -6,8 +6,10 @@
 	<div hx-get="{{ url_for('photos') }}" hx-trigger="load" hx-swap="outerHTML">
 		<div class="text-center py-4">{{ loader(64, "Loading the photos…") }}</div>
 	</div>
+	{%- if can_control %}{# a viewer only looks #}
 	<div class="d-flex flex-wrap justify-content-center align-items-stretch gap-3 mt-4">
 		<form action="{{ url_for('upload_photo_page') }}" method="POST" enctype="multipart/form-data" class="drop-zone">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 			<label class="d-flex flex-column align-items-center justify-content-center h-100 rounded-3 p-3 text-center">
 				<i class="bi bi-upload fs-3"></i>
 				<span>Drop a photo here or click to upload it</span>
@@ -23,5 +25,6 @@
 			</button>
 		</div>
 	</div>
+	{%- endif %}
 </div>
 {% endblock %}

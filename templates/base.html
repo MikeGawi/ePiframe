@@ -6,6 +6,10 @@
 <head>
 	<meta charset="UTF-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1"/>
+	{#- the CSRF token of the session (not in the console's Google Drive setup server) -#}
+	{%- if csrf_token is defined %}
+	<meta name="csrf-token" content="{{ csrf_token() }}"/>
+	{%- endif %}
 	<link rel="icon" href="{{ url_for('static', filename='favicon.png') }}"/>
 	<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"/>
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}"/>
@@ -15,7 +19,7 @@
 	<title>{% block title %}{% endblock %} - ePiframe</title>
 	{% endblock %}
 </head>
-<body>
+<body{% if csrf_token is defined %} hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'{% endif %}>
 {% block body %}
 <div class="d-flex min-vh-100">
 	<nav class="sidebar d-flex flex-column flex-shrink-0 bg-body-tertiary border-end px-2 py-3" aria-label="Menu">

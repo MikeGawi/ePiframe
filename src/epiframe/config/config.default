@@ -211,6 +211,35 @@ icons_size=32
 # Default: 10
 max_partial_refreshes=10
 
+# Safe margins: the pixels at the left edge of the display hidden by the frame's
+# mount, as you look at the frame. The weather stamp, the status icons and the
+# plugins that support them stay inside the safe margins. The WebUI shows them on
+# the frame: Settings -> Display -> Calibrate display margins.
+# Value >= 0.
+# Default: 0
+safe_margin_left=0
+
+# The pixels at the top edge of the display hidden by the frame's mount.
+# Value >= 0.
+# Default: 0
+safe_margin_top=0
+
+# The pixels at the right edge of the display hidden by the frame's mount.
+# Value >= 0.
+# Default: 0
+safe_margin_right=0
+
+# The pixels at the bottom edge of the display hidden by the frame's mount.
+# Value >= 0.
+# Default: 0
+safe_margin_bottom=0
+
+# Fit the photos inside the safe margins too (the hidden edges get the background
+# color). Off: the photos fill the whole display, only the overlays keep away from
+# the edges.
+# Default: 0 (off)
+safe_margin_image=0
+
 # Time between photo changes in seconds.
 # Waveshare advises at least 180 seconds between e-Paper refreshes.
 ; Getting and converting a photo can take up to 3 minutes on a Raspberry Pi Zero.
@@ -425,6 +454,15 @@ token=
 # Only these chats can control the frame: Telegram bots are public.
 # Default: empty (nobody can control the bot)
 chat_id=
+
+# Chat ids that get a message when something goes wrong (comma separated), e.g. 123456789.
+# A failed photo change, a failed background photo indexing (e.g. the local folder is not
+# mounted) and an unclean stop of the service; one message when it starts and one when it is
+# resolved, the same problem at most once per hour, nothing out of the working hours (what is
+# still wrong comes at the wake-up). Uses the token above, also when use_telebot is off.
+# These chats don't have to be in chat_id: they get the messages but can't control the frame.
+# Default: empty (no messages)
+notify_chat_id=
 
 [Web interface]
 

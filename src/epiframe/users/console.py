@@ -1,11 +1,13 @@
 """Console management of the WebUI users (``epiframe users``).
 
-Same menu as 1.x; Ctrl+C or the end of the input leave it cleanly.
+Same menu as 1.x (plus the user level of 2.2); Ctrl+C or the end of the input
+leave it cleanly.
 """
 
 from epiframe.core.console import Ask, Say, read_secret
 from epiframe.core.logs import get_logger
 from epiframe.users.store import UserError, Users
+from epiframe.web.extensions import Level
 
 USERS_ACTIONS_TAG = "--------Users management: "
 TITLES = (
@@ -14,6 +16,7 @@ TITLES = (
     "Changing user password",
     "Showing user API key",
     "Testing user password",
+    "Changing user level",
 )
 MENU = (
     "Add new user",
@@ -21,10 +24,16 @@ MENU = (
     "Change user password",
     "Show user API key",
     "Test user password",
+    "Change user level",
     "Exit",
 )
 EXIT = str(len(MENU))
 ANSWERS = {"yes": True, "y": True, "ye": True, "no": False, "n": False}
+LEVELS = (
+    "Levels: viewer (looks only: the photo, the status, the stats), control (also\n"
+    "changes the photo and the display), admin (everything: settings, plugins,\n"
+    "logs, restart). They apply to the WebUI and to the API key of the user."
+)
 
 log = get_logger("users")
 
@@ -49,6 +58,7 @@ class UsersConsole:
             self._change_password,
             self._show_api_key,
             self._test_password,
+            self._change_level,
         )
 
     def run(self) -> int:
@@ -76,7 +86,7 @@ class UsersConsole:
 
     def _show_help(self) -> None:
         title = 10 * "-" + " ePiframe user management " + 10 * "-"
-        names = [user.username for user in self.users.all()]
+        names = [f"{user.username} ({user.level.text})" for user in self.users.all()]
         self.say(title)
         self.say("-- Changes are used by the WebUI at once --")
         self.say("USERS:")
@@ -126,11 +136,30 @@ class UsersConsole:
                 return password
             self.say("Passwords are not the same!")
 
+    def _level(self, default: Level) -> Level:
+        self.say(LEVELS)
+        while True:
+            answer = self.ask(f"Level [viewer/control/admin, default {default.text}]: ")
+            try:
+                return Level.of(answer) if answer.strip() else default
+            except ValueError as error:
+                self.say(str(error))
+
     def _add_user(self) -> None:
         username = self._new_username()
-        self.users.add(username, self._new_password("Password"))
-        log.info(USERS_ACTIONS_TAG + f"User {username} added!")
+        password = self._new_password("Password")
+        level = self._level(Level.ADMIN)
+        self.users.add(username, password, level)
+        log.info(USERS_ACTIONS_TAG + f"User {username} added ({level.text})!")
         self._done("USER ADDED SUCCESSFULLY!")
+
+    def _change_level(self) -> None:
+        username = self._existing_user()
+        user = self.users.by_username(username)
+        level = self._level(user.level if user else Level.ADMIN)
+        self.users.set_level(username, level)
+        log.info(USERS_ACTIONS_TAG + f"User {username} level changed to {level.text}!")
+        self._done("LEVEL CHANGED SUCCESSFULLY!")
 
     def _delete_user(self) -> None:
         username = self._existing_user()

@@ -26,7 +26,30 @@ user every request needs the API key of a user (`epiframe users` shows it), eith
 * as the `api_key` query parameter: `/api/get_status?api_key=<key>`, or
 * in the `Authorization` header: `Authorization: Basic <key>` (the key may be Base64 encoded).
 
-A logged-in WebUI session works too (that's how `/api-docs` tries the requests).
+A logged-in WebUI session works too for reading; a request that changes something (`action`, `display_power`,
+`upload_photo`) with only the session also needs its CSRF token in the `X-CSRFToken` header (the WebUI's own
+pages send it; see [Cross-site requests](#cross-site-requests)). To try such requests in `/api-docs`, enter the API
+key there.
+
+### Cross-site requests
+
+Since ePiframe 2.2 a browser request that changes something (any `POST`, `action`, `display_power`, and the forms
+of the WebUI) is refused with `403` (`{"error": "Refused: a request from another site"}`) when the browser marks it
+as coming from another site (the `Sec-Fetch-Site` header, or an `Origin` of another host in older browsers). So a
+link or a page on another site can't make your browser change the photo or reboot the frame, also without users.
+Requests with a valid API key and clients that aren't browsers (curl, Home Assistant, scripts) are not affected;
+reading (the photo, the status) from other sites works as before.
+
+### Levels
+
+What a request may do depends on the [level of the user](../INSTALL.md#webui-users) of the key: `viewer` (reads
+the photo, the status, the statistics, the commands), `control` (also changes the photo and the display) or `admin`
+(everything). The level of each endpoint is in the [table](#commands) below and in the OpenAPI document (the
+`x-level` field of every operation, also in its description). A key of a lower level gets `403`. Without users
+every request may do everything.
+
+A wall tablet or Home Assistant should get a user of its own with the lowest level it needs, e.g. `viewer` for a
+dashboard showing the photo and the status, `control` for buttons that change the photo.
 
 ## Responses and errors
 
@@ -36,24 +59,29 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|
 | 400 | wrong parameters, e.g. `{"error": "Unknown action 'what'!"}` |
 | 401 | no valid API key (when there are users): `{"error": "Unauthorized"}` |
+| 403 | the user's level is too low (`{"error": "Forbidden: this needs the control level"}`), a change from another site in a browser, or a change by the WebUI session without its CSRF token |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
+| 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown |
 
 ## Commands
 
-| Method and path | What it does |
-|---|---|
-| `GET /api/get_status` | The status of the frame (see [below](#status)) |
-| `GET /api/get_image` | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
-| `GET /api/action=<action>` | `next` - change the photo, `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}` |
-| `GET /api/display_power=<power>` | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
-| `GET /api/display_power=` | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
-| `POST /api/upload_photo` | Show the uploaded photo (`multipart/form-data`, field `file`) |
-| `GET /api/get_log` | The log of the frame |
-| `GET /api/get_stats` | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
-| `GET /api/get_diagnostics` | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
-| `GET /api/get_support_bundle` | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
-| `GET /api/openapi.json` | The OpenAPI document |
+| Method and path | Level | What it does |
+|---|---|---|
+| `GET /api/get_status` | viewer | The status of the frame (see [below](#status)) |
+| `GET /api/get_image` | viewer | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
+| `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer` and plugin actions are `control`, `restart`, `reboot`, `poweroff` are `admin`), `409` when it can't run now (`next` while the frame changes the photo, `longer` when `[Display]->interval_mult` is off) |
+| `GET /api/get_commands` | viewer | The commands of the frame and its plugins (see [below](#commands-list)) |
+| `GET /api/display_power=<power>` | control | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
+| `GET /api/display_power=` | viewer | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
+| `POST /api/upload_photo` | control | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
+| `GET /api/get_log` | admin | The log of the frame |
+| `GET /api/get_stats` | viewer | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
+| `GET /api/get_diagnostics` | admin | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
+| `GET /api/get_support_bundle` | admin | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
+| `GET /api/openapi.json` | none | The OpenAPI document |
+
+Endpoints added by plugins need the `admin` level unless the plugin declares a lower one.
 
 Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value) and `0`/`false`/`no`/`off`.
 
@@ -65,8 +93,8 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   "indexing": "",
   "load": "0.84 0.68 0.44",
   "mem": "39%",
-  "new_version": "v2.2.0",
-  "new_version_url": "https://github.com/MikeGawi/ePiframe/releases/tag/v2.2.0",
+  "new_version": "v2.3.0",
+  "new_version_url": "https://github.com/MikeGawi/ePiframe/releases/tag/v2.3.0",
   "original": 1764582806.73,
   "service": "Running",
   "state": "Idle",
@@ -87,8 +115,19 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
   [INSTALL.md](../INSTALL.md#new-version-notice)), empty: none or `check_new_version=0`
 * `load`, `mem`, `temp`, `uptime` - system load (1, 5, 15 minutes), used memory, CPU temperature in the configured
   units, time since the system start
-* `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo)
+* `service` - `Running` or `Not running!`; `state` - `Idle` or `Busy` (changing the photo, until the display shows it)
 * `update` - when the photo changes next; `version` - the ePiframe version
+
+### Commands list
+
+`get_commands` answers `{"commands": [...]}`, one entry per command in the order of the WebUI:
+* `name`, `description` - e.g. `next`, `Show the next photo`
+* `level` - what running it needs: `viewer`, `control` (changes the photo) or `admin` (restarts, reboots or powers
+  off the frame)
+* `argument` - the name of its argument (e.g. `times` of `longer`), empty: none
+* `api`, `bot`, `button` - whether `/api/action=<name>`, the Telegram bot or a button on the WebUI *Tools* page runs
+  it
+* `plugin` - the plugin that added it, empty: ePiframe
 
 ### Statistics
 
@@ -133,6 +172,9 @@ curl "$FRAME/api/get_status?api_key=$KEY"
 
 # change the photo now
 curl "$FRAME/api/action=next?api_key=$KEY"
+
+# show the current photo 3 times longer
+curl "$FRAME/api/action=longer?argument=3&api_key=$KEY"
 
 # download the original of the current photo
 curl -o photo.jpg "$FRAME/api/get_image?original&api_key=$KEY"

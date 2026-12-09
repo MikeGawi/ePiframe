@@ -448,3 +448,105 @@ def test_full_scan_of_a_missing_folder(tmp_path: Path, index: PhotoIndex) -> Non
     source = LocalSource(str(tmp_path / "missing"), True, EXTENSIONS)
 
     assert source.sync(index, NOW) == ScanResult(0, 0, 0, True)
+
+
+# ------------------------------------------------- unavailable folder (not mounted)
+
+
+def unmount(library: Path, how: str) -> Path:
+    """Move the library away; ``empty`` leaves the empty mount point behind."""
+    away = library.with_name("share")
+    library.rename(away)
+    if how == "empty":
+        library.mkdir()
+    return away
+
+
+@pytest.mark.parametrize("how", ["empty", "missing"])
+@pytest.mark.parametrize("later", [timedelta(hours=1), timedelta(days=2)])
+def test_unavailable_folder_keeps_the_index(
+    library: Path, index: PhotoIndex, how: str, later: timedelta
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    first = index.next_photo(Selection())
+    assert first
+    index.mark_shown(first, Selection())
+    state = index.source_state(LOCAL_SOURCE)
+
+    away = unmount(library, how)
+    result = source.sync(index, NOW + later)  # incremental / full scan due
+
+    assert result == ScanResult(0, 0, 4, full=False, unavailable=True)
+    assert index.source_state(LOCAL_SOURCE) == state
+    if how == "empty":
+        library.rmdir()
+    away.rename(library)  # mounted again: the shown flags are still there
+    source.sync(index, NOW + later)
+    assert index.count_source(LOCAL_SOURCE) == 4
+    assert shown(index) == [first.id]
+
+
+def shown(index: PhotoIndex) -> list[str]:
+    rows = index._connection.execute("SELECT id FROM photos WHERE shown = 1")
+    return [row[0] for row in rows]
+
+
+def test_unavailable_folder_keeps_a_stopped_full_scan(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    monkeypatch.setattr(local_module, "CHUNK_FOLDERS", 1)
+    stop_after(monkeypatch, source, 1)
+    with pytest.raises(Stop):
+        source.sync(index, NOW + timedelta(days=2))
+    monkeypatch.undo()
+    state = index.source_state(LOCAL_SOURCE)
+
+    unmount(library, "empty")
+    result = source.sync(index, NOW + timedelta(days=2))
+
+    assert result.unavailable is True
+    assert index.source_state(LOCAL_SOURCE) == state
+
+
+def test_unavailable_folder_before_a_deferred_full_scan(
+    library: Path, index: PhotoIndex
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    unmount(library, "missing")
+
+    result = source.sync(index, NOW + timedelta(days=2), full_scans=False)
+
+    assert (result.unavailable, result.deferred) == (True, False)
+
+
+def test_folder_with_empty_subfolders_is_scanned(
+    library: Path, index: PhotoIndex
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    for path in sorted(library.rglob("*"), reverse=True):
+        if path.is_file():
+            path.unlink()
+        elif path.name != "2024":
+            path.rmdir()
+
+    result = source.sync(index, NOW + timedelta(hours=1))
+
+    assert (result.unavailable, result.photos) == (False, 0)
+
+
+@pytest.mark.parametrize(
+    ("entries", "empty"), [(None, True), ([], True), ([".hidden"], False)]
+)
+def test_empty(tmp_path: Path, entries: list[str] | None, empty: bool) -> None:
+    folder = tmp_path / "photos"
+    if entries is not None:
+        folder.mkdir()
+    for name in entries or ():
+        touch(folder / name)
+
+    assert LocalSource(str(folder), True, EXTENSIONS).empty() is empty

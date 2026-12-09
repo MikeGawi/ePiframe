@@ -49,6 +49,14 @@ def index_lock_file(config: ValueSource) -> str:
 log = get_logger("update")
 
 
+def unavailable_text(source: LocalSource, photos: int) -> str:
+    """The error of a missing or empty local folder (``ScanResult.unavailable``)."""
+    return (
+        f"The local folder {source.directory} is missing or empty (not mounted?):"
+        f" its {photos} photos are kept in the index until it is back"
+    )
+
+
 def drive_source(config: ValueSource) -> DriveSource:
     """The Google Drive source of the configuration."""
     return DriveSource(
@@ -118,7 +126,11 @@ class Sources:
 
     def _sync_local(self, index: PhotoIndex, full_scans: bool) -> None:
         log.info("Getting data from local source...")
-        result = self.local().sync(index, full_scans=full_scans)
+        source = self.local()
+        result = source.sync(index, full_scans=full_scans)
+        if result.unavailable:
+            self._unavailable(source, result.photos)
+            return
         if result.deferred:
             self._deferred("local source: its full scan", result.photos)
             return
@@ -127,6 +139,15 @@ class Sources:
             f"Success! {result.photos} photos, {result.scanned} of {result.folders} "
             f"folders read ({scan})"
         )
+
+    def _unavailable(self, source: LocalSource, photos: int) -> None:
+        """Report the unavailable local folder: an error of the photo change
+        when it is the only source, else the other sources go on."""
+        message = unavailable_text(source, photos)
+        if self.use_drive or self.plugins.sources():
+            log.error(message)
+            return
+        raise UpdateError(message)
 
     def _deferred(self, what: str, photos: int) -> None:
         self.deferred = True
@@ -185,23 +206,39 @@ class Sources:
         return source.full_scan_pending(index.source_state(DRIVE_SOURCE), now)
 
     def index(self, index: PhotoIndex) -> None:
-        """Do the due full scans (``epiframe index``); raise ``UpdateError``."""
+        """Do the due full scans (``epiframe index``); raise ``UpdateError``.
+
+        An unavailable local folder doesn't stop the Google Drive listing; it is
+        raised after it (the service retries the indexing later).
+        """
         pending = self.pending(index)
         if not pending:
             log.info("The photo index is up to date")
-        if LOCAL_SOURCE in pending:
-            log.info("Full scan of the local source...")
-            result = self.local().sync(index, progress=_local_progress)
-            log.info(f"Success! {result.photos} photos in {result.folders} folders")
+        unavailable = self._index_local(index) if LOCAL_SOURCE in pending else None
         if DRIVE_SOURCE in pending:
-            log.info("Full listing of the Google Drive source...")
-            try:
-                drive = self.drive().sync(index, progress=_drive_progress)
-            except Exception as error:
-                raise UpdateError(
-                    f"Error listing the Google Drive source: {error}"
-                ) from error
-            log.info(f"Success! {drive.photos} photos")
+            self._index_drive(index)
+        if unavailable:
+            raise UpdateError(unavailable)
+
+    def _index_local(self, index: PhotoIndex) -> str | None:
+        """The full scan of the local folder; the error of an unavailable one."""
+        log.info("Full scan of the local source...")
+        source = self.local()
+        result = source.sync(index, progress=_local_progress)
+        if result.unavailable:
+            return unavailable_text(source, result.photos)
+        log.info(f"Success! {result.photos} photos in {result.folders} folders")
+        return None
+
+    def _index_drive(self, index: PhotoIndex) -> None:
+        log.info("Full listing of the Google Drive source...")
+        try:
+            drive = self.drive().sync(index, progress=_drive_progress)
+        except Exception as error:
+            raise UpdateError(
+                f"Error listing the Google Drive source: {error}"
+            ) from error
+        log.info(f"Success! {drive.photos} photos")
 
 
 def run_indexing(config: ValueSource, plugins: PluginManager) -> None:

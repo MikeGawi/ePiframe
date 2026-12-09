@@ -185,7 +185,8 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp |
-| `extend_api`, `add_action`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
+| `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
+| `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
 | `service_thread` | service | when the service starts, until it stops |
 
 The [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) repository has the plugin documentation,
@@ -211,14 +212,14 @@ a template and a tutorial.
 | `cli.py` | The `epiframe` command and its subcommands. |
 | `config/` | The configuration (INI + defaults, types, dependencies, legacy names) and the paths. |
 | `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
-| `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops. |
+| `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
 | `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
 | `display/` | Drivers, the display controller and process, status icons. |
-| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document. |
-| `bot/` | The Telegram bot. |
-| `stats/` | Statistics samples and their SQLite store. |
-| `users/` | WebUI users and API keys. |
+| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
+| `bot/` | The Telegram bot and the problem notifications. |
+| `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
+| `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
 | `plugins/` | The Plugin API v2 base class and the plugin manager. |

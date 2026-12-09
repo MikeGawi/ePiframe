@@ -22,6 +22,7 @@ from epiframe.processing.imagemagick import (
     ImageMagickError,
     Thumbnails,
 )
+from epiframe.processing.orientation import SafeMargins
 from epiframe.update import UpdateError
 from epiframe.weather.openweather import fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
@@ -123,6 +124,7 @@ class Pipeline:
             horizontal=bool(self.config.getint("horizontal")),
             rotation=self.config.getint("rotation"),
             image_magick=self.magick,
+            margins=SafeMargins.from_config(self.config),
         )
 
     def _plugins(self, hook: str, path: Path, photo: Photo | None) -> None:

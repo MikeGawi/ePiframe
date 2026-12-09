@@ -5,4 +5,8 @@
 {% block head %}
 	{{ super() }}
 	<script src="{{ url_for('static', filename='js/jquery-3.6.0.min.js') }}"></script>
+	<script>
+		// requests of the page's scripts to the frame carry the token of the session
+		$.ajaxSetup({headers: {"X-CSRFToken": $("meta[name=csrf-token]").attr("content")}});
+	</script>
 {% endblock %}

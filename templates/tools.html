@@ -1,26 +1,52 @@
 {% extends "base.html" %}
 {% block title %}Tools{% endblock %}
 
-{% macro action_button(action, style) -%}
-<button class="btn {{ style }} d-flex align-items-center justify-content-center" type="button" id="{{ action.id }}"
-	hx-get="{{ url_for('action', action=action.id) }}" hx-swap="none"
-	hx-confirm="Are you sure you want to run '{{ action.label }}'?"
-	data-done="{{ action.label }}: requested.">
-	<i class="{{ action.icon }} me-2"></i>{{ action.label }}
+{% macro command_form(command) -%}
+<form class="input-group" id="{{ command.name }}" hx-get="{{ url_for('action', action=command.name) }}" hx-swap="none"
+	data-done="{{ command.button.label }}: requested.">
+	<input class="form-control" type="number" min="1" step="1" value="2" required name="argument"
+		aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}"/>
+	<button class="btn btn-primary d-flex align-items-center justify-content-center" type="submit">
+		<i class="{{ command.button.icon }} me-2"></i>{{ command.button.label }}
+	</button>
+</form>
+{%- endmacro %}
+
+{% macro command_button(command, style) -%}
+<button class="btn {{ style }} d-flex align-items-center justify-content-center" type="button" id="{{ command.name }}"
+	hx-get="{{ url_for('action', action=command.name) }}" hx-swap="none"
+	hx-confirm="Are you sure you want to run '{{ command.button.label }}'?"
+	data-done="{{ command.button.label }}: requested.">
+	<i class="{{ command.button.icon }} me-2"></i>{{ command.button.label }}
 </button>
 {%- endmacro %}
 
 {% block content %}
 <div class="tools container py-4">
 	<div class="d-grid gap-2 mx-auto">
-		{% for action in actions %}
-		{{ action_button(action, "btn-primary") }}
+		{% for command in commands %}
+		{% if command.argument %}{{ command_form(command) }}{% else %}{{ command_button(command, "btn-primary") }}{% endif %}
 		{% endfor %}
 	</div>
+	{% if release and admin %}
+	<hr class="my-4"/>
+	<section class="update mx-auto" aria-labelledby="update-title">
+		<h2 class="h6 d-flex align-items-center" id="update-title">
+			<i class="bi bi-arrow-up-circle me-2"></i>ePiframe <a class="ms-1" href="{{ release.url }}" target="_blank" rel="noopener">{{ release.tag }}</a>&nbsp;is available
+		</h2>
+		{% if deb %}
+		<p class="mb-1">Download the DEB package for this device from the release page and install it:</p>
+		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb</code></pre>
+		{% else %}
+		<p class="mb-1">Update it in the ePiframe folder (see <em>Update</em> in INSTALL.md):</p>
+		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo ./install.sh --update</code></pre>
+		{% endif %}
+	</section>
+	{% endif %}
 	{% if power_off %}
 	<hr class="my-4"/>
 	<div class="d-grid mx-auto">
-		{{ action_button(power_off, "btn-outline-danger") }}
+		{{ command_button(power_off, "btn-outline-danger") }}
 		<div class="form-text text-center">Turn the frame on again by reconnecting its power.</div>
 	</div>
 	{% endif %}

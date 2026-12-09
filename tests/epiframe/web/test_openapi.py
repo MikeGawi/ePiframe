@@ -140,8 +140,12 @@ def test_operation(app: Flask) -> None:
     assert get["operationId"] == "search"
     assert paths["/api/search/{name}"]["post"]["operationId"] == "search_2"
     assert paths["/api/search"]["get"]["operationId"] == "search_all"
-    assert (get["summary"], get["description"]) == ("Search", "Finds things.")
-    assert set(get["responses"]) == {"200", "400", "401"}
+    assert (get["summary"], get["description"]) == (
+        "Search",
+        "Finds things. Needs a user with the admin level (or higher).",
+    )
+    assert get["x-level"] == "admin"
+    assert set(get["responses"]) == {"200", "400", "401", "403"}
     assert get["responses"]["400"]["description"] == "Bad Request"
     assert get["responses"]["200"]["content"] == {
         "application/json": {"schema": {"$ref": "#/components/schemas/Done"}}
@@ -212,6 +216,7 @@ def test_epiframe_document(plugin_web: WebUI) -> None:
         "/api/action={action}",
         "/api/display_power=",
         "/api/display_power={power}",
+        "/api/get_commands",
         "/api/get_diagnostics",
         "/api/get_image",
         "/api/get_log",
@@ -253,8 +258,12 @@ def test_document_is_public(make_web: MakeWeb) -> None:
     operation = paths["/api/openapi.json"]["get"]
     assert operation["security"] == []
     assert "401" not in operation["responses"]
+    assert "x-level" not in operation
+    assert operation["description"] == "This document (no API key needed)."
     status = paths["/api/get_status"]["get"]
     assert "security" not in status  # the global API key requirement
+    assert status["x-level"] == "viewer"
+    assert set(status["responses"]) == {"200", "401"}  # every user is a viewer
     assert client.get("/api/get_status").status_code == HTTPStatus.UNAUTHORIZED
 
 
@@ -269,3 +278,17 @@ def test_answer_without_content() -> None:
     answer = document(app, "1")["paths"]["/api/nothing"]["get"]["responses"]["200"]
 
     assert answer == {"description": "OK"}
+
+
+def test_public_endpoint_without_description() -> None:
+    @api("Ping", public=True)
+    def ping() -> None:
+        raise NotImplementedError
+
+    app = Flask(__name__)
+    app.add_url_rule("/api/ping", view_func=ping)
+
+    operation = document(app, "1")["paths"]["/api/ping"]["get"]
+
+    assert "description" not in operation
+    assert set(operation["responses"]) == {"200"}

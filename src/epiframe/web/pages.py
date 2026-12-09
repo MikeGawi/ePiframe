@@ -18,21 +18,30 @@ from flask import (
     url_for,
 )
 from flask_login import login_user, logout_user
-from flask_wtf.csrf import validate_csrf
-from wtforms import ValidationError
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
+from epiframe.config.base import ConfigBase
+from epiframe.config.property import ConfigError
+from epiframe.core.audit import audit
+from epiframe.core.releases import deb_installed
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
+from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES
+from epiframe.service.commands import Command, Commands
+from epiframe.service.frame import Frame
 from epiframe.stats.metrics import GROUPS
 from epiframe.stats.store import Period
 from epiframe.users.store import UserError
 from epiframe.version import VERSION
-from epiframe.web.api import ApiError, login_required
+from epiframe.web.actor import address, who
+from epiframe.web.api import ApiError, allowed, level_required, login_required
 from epiframe.web.context import context
+from epiframe.web.csrf import check_csrf, token_valid
 from epiframe.web.endpoints import save_upload
-from epiframe.web.forms import apply_form, reset_needed, settings_form
+from epiframe.web.extensions import Level
+from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
+from epiframe.web.status import new_version
 
 PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
 # the API docs page loads fonts and data only from the frame
@@ -40,6 +49,9 @@ API_DOCS_POLICY = "font-src 'self'; connect-src 'self'"
 GET_POST = ("GET", "POST")
 POWER_OFF = "poweroff"  # the action of the Power Off button
 DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
+SAVE = "save"  # the action of the Save button of a settings form
+admin_required = level_required(Level.ADMIN)
+control_required = level_required(Level.CONTROL)
 # the names of the periods on the stats page
 PERIOD_LABELS = {
     Period.DAY: "24 h",
@@ -54,6 +66,9 @@ PERIOD_LABELS = {
 def login() -> Any:
     if request.method == "GET":
         return render_template("login.html")
+    if not token_valid():  # e.g. the page was left open past the session
+        flash("The page has expired, please log in again.")
+        return redirect(url_for("login"))
     username = request.form.get("username")
     if not username:
         flash("Please fill in all required data!")
@@ -61,14 +76,17 @@ def login() -> Any:
     try:
         user = context().users.authenticate(username, request.form.get("password", ""))
     except UserError:
+        audit(f"WebUI ({address()})", f"failed login as {username!r}", warning=True)
         flash("Please check your login details and try again!")
         return redirect("/")
     login_user(user, remember=bool(request.form.get("remember")))
+    audit(who(), f"logged in ({user.level.text})")
     return redirect("/")
 
 
 @login_required
 def logout() -> Any:
+    audit(who(), "logged out")
     logout_user()
     return redirect("/")
 
@@ -81,22 +99,40 @@ def index() -> Any:
     return render_template("index.html", version=VERSION)
 
 
-@login_required
+def allowed_buttons(commands: Commands) -> list[Command]:
+    """The commands with a button that the user may run."""
+    return [command for command in commands.buttons() if allowed(command.level)]
+
+
+def tool_buttons(commands: Commands) -> tuple[list[Command], Command | None]:
+    """The buttons of the Tools page the user may run: the list and Power Off
+    (the page shows it apart from the others)."""
+    buttons = allowed_buttons(commands)
+    listed = [command for command in buttons if command.button and command.button.tools]
+    power_off = commands.get(POWER_OFF)
+    return listed, power_off if power_off in buttons else None
+
+
+@control_required
 def tools() -> Any:
-    actions = context().actions
-    buttons = [action for action in actions.values() if action.button]
-    # the page shows it apart from the other buttons
+    ctx = context()
+    listed, power_off = tool_buttons(ctx.frame.commands)
     return render_template(
-        "tools.html", actions=buttons, power_off=actions.get(POWER_OFF)
+        "tools.html",
+        commands=listed,
+        power_off=power_off,
+        release=new_version(ctx.frame),
+        deb=deb_installed(),
+        admin=allowed(Level.ADMIN),
     )
 
 
-@login_required
+@admin_required
 def logs() -> Any:
     return render_template("logs.html")
 
 
-@login_required
+@admin_required
 def diagnostics_page() -> Any:
     return render_template("diagnostics.html")
 
@@ -132,9 +168,10 @@ def stats() -> Any:
     )
 
 
-@login_required
+@control_required
 def upload_photo_page() -> Any:
     """The upload form of the home page (the REST API answers JSON instead)."""
+    check_csrf()
     file = request.files.get("file")
     try:
         if file is None:
@@ -148,25 +185,21 @@ def upload_photo_page() -> Any:
 # -------------------------------------------------------------------- settings
 
 
-def check_csrf() -> None:
-    """``400`` for a posted form without the token of the session (a form sent
-    by another site)."""
-    if not current_app.config.get("WTF_CSRF_ENABLED", True):
-        return
-    try:
-        validate_csrf(request.form.get("csrf_token"))
-    except ValidationError:
-        abort(400, "The form has expired, reload the page and try again.")
+def apply_settings(config: ConfigBase, names: list[str], what: str) -> None:
+    """Do what the button of a settings form says; a save is logged with who."""
+    apply_form(config, names, request.form)
+    if request.form.get(ACTION) == SAVE and not config.unsaved:
+        audit(who(), f"{what} saved")
 
 
-@login_required
+@admin_required
 def settings_home() -> Any:
     frame = context().frame
     frame.refresh()
     return redirect(url_for("settings", section=frame.config.get_sections()[0]))
 
 
-@login_required
+@admin_required
 def settings(section: str) -> Any:
     config = context().frame.config
     if section not in config.get_sections():
@@ -174,12 +207,13 @@ def settings(section: str) -> Any:
     names = config.get_section_properties(section)
     if request.method == "POST":
         check_csrf()
-        apply_form(config, names, request.form)
+        apply_settings(config, names, f"settings of {section}")
         return redirect(request.path)
     return render_template(
         "settings.html",
         form=settings_form(config, names),
         drive_setup=section == DRIVE_SECTION,
+        display_calibration=section == "Display",
         section=section,
         sections=config.get_sections(),
         reset_needed=reset_needed(config, names),
@@ -188,7 +222,55 @@ def settings(section: str) -> Any:
     )
 
 
-@login_required
+CALIBRATION_NAMES = (*SAFE_MARGIN_ENTRIES, "safe_margin_image")
+CALIBRATE = "calibrate"  # save the margins, show their pattern
+DONE = "done"  # show the photo again
+
+
+@admin_required
+def calibrate_display() -> Any:
+    """The safe margins of the display: saved and shown as a pattern on the frame
+    (the service shows it like a photo, :meth:`Frame.calibrate`)."""
+    frame = context().frame
+    if request.method == "POST":
+        check_csrf()
+        _calibration_action(frame, request.form.get("action", ""))
+        return redirect(request.path)
+    config = frame.config
+    return render_template(
+        "calibration.html",
+        values={name: config.getint(name) for name in CALIBRATION_NAMES},
+        names=SAFE_MARGIN_ENTRIES,
+        unsaved=config.unsaved,
+    )
+
+
+def _calibration_action(frame: Frame, action: str) -> None:
+    if action == DONE:
+        audit(who(), "display calibration done")
+        frame.redisplay()
+        flash("The frame shows the photo again after its refresh.", "success")
+        return
+    if action != CALIBRATE:
+        abort(400)
+    config = frame.config
+    if config.unsaved:
+        flash("Save or discard the changed settings first.")
+        return
+    apply_form(config, CALIBRATION_NAMES, request.form)
+    try:
+        config.verify_exceptions()
+    except ConfigError as error:
+        config.reload()  # nothing saved, nothing half-changed
+        flash(f"Not saved: {error}")
+        return
+    config.save()
+    audit(who(), "display safe margins saved, calibration pattern shown")
+    frame.calibrate()
+    flash("Saved. The frame shows the safe area after its refresh.", "success")
+
+
+@admin_required
 def export() -> Any:
     return send_file(
         context().frame.config_file.absolute(),
@@ -205,7 +287,7 @@ def _import(path: str) -> None:
     frame.refresh()
 
 
-@login_required
+@admin_required
 def import_settings() -> Any:
     check_csrf()
     file = request.files.get("file")
@@ -217,6 +299,7 @@ def import_settings() -> Any:
     try:
         file.save(temporary)
         _import(temporary)
+        audit(who(), "settings imported")
         flash("File has been imported successfully!")
     except Exception as error:  # any problem of the file is shown to the user
         flash(f"Error importing settings file: {error}")
@@ -265,7 +348,7 @@ def moved(order: list[str], move: str) -> list[str]:
     return result
 
 
-@login_required
+@admin_required
 def plugins() -> Any:
     loaded = _loaded()
     if not loaded:
@@ -278,7 +361,7 @@ def plugins() -> Any:
     return redirect(url_for("plugin_settings", folder=loaded[0].folder))
 
 
-@login_required
+@admin_required
 def plugin_settings(folder: str, section: str | None = None) -> Any:
     loaded = _loaded()
     plugin = _plugin(loaded, folder)
@@ -290,7 +373,7 @@ def plugin_settings(folder: str, section: str | None = None) -> Any:
     names = config.get_section_properties(section)
     if request.method == "POST":
         check_csrf()
-        apply_form(config, names, request.form)
+        apply_settings(config, names, f"settings of plugin {plugin.name} ({section})")
         return redirect(url_for("plugin_settings", folder=folder, section=section))
     return render_template(
         "plugins.html",
@@ -308,11 +391,13 @@ def _change_order(manager: PluginManager, order: list[str]) -> None:
     """A move button (``move``) or "Reset order" (``action=defaults``)."""
     if move := request.form.get("move"):
         manager.save_order(moved(order, move))
-    elif request.form.get("action") == "defaults":
+        audit(who(), "plugin order changed")
+    elif request.form.get(ACTION) == "defaults":
         manager.save_order(sorted(order))
+        audit(who(), "plugin order reset")
 
 
-@login_required
+@admin_required
 def plugin_order() -> Any:
     loaded = _loaded()
     manager = context().frame.plugins
@@ -343,6 +428,7 @@ def register(app: Flask) -> None:
         ("/api-docs/public", api_docs_public, ("GET",)),
         ("/settings", settings_home, ("GET",)),
         ("/settings/<section>", settings, GET_POST),
+        ("/calibrate-display", calibrate_display, GET_POST),
         ("/plugins", plugins, ("GET",)),
         ("/plugins/order", plugin_order, GET_POST),
         ("/plugins/<folder>", plugin_settings, GET_POST),

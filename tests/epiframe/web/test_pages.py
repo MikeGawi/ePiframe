@@ -10,9 +10,11 @@ from flask.testing import FlaskClient
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
+from epiframe.core.releases import Release
 from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
 from epiframe.web.app import WebUI
+from epiframe.web.endpoints import BUSY_ERROR
 from epiframe.web.forms import label
 from epiframe.web.pages import moved
 from tests.epiframe.web.conftest import PASSWORD, MakeWeb
@@ -51,6 +53,37 @@ def test_tools_buttons(client: FlaskClient) -> None:
     assert "hx-confirm=\"Are you sure you want to run 'Reboot'?\"" in page
     assert 'data-done="Power Off: requested."' in page
     assert "jquery" not in page
+
+
+@pytest.mark.parametrize(
+    ("release_available", "deb", "command"),
+    [
+        (False, False, None),
+        (True, False, "sudo ./install.sh --update"),
+        (
+            True,
+            True,
+            "sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb",
+        ),
+    ],
+)
+def test_tools_update(
+    client: FlaskClient, release_available: bool, deb: bool, command: str | None
+) -> None:
+    url = "https://github.com/MikeGawi/ePiframe/releases/tag/v9.0.0"
+    release = Release("v9.0.0", url) if release_available else None
+    with (
+        patch("epiframe.web.pages.new_version", return_value=release),
+        patch("epiframe.web.pages.deb_installed", return_value=deb),
+    ):
+        response = client.get("/tools")
+    assert response.status_code == HTTPStatus.OK
+    page = response.text
+    assert ('id="update-title"' in page) is release_available
+    assert page.count(url) == (1 if release_available else 0)
+    if command:
+        assert command in page
+    assert ("install.sh" in page) is (release_available and not deb)
 
 
 def test_stats_choices(client: FlaskClient) -> None:
@@ -153,6 +186,19 @@ def test_upload_page_errors(
 
     assert response.location == "/"
     assert flashes(client) == [message]
+
+
+def test_upload_page_while_busy(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    with frame.changing():
+        response = client.post(
+            "/_upload_photo", data={"file": (BytesIO(b"png"), "a.png")}
+        )
+
+    assert response.location == "/"
+    assert flashes(client) == [BUSY_ERROR]
+    assert triggers == []
 
 
 # ------------------------------------------------------------------------ API docs
@@ -579,3 +625,109 @@ def test_plugin_not_loaded_in_the_order(
 )
 def test_moved(move: str, expected: list[str]) -> None:
     assert moved(["a", "b", "c"], move) == expected
+
+
+MARGINS = {
+    "safe_margin_left": "20",
+    "safe_margin_top": "10",
+    "safe_margin_right": "30",
+    "safe_margin_bottom": "15",
+}
+
+
+def test_calibration_page(client: FlaskClient) -> None:
+    response = client.get("/calibrate-display")
+    assert response.status_code == HTTPStatus.OK
+    assert "Calibrate display margins" in response.text
+    assert 'name="safe_margin_left" value="0"' in response.text
+    assert "not saved" not in response.text
+
+
+def test_calibration_link(client: FlaskClient) -> None:
+    assert 'id="calibrate-display"' in client.get("/settings/Display").text
+    assert 'id="calibrate-display"' not in client.get("/settings/General").text
+
+
+def test_calibration_requires_login(secured: WebUI) -> None:
+    response = secured.app.test_client().get("/calibrate-display")
+    assert response.location
+    assert response.location.startswith("/login")
+
+
+def test_calibration_saves_and_shows(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    response = client.post(
+        "/calibrate-display",
+        data={**MARGINS, "safe_margin_image": "y", "action": "calibrate"},
+        follow_redirects=True,
+    )
+    assert response.status_code == HTTPStatus.OK
+    assert "alert-success" in response.text
+    assert 'name="safe_margin_left" value="20"' in response.text
+    saved = ConfigManager(frame.config.path, paths.CONFIG_FILE_DEFAULT)
+    assert saved.getint("safe_margin_left") == 20
+    assert saved.getint("safe_margin_image") == 1
+    assert not frame.config.unsaved
+    assert triggers == [Trigger.CALIBRATE]
+
+
+def test_calibration_switch_off(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    frame.config.set("safe_margin_image", "1")
+    frame.config.save()
+    client.post("/calibrate-display", data={**MARGINS, "action": "calibrate"})
+    assert frame.config.getint("safe_margin_image") == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"safe_margin_left": "-1"},
+        {"safe_margin_right": "x"},
+        {"safe_margin_left": "5000"},
+    ],
+)
+def test_calibration_invalid_margins(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger], change: dict[str, str]
+) -> None:
+    before = frame.config.path.read_bytes()
+    response = client.post(
+        "/calibrate-display",
+        data={**MARGINS, **change, "action": "calibrate"},
+        follow_redirects=True,
+    )
+    assert "Not saved:" in response.text
+    assert frame.config.path.read_bytes() == before
+    assert not frame.config.unsaved
+    assert frame.config.getint("safe_margin_top") == 0
+    assert triggers == []
+
+
+def test_calibration_needs_saved_settings(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    frame.config.set("slide_interval", "1234")
+    response = client.post(
+        "/calibrate-display",
+        data={**MARGINS, "action": "calibrate"},
+        follow_redirects=True,
+    )
+    assert "Save or discard the changed settings first." in response.text
+    assert "save or discard them" in response.text  # the page says it too
+    assert frame.config.getint("safe_margin_left") == 0
+    assert triggers == []
+
+
+def test_calibration_done(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger]
+) -> None:
+    response = client.post("/calibrate-display", data={"action": "done"})
+    assert response.status_code == HTTPStatus.FOUND
+    assert triggers == [Trigger.REDISPLAY]
+
+
+def test_calibration_unknown_action(client: FlaskClient) -> None:
+    response = client.post("/calibrate-display", data={"action": "invalid"})
+    assert response.status_code == HTTPStatus.BAD_REQUEST

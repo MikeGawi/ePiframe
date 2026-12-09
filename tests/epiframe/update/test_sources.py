@@ -112,6 +112,98 @@ def test_disabled_source_is_removed(
     assert index.count() == 0
 
 
+def unmounted(make_config: MakeConfig, index: PhotoIndex, tmp_path: Path) -> None:
+    """Index two local photos, then empty the folder (a NAS share not mounted)."""
+    add_photo(tmp_path / "photos", "a.jpg")
+    add_photo(tmp_path / "photos", "2024/b.png")
+    Sources(make_config(), MagicMock(sources=list), unused_drive).sync(index)
+    (tmp_path / "photos").rename(tmp_path / "share")
+    (tmp_path / "photos").mkdir()
+
+
+UNAVAILABLE = (
+    "The local folder photos is missing or empty (not mounted?):"
+    " its 2 photos are kept in the index until it is back"
+)
+
+
+def test_unavailable_local_folder(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    unmounted(make_config, index, tmp_path)
+    sources = Sources(make_config(), plugins, unused_drive)
+
+    with pytest.raises(UpdateError) as error:
+        sources.sync(index)
+
+    assert str(error.value) == UNAVAILABLE
+    assert ids(index, LOCAL_SOURCE) == 2
+
+
+def test_unavailable_local_folder_with_other_sources(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    unmounted(make_config, index, tmp_path)
+    plugin = make_plugin(source_photos=[Photo("x", "plugin:clock", CREATED)])
+    plugins.sources.return_value = [plugin]
+
+    Sources(make_config(), plugins, unused_drive).sync(index)
+
+    assert UNAVAILABLE in caplog.text
+    assert caplog.text.count("Success! 2 photos") == 1  # the scan before
+    assert (ids(index, LOCAL_SOURCE), ids(index, "plugin:clock")) == (2, 1)
+
+
+def test_unavailable_local_folder_with_drive(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    unmounted(make_config, index, tmp_path)
+    source = DriveSource(fake_drive(), [ROOT], True, ["jpg"])
+
+    Sources(make_config(use_drive="1"), plugins, lambda: source).sync(index)
+
+    assert UNAVAILABLE in caplog.text
+    assert ids(index, LOCAL_SOURCE) == 2
+
+
+def test_index_reports_an_unavailable_local_folder(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    unmounted(make_config, index, tmp_path)
+    index.remove_source_state(LOCAL_SOURCE, [SETTINGS_KEY])  # a full scan is due
+    sources = Sources(make_config(), plugins, unused_drive)
+
+    with pytest.raises(UpdateError) as error:
+        sources.index(index)
+
+    assert str(error.value) == UNAVAILABLE
+    assert ids(index, LOCAL_SOURCE) == 2
+
+
+def test_index_lists_drive_before_reporting_the_local_folder(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    unmounted(make_config, index, tmp_path)
+    index.remove_source_state(LOCAL_SOURCE, [SETTINGS_KEY])
+    drive = fake_drive()
+    drive.add(photo("p1"))
+    source = DriveSource(drive, [ROOT], True, ["jpg"])
+    sources = Sources(make_config(use_drive="1"), plugins, lambda: source)
+
+    with pytest.raises(UpdateError, match="missing or empty"):
+        sources.index(index)
+
+    assert (ids(index, LOCAL_SOURCE), ids(index, DRIVE_SOURCE)) == (2, 1)
+
+
 def test_drive_source(
     make_config: MakeConfig,
     plugins: MagicMock,

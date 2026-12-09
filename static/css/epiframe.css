@@ -204,7 +204,7 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 }
 
 /* tools page */
-.tools .d-grid { max-width: 28rem; }
+.tools .d-grid, .tools .update { max-width: 28rem; }
 
 /* logs page: the log fills the window below the status bar */
 .log-view {
@@ -309,3 +309,54 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 /* login page */
 .login form { max-width: 330px; }
 .login .form-floating:focus-within { z-index: 2; }
+
+/* ------------------------------------------------- no access (403 page) */
+
+.forbidden-card {
+	max-width: 34rem;
+}
+
+.forbidden-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 4.5rem;
+	height: 4.5rem;
+	border-radius: 50%;
+	font-size: 2rem;
+	color: var(--epf-accent);
+	background: rgba(var(--bs-primary-rgb), .12);
+}
+
+.forbidden .level {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-width: 5.5rem;
+	padding: .5rem .75rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: var(--bs-border-radius);
+	color: var(--bs-secondary-color);
+}
+
+.forbidden .level-name {
+	font-weight: 600;
+}
+
+.forbidden .level-tag {
+	font-size: .75rem;
+	text-transform: uppercase;
+	letter-spacing: .04em;
+}
+
+.forbidden .level-yours {
+	color: var(--bs-body-color);
+	border-color: var(--bs-body-color);
+}
+
+.forbidden .level-needed {
+	color: var(--epf-accent);
+	border-color: var(--epf-accent);
+	background: rgba(var(--bs-primary-rgb), .08);
+}

@@ -1,8 +1,9 @@
 """``epiframe status``: the status bar of the WebUI in the console.
 
-The state comes from the PID file of a running photo change, the next photo
-change from the running service (:mod:`epiframe.service.published`), the newer
-release from its daily check (:mod:`epiframe.core.releases`).
+The state and the next photo change come from the running service
+(:mod:`epiframe.service.published`; the state also from the PID file of an
+update started in a terminal), the newer release from its daily check
+(:mod:`epiframe.core.releases`).
 """
 
 from dataclasses import fields
@@ -76,6 +77,8 @@ class StatusConsole:
         frame = Frame(
             lambda trigger: None, paths.CONFIG_FILE, plugins_dir=paths.PLUGINS_DIR
         )
-        for line in status_lines(read_status(frame, published_update())):
+        published = read_published()
+        busy = published is not None and published.busy
+        for line in status_lines(read_status(frame, published_update(), busy=busy)):
             self.say(line)
         return 0

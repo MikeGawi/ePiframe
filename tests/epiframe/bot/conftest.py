@@ -1,10 +1,12 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from telebot.types import Message
 
-from epiframe.bot.commands import Commands
+from epiframe.bot.commands import Button, Commands
+from epiframe.service import commands as frame_commands
 
 
 def message(chat_id: int = 1, **fields: Any) -> Message:
@@ -14,7 +16,7 @@ def message(chat_id: int = 1, **fields: Any) -> Message:
 
 
 class FakeMultiplier:
-    """:class:`epiframe.bot.commands.Multiplier` recording saves in ``calls``."""
+    """:class:`epiframe.service.commands.Multiplier` recording saves in ``calls``."""
 
     def __init__(self, calls: list[tuple[Any, ...]]) -> None:
         self.calls = calls
@@ -25,6 +27,20 @@ class FakeMultiplier:
 
     def save(self, multiplier: int) -> None:
         self.calls.append(("save_multiplier", multiplier))
+
+
+class FakeHdmi:
+    """:class:`epiframe.service.commands.Display` recording in ``calls``."""
+
+    def __init__(self, calls: list[tuple[Any, ...]]) -> None:
+        self.calls = calls
+        self.on: bool | None = None
+
+    def set(self, on: bool) -> None:
+        self.calls.append(("display", on))
+
+    def state(self) -> bool | None:
+        return self.on
 
 
 class FakeFrame:
@@ -39,9 +55,14 @@ class FakeFrame:
         self.interval_enabled = True
         self.max_interval = 5
         self.multiplier = FakeMultiplier(self.calls)
+        self.hdmi = FakeHdmi(self.calls)
         self.download = tmp_path / "photo"
         self.current: Path | None = None
         self.original: Path | None = None
+        self.commands = frame_commands.Commands(frame_commands.frame_commands(self))
+        self.stats_enabled = True
+        self.stats_file = tmp_path / "stats.db"
+        self.log_file = tmp_path / "ePiframe.log"
 
     def refresh(self) -> None:
         self.calls.append(("refresh",))
@@ -67,9 +88,17 @@ class FakeFrame:
     def reboot(self) -> None:
         self.calls.append(("reboot",))
 
+    def restart(self) -> None:
+        self.calls.append(("restart",))
+
+    def power_off(self) -> None:
+        self.calls.append(("power_off",))
+
 
 class FakeChat:
     """:class:`epiframe.bot.commands.Chat` recording what was sent."""
+
+    who = "Telegram chat 7 (Bob)"
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, Any]] = []
@@ -77,8 +106,13 @@ class FakeChat:
     def send_text(self, text: str, markdown: bool = False) -> None:
         self.sent.append(("markdown" if markdown else "text", text))
 
-    def send_photo(self, path: Path) -> None:
+    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None:
         self.sent.append(("photo", path))
+        self.buttons = list(buttons)
+
+    def send_image(self, data: bytes, caption: str) -> None:
+        self.sent.append(("image", caption))
+        self.image = data
 
 
 @pytest.fixture

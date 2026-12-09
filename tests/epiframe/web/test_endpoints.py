@@ -25,7 +25,7 @@ from epiframe.sources.local import (
 )
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
-from epiframe.web.endpoints import ImageQuery, image_file
+from epiframe.web.endpoints import BUSY_ERROR, ImageQuery, image_file
 from tests.epiframe.web.conftest import Checker, MakeWeb
 
 
@@ -100,6 +100,20 @@ def test_upload_photo(
     assert check(response, "/api/upload_photo", "post") == {"status": "OK"}
     assert frame.download_file("jpg").read_bytes() == b"jpeg data"
     assert triggers == [Trigger.REDISPLAY]
+
+
+def test_upload_while_busy(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    data = {"file": (BytesIO(b"jpeg data"), "Holiday.jpg")}
+
+    with frame.changing():
+        response = client.post("/api/upload_photo", data=data)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert check(response, "/api/upload_photo", "post") == {"error": BUSY_ERROR}
+    assert not frame.download_file("jpg").exists()  # the update reads this file
+    assert triggers == []
 
 
 def test_upload_unknown_file(
@@ -328,6 +342,76 @@ def test_unknown_action(client: FlaskClient, check: Checker) -> None:
     assert check(response, "/api/action=<action>") == {
         "error": "Unknown action 'do_a_flip'!"
     }
+
+
+def test_action_next_while_busy(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    with frame.changing():
+        response = client.get("/api/action=next")
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert check(response, "/api/action=<action>") == {"error": BUSY_ERROR}
+    assert triggers == []
+
+
+def test_action_only_for_the_bot(client: FlaskClient) -> None:
+    response = client.get("/api/action=display")  # the API has display_power
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.json == {"error": "Unknown action 'display'!"}
+
+
+def test_action_longer(client: FlaskClient, frame: Frame, check: Checker) -> None:
+    response = client.get("/api/action=longer?argument=3")
+
+    assert check(response, "/api/action=<action>") == {"status": "OK"}
+    assert frame.multiplier.read() == 3
+
+
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("", "Missing parameter 'argument'"),
+        ("?argument=0", "Invalid number"),
+        ("?argument=x", "Invalid number"),
+    ],
+)
+def test_action_longer_wrong_argument(
+    client: FlaskClient, frame: Frame, check: Checker, query: str, error: str
+) -> None:
+    response = client.get(f"/api/action=longer{query}")
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert check(response, "/api/action=<action>") == {"error": error}
+    assert frame.multiplier.read() <= 0
+
+
+def test_get_commands(client: FlaskClient, check: Checker) -> None:
+    response = client.get("/api/get_commands")
+
+    commands = check(response, "/api/get_commands")["commands"]
+    assert [command["name"] for command in commands] == [
+        "next",
+        "longer",
+        "display",
+        "restart",
+        "reboot",
+        "poweroff",
+    ]
+    assert commands[1] == {
+        "name": "longer",
+        "description": "Show the current photo # times longer",
+        "level": "control",
+        "argument": "times",
+        "api": True,
+        "bot": True,
+        "button": True,
+        "plugin": "",
+    }
+    assert {command["name"]: command["level"] for command in commands}["reboot"] == (
+        "admin"
+    )
 
 
 def test_no_action(client: FlaskClient) -> None:

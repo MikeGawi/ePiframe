@@ -31,6 +31,7 @@ TOKEN = "1:abc"  # noqa: S105 (fake)
 def test_trigger_arguments() -> None:
     assert Trigger.NEXT_PHOTO.arguments == ("prepare",)
     assert Trigger.REDISPLAY.arguments == ("prepare", "--again")
+    assert Trigger.CALIBRATE.arguments == ("prepare", "--calibrate")
     assert all(Trigger)  # members are true: the service checks "if trigger"
 
 
@@ -159,6 +160,7 @@ def test_settings(make_frame: MakeFrame) -> None:
     assert frame.telegram_enabled is True
     assert frame.stats_enabled is False
     assert frame.stats_file == Path("data/stats.db")
+    assert frame.log_file == Path("logs/ePiframe.log")
 
 
 def test_settings_other_values(make_frame: MakeFrame) -> None:
@@ -182,6 +184,21 @@ def test_state_busy(frame: Frame, tmp_path: Path) -> None:
 
     assert frame.busy is True
     assert frame.state == "Busy"
+
+
+def test_busy_while_the_service_changes_the_photo(frame: Frame) -> None:
+    with frame.changing():
+        assert frame.busy is True
+        assert frame.state == "Busy"
+
+    assert frame.busy is False
+
+
+def test_changing_ends_after_an_error(frame: Frame) -> None:
+    with pytest.raises(RuntimeError), frame.changing():
+        raise RuntimeError("display hangs")
+
+    assert frame.busy is False
 
 
 def test_working(frame: Frame) -> None:
@@ -252,7 +269,11 @@ def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:
 
 @pytest.mark.parametrize(
     ("action", "trigger"),
-    [("next_photo", Trigger.NEXT_PHOTO), ("redisplay", Trigger.REDISPLAY)],
+    [
+        ("next_photo", Trigger.NEXT_PHOTO),
+        ("redisplay", Trigger.REDISPLAY),
+        ("calibrate", Trigger.CALIBRATE),
+    ],
 )
 def test_triggers(
     frame: Frame,
@@ -362,3 +383,10 @@ def test_power_display(
     assert hdmi.set.call_count == calls
     if calls:
         hdmi.set.assert_called_once_with(False)
+
+
+def test_commands_are_made_once(frame: Frame) -> None:
+    commands = frame.commands
+
+    assert frame.commands is commands
+    assert [command.name for command in commands][:2] == ["next", "longer"]

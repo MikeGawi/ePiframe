@@ -9,7 +9,9 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (:mod:`epiframe.display.controller`: the service owns the display, the update
   process never touches it). Every display change runs in a short-lived process
   (:mod:`epiframe.display.process`), so the service doesn't keep the GPIO lines
-  of the display between refreshes;
+  of the display between refreshes. The frame is busy (``Frame.changing``, also
+  published for ``epiframe status``) from the start of the update until the
+  display shows the photo;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
 - the internet connection check (every minute): it logs the changes, shows the
@@ -30,6 +32,10 @@ The whole service (not ``epiframe service web`` / ``telegram``) finds an unclean
 stop of its last run when it starts (:mod:`epiframe.service.unclean`: a power
 cut, a hang, a crash): it logs a warning, shows it in the status bar of the WebUI
 and checks its databases.
+
+The Telegram notifications (:mod:`epiframe.bot.notify`): failed photo
+changes, failed background indexing and an unclean stop go to ``notify_chat_id``;
+the internet connection check sends them while the frame is online.
 
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
 error after a failed one (until a photo is shown), offline while the internet
@@ -54,6 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 
+from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import TelegramBot
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
@@ -75,6 +82,7 @@ from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
+from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
 from epiframe.service.scheduler import PREFIX, PhotoScheduler
@@ -168,6 +176,7 @@ class Service:
         self.offline_icon: bool | None = None  # unknown until shown or hidden
         self.recovery = NetworkRecovery(self.stopping.wait)
         self.releases = ReleaseCheck()
+        self.notifier = Notifier(self.frame)
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
@@ -181,30 +190,39 @@ class Service:
         photo; an update that hangs is stopped after the slide interval."""
         interval = self.frame.slide_interval
         self.update_deadline = time.monotonic() + interval + UPDATE_EXTRA
-        try:
-            self.icons(on=(Icon.BUSY,))
-            self.updated(self.refresher.run(arguments, interval))
-        finally:
-            self.update_deadline = None
+        # busy for the WebUI, the bot and epiframe status until the display shows it
+        with self.frame.changing():
+            publish(self.frame.next_update, busy=True)
+            try:
+                self.icons(on=(Icon.BUSY,))
+                self.updated(self.refresher.run(arguments, interval))
+            finally:
+                self.update_deadline = None
+                publish(self.frame.next_update)
 
     def updated(self, code: int | None) -> None:
         """Show the photo prepared by the update that ended with exit ``code``."""
         if code != 0:
-            self.failed()  # not started, failed or stopped (logged)
+            self.failed(
+                self.refresher.problem
+            )  # not started, failed or stopped (logged)
             return
         photo = self.frame.current_file()
         if photo is None:
             log.error("Error sending photo to display: no converted photo!")
-            self.failed()
+            self.failed("no converted photo")
             return
         try:
             self.display.show(photo)  # ends the busy icon and the error
         except Exception as error:  # a vendor driver must not end the service
             log.error(f"Error sending photo to display: {error}")
-            self.failed()
+            self.failed(f"the display: {error}")
+            return
+        self.notifier.resolved(Kind.PHOTO)
 
-    def failed(self) -> None:
+    def failed(self, problem: str) -> None:
         self.icons(on=(Icon.ERROR,), off=(Icon.BUSY,))
+        self.notifier.problem(Kind.PHOTO, problem)
 
     def icons(self, on: Sequence[Icon] = (), off: Sequence[Icon] = ()) -> None:
         """Turn status icons on and off (errors are only logged)."""
@@ -299,6 +317,7 @@ class Service:
 
     def _check_last_stop(self) -> None:
         if unclean.started() is not None:
+            self.notifier.event(UNCLEAN_STOP)
             config = self.frame.config
             unclean.check_databases(
                 (config.get("photo_db_file"), self.frame.stats_file)
@@ -381,6 +400,15 @@ class Service:
             reboot=bool(config.getint("network_reboot")),
         )
         self.recovery.check(online, settings)
+        if online:
+            self.notify()
+
+    def notify(self) -> None:
+        """Send the waiting Telegram notifications (errors are only logged)."""
+        try:
+            self.notifier.flush()
+        except Exception as error:
+            log.error(f"Error sending the Telegram notifications! {error}")
 
     def watch_releases(self) -> None:
         """Check for a new ePiframe release once a day (``check_new_version``)
@@ -416,6 +444,7 @@ class Service:
                 wait = self.index_photos()
             except Exception as error:
                 log.error(f"Error checking the photo index! {error}")
+                self.notifier.problem(Kind.INDEX, str(error))
                 wait = INDEX_RETRY
             self.stopping.wait(wait)
 
@@ -431,7 +460,11 @@ class Service:
             return INDEX_CHECK
         log.info(f"Background photo indexing of: {', '.join(pending)}")
         code = self.indexer.run(["index"], idle=INDEX_IDLE, nice=INDEX_NICE)
-        return INDEX_CHECK if code == 0 else INDEX_RETRY
+        if code != 0:
+            self.notifier.problem(Kind.INDEX, self.indexer.problem)
+            return INDEX_RETRY
+        self.notifier.resolved(Kind.INDEX)
+        return INDEX_CHECK
 
     def record_stats(self) -> None:
         """Take a statistics sample every :data:`SAMPLE_INTERVAL` seconds (if the
