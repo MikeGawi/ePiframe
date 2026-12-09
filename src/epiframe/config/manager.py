@@ -251,6 +251,9 @@ def _telegram_settings() -> list[ConfigProperty]:
             dependency="use_telebot",
             delimiter=",",
         ),
+        ConfigProperty(
+            "notify_chat_id", PropertyType.INT_LIST, not_empty=False, delimiter=","
+        ),
     ]
 
 

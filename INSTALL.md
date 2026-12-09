@@ -16,6 +16,7 @@
       * [Google Drive Source](#google-drive-source)
    * [Weather Stamp](#weather-stamp)
    * [Telegram Bot](#telegram-bot)
+      * [Problem Notifications](#problem-notifications)
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
@@ -366,6 +367,23 @@ what its command does (also the log line of who did it) and answers with a short
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
+
+### Problem Notifications
+
+With `[Telegram bot]->notify_chat_id` (comma separated chat ids) the frame tells you when something goes wrong:
+
+* a failed photo change (the error icon), with the reason: the last error of the update, e.g. a Google Drive error;
+* a failed background photo indexing, e.g. a local folder that is not mounted;
+* an unclean stop of the service (a power cut, a hang or a crash).
+
+A problem gets one message when it starts and one when it is resolved (the next photo is shown, the next indexing
+works). The same problem again within an hour waits until the hour has passed. Nothing comes out of the working hours
+(`start_times` / `stop_times`): what is still wrong at the wake-up (and what was resolved meanwhile) comes in one
+message then. A message that can't be sent because the frame is offline is sent when it is back online.
+
+The notifications use the bot's `token` but don't need the running bot (`use_telebot` may be off), and the chats don't
+have to be in `chat_id`: they get the messages but can't control the frame. `epiframe test-telegram` shows the id of a
+chat.
 
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 

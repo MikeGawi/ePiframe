@@ -163,6 +163,10 @@ class Frame:
         return self.config.get("chat_id")
 
     @property
+    def notify_chat_id(self) -> str:
+        return self.config.get("notify_chat_id")
+
+    @property
     def interval_enabled(self) -> bool:
         return self._enabled("interval_mult")
 

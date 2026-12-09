@@ -26,6 +26,9 @@ try:
 except KeyboardInterrupt:
     print("cleaned up")
     sys.exit(130)
+if os.environ.get("ERROR"):  # the update logs its error last
+    print("2026-11-25 12:00:01 : " + os.environ["ERROR"])
+    print("   ")
 sys.exit(int(os.environ.get("EXIT_CODE", "0")))
 """
 
@@ -71,9 +74,11 @@ def test_command() -> None:
 
 
 def test_output_goes_to_the_log(caplog: pytest.LogCaptureFixture) -> None:
-    code = Refresher(module=MODULE).run(["prepare"])
+    refresher = Refresher(module=MODULE)
+    code = refresher.run(["prepare"])
 
     assert code == 0
+    assert refresher.problem == ""
     # all lines are logged before run returns
     assert messages(caplog) == [
         "2026-11-25 12:00:00 : Getting next photo...",
@@ -89,8 +94,10 @@ def test_exit_code_is_logged(
 ) -> None:
     monkeypatch.setenv("EXIT_CODE", "3")
 
-    assert Refresher(module=MODULE).run() == 3
+    refresher = Refresher(module=MODULE)
+    assert refresher.run() == 3
 
+    assert refresher.problem == "Traceback (most recent call last):"
     assert caplog.records[-1].levelno == logging.WARNING
     assert caplog.records[-1].getMessage() == "ePiframe update ended with exit code 3"
 
@@ -100,9 +107,11 @@ def test_hanging_update_is_stopped(
 ) -> None:
     monkeypatch.setenv("SLEEP", "60")
 
-    code = Refresher(module=MODULE).run(timeout=2)
+    refresher = Refresher(module=MODULE)
+    code = refresher.run(timeout=2)
 
     assert code == 130  # SIGINT: it could clean up
+    assert refresher.problem == "it was stopped after 2 seconds"
     assert "ePiframe update still running after 2 seconds: stopping it" in messages(
         caplog
     )
@@ -151,10 +160,32 @@ def test_stop_without_update() -> None:
 
 
 def test_start_failure(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    code = Refresher(str(tmp_path / "no-python")).run()
+    refresher = Refresher(str(tmp_path / "no-python"))
+    code = refresher.run()
 
     assert code is None
     assert "Can't start the ePiframe update: " in caplog.text
+    assert refresher.problem.startswith("it can't be started: ")
+
+
+def test_problem_is_the_last_logged_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ERROR", "No photos found")
+    monkeypatch.setenv("EXIT_CODE", "1")
+    refresher = Refresher(module=MODULE)
+
+    assert refresher.run() == 1
+    assert refresher.problem == "No photos found"  # without the time
+
+    monkeypatch.setenv("EXIT_CODE", "0")
+    refresher.run()
+    assert refresher.problem == ""  # a new run starts clean
+
+
+def test_problem_without_output() -> None:
+    refresher = Refresher("false")  # exit code 1, no output
+
+    assert refresher.run() == 1
+    assert refresher.problem == "exit code 1"
 
 
 def test_copy_output_without_pipe(caplog: pytest.LogCaptureFixture) -> None:
@@ -186,6 +217,7 @@ def test_job_without_progress_is_stopped(
     code = indexer.run(["index"], idle=0.3)
 
     assert code == 130  # SIGINT: it cleaned up
+    assert indexer.problem == "it was stopped after 0.3 seconds without progress"
     assert "cleaned up" in messages(caplog)
     assert (
         "Background photo indexing: no progress for 0.3 seconds, stopping it"
