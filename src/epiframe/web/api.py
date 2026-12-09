@@ -23,7 +23,9 @@ From the declaration the decorator:
 - answers a returned dataclass as JSON (other results, e.g. files, are passed
   through) and :class:`ApiError` raised by the view as ``{"error": ...}``;
 - keeps the declaration on the view for the OpenAPI document
-  (:mod:`epiframe.web.openapi`).
+  (:mod:`epiframe.web.openapi`) and for the protection against cross-site
+  requests (:mod:`epiframe.web.csrf`): a GET endpoint that changes something
+  says ``changes=True`` (other methods always count as changes).
 
 Field types: ``str``, ``int``, ``float``, ``bool``, ``Enum``, ``list[...]``
 (comma separated in a query), ``X | None``, nested dataclasses (results only) and
@@ -162,6 +164,7 @@ class Endpoint:
     errors: tuple[int, ...] = ()  # documented error statuses
     public: bool = False  # answered without the login
     level: Level = Level.ADMIN  # what the user needs (not for public ones)
+    changes: bool = False  # a GET that changes something (see epiframe.web.csrf)
 
 
 def api(  # noqa: PLR0913 (the fields of Endpoint)
@@ -176,6 +179,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
     errors: tuple[int, ...] = (),
     public: bool = False,
     level: Level = Level.ADMIN,
+    changes: bool = False,
 ) -> Callable[[View], View]:
     """Declare a REST API view (see the module documentation)."""
     endpoint = Endpoint(
@@ -189,6 +193,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
         errors,
         public,
         level,
+        changes,
     )
 
     def decorate(view: View) -> View:

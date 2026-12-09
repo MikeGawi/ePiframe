@@ -23,7 +23,7 @@ from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Trigger
 from epiframe.users.store import Users
 from epiframe.version import VERSION
-from epiframe.web import auth, fragments, pages
+from epiframe.web import auth, csrf, fragments, pages
 from epiframe.web.actor import who
 from epiframe.web.api import (
     API_PREFIX,
@@ -136,6 +136,7 @@ class WebUI:
         manager.request_loader(auth.user_from_request)
         manager.unauthorized_handler(auth.unauthorized)
         self.app.before_request(self._login_needed)
+        self.app.before_request(csrf.protect)
         self.app.jinja_env.globals["csrf_token"] = generate_csrf
 
     def _login_needed(self) -> None:

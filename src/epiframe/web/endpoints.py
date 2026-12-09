@@ -240,6 +240,7 @@ def refused_error(refused: Refused) -> ApiError:
     response=Done,
     errors=(BAD_REQUEST, FORBIDDEN, CONFLICT),
     level=Level.VIEWER,
+    changes=True,
 )
 def action(path: ActionPath, query: ActionQuery) -> Done:
     run_action(path.action, query.argument)
@@ -319,6 +320,7 @@ class PowerPath:
     response=Done,
     errors=(BAD_REQUEST,),
     level=Level.CONTROL,
+    changes=True,
 )
 def display_power(path: PowerPath) -> Done:
     audit(who(), f"display power {OFF_ON[path.power]}")

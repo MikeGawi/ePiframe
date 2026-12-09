@@ -217,7 +217,7 @@ a template and a tutorial.
 | `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
 | `display/` | Drivers, the display controller and process, status icons. |
-| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document. |
+| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
 | `bot/` | The Telegram bot and the problem notifications. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
 | `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |

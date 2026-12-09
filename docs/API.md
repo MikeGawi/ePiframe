@@ -26,7 +26,19 @@ user every request needs the API key of a user (`epiframe users` shows it), eith
 * as the `api_key` query parameter: `/api/get_status?api_key=<key>`, or
 * in the `Authorization` header: `Authorization: Basic <key>` (the key may be Base64 encoded).
 
-A logged-in WebUI session works too (that's how `/api-docs` tries the requests).
+A logged-in WebUI session works too for reading; a request that changes something (`action`, `display_power`,
+`upload_photo`) with only the session also needs its CSRF token in the `X-CSRFToken` header (the WebUI's own
+pages send it; see [Cross-site requests](#cross-site-requests)). To try such requests in `/api-docs`, enter the API
+key there.
+
+### Cross-site requests
+
+Since ePiframe 2.2 a browser request that changes something (any `POST`, `action`, `display_power`, and the forms
+of the WebUI) is refused with `403` (`{"error": "Refused: a request from another site"}`) when the browser marks it
+as coming from another site (the `Sec-Fetch-Site` header, or an `Origin` of another host in older browsers). So a
+link or a page on another site can't make your browser change the photo or reboot the frame, also without users.
+Requests with a valid API key and clients that aren't browsers (curl, Home Assistant, scripts) are not affected;
+reading (the photo, the status) from other sites works as before.
 
 ### Levels
 
@@ -47,7 +59,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|
 | 400 | wrong parameters, e.g. `{"error": "Unknown action 'what'!"}` |
 | 401 | no valid API key (when there are users): `{"error": "Unauthorized"}` |
-| 403 | the user's level is too low: `{"error": "Forbidden: this needs the control level"}` |
+| 403 | the user's level is too low (`{"error": "Forbidden: this needs the control level"}`), a change from another site in a browser, or a change by the WebUI session without its CSRF token |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
 | 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown |
