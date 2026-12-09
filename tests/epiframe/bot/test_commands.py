@@ -32,6 +32,7 @@ Commands:
 /reboot - Reboot the frame
 /poweroff - Power off the frame
 
+The photo of /current and /original comes with buttons: Next, Longer and Original
 Upload photo to display it on frame"""
 
 

@@ -122,6 +122,7 @@ def _display_settings() -> list[ConfigProperty]:
             ),
         ),
         ConfigProperty("icons_size", INTEGER, min_value=icons.MIN_SIZE),
+        ConfigProperty("max_partial_refreshes", INTEGER, min_value=1, **spi),
         *(
             ConfigProperty(
                 name,
@@ -135,7 +136,6 @@ def _display_settings() -> list[ConfigProperty]:
             for name in SAFE_MARGIN_ENTRIES
         ),
         ConfigProperty("safe_margin_image", BOOLEAN),
-        ConfigProperty("max_partial_refreshes", INTEGER, min_value=1, **spi),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("interval_mult", BOOLEAN),
         ConfigProperty("interval_mult_hotword", dependency="interval_mult"),

@@ -49,6 +49,9 @@ NOT_ALLOWED_REP = (
 
 HELLO_MSG = "ePiframe (e-Paper Raspberry Pi Photo Frame) Telegram bot"
 UPLOAD_MSG = "Upload photo to display it on frame"
+BUTTONS_MSG = (
+    "The photo of /current and /original comes with buttons: Next, Longer and Original"
+)
 COMMANDS_MSG = "Commands:"
 NEXT_UPDATE_MSG = "Next update:"
 
@@ -123,7 +126,11 @@ def bot_command(command: frame_commands.Command) -> Command:
 def help_text(commands: Iterable[Command]) -> str:
     """The answer to ``/start`` and ``/help`` (Telegram Markdown)."""
     lines = (f"{command.usage} - {command.description}" for command in commands)
-    return f"*{HELLO_MSG}*\n\n{COMMANDS_MSG}\n" + "\n".join(lines) + f"\n\n{UPLOAD_MSG}"
+    return (
+        f"*{HELLO_MSG}*\n\n{COMMANDS_MSG}\n"
+        + "\n".join(lines)
+        + f"\n\n{BUTTONS_MSG}\n{UPLOAD_MSG}"
+    )
 
 
 def parse(text: str) -> tuple[str, str]:

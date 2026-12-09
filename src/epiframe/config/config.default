@@ -204,6 +204,13 @@ icons_position=1
 # Default: 32
 icons_size=32
 
+# The status icons on an e-Paper display: after this many partial refreshes in a
+# row, the next icon change uses a full refresh to clear the ghosting the partial
+# ones leave (HDMI shows every change as a new image).
+# Value >= 1.
+# Default: 10
+max_partial_refreshes=10
+
 # Safe margins: the pixels at the left edge of the display hidden by the frame's
 # mount, as you look at the frame. The weather stamp, the status icons and the
 # plugins that support them stay inside the safe margins. The WebUI shows them on
@@ -232,13 +239,6 @@ safe_margin_bottom=0
 # the edges.
 # Default: 0 (off)
 safe_margin_image=0
-
-# The status icons on an e-Paper display: after this many partial refreshes in a
-# row, the next icon change uses a full refresh to clear the ghosting the partial
-# ones leave (HDMI shows every change as a new image).
-# Value >= 1.
-# Default: 10
-max_partial_refreshes=10
 
 # Time between photo changes in seconds.
 # Waveshare advises at least 180 seconds between e-Paper refreshes.
