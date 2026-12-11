@@ -81,7 +81,7 @@ sequenceDiagram
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
-    U->>U: auto-orient, preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U->>U: preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
     U-->>S: exit code 0, photo.bmp ready
     S->>D: show photo.bmp
     D->>D: display lock, init, full refresh, sleep
@@ -210,7 +210,7 @@ a template and a tutorial.
 | Package (`src/epiframe/`) | Contents |
 |---|---|
 | `cli.py` | The `epiframe` command and its subcommands. |
-| `config/` | The configuration (INI + defaults, types, dependencies, legacy names) and the paths. |
+| `config/` | The configuration (INI + defaults, types, dependencies, legacy names), changes of single settings for the REST API (`changes.py`), which settings are secrets (`secrets.py`) and the paths. |
 | `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
 | `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |

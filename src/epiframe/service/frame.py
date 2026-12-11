@@ -11,7 +11,7 @@ The service's threads share one frame.
 import glob
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from enum import Enum
@@ -19,7 +19,8 @@ from pathlib import Path
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
-from epiframe.config.property import ConfigError
+from epiframe.config.changes import Change, UnsavedSettings, change
+from epiframe.config.property import Choice, ConfigError
 from epiframe.core import system
 from epiframe.core.files import last_modified
 from epiframe.core.interval import IntervalMultiplier
@@ -28,6 +29,7 @@ from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
+from epiframe.service.setting_commands import setting_commands
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
@@ -107,6 +109,7 @@ class Frame:
         self.root = Path(root)
         self.hdmi = hdmi or HdmiPower()
         self._refresh_lock = threading.Lock()  # the service's threads refresh
+        self._settings_lock = threading.Lock()  # one change_settings at a time
         self._changing = threading.Event()  # set by the service: changing()
         self._commands: Commands | None = None
         self._commands_lock = threading.Lock()  # the WebUI and the bot ask
@@ -119,12 +122,33 @@ class Frame:
 
     # ------------------------------------------------------------ configuration
 
+    def saved_config(self) -> config_manager.ConfigManager:
+        """The configuration as it is in the file (:attr:`config` may have unsaved
+        changes of the WebUI)."""
+        return config_manager.ConfigManager(self.config_file, paths.CONFIG_FILE_DEFAULT)
+
+    def change_settings(self, values: Mapping[str, Choice]) -> Change:
+        """Check and save the new ``values`` of settings (all or nothing).
+
+        Raises :class:`~epiframe.config.changes.ChangeError` for wrong values and
+        :class:`UnsavedSettings` while the WebUI has unsaved changes (the reload
+        would drop them).
+        """
+        with self._settings_lock:
+            self.refresh()
+            if self.config.unsaved:
+                raise UnsavedSettings
+            config = self.saved_config()
+            done = change(config, values)
+            if done.changed:
+                config.save()
+                self.refresh()
+            return done
+
     def _load(self) -> None:
         self._config_time = last_modified(self.config_file)
         try:
-            self.config = config_manager.ConfigManager(
-                self.config_file, paths.CONFIG_FILE_DEFAULT
-            )
+            self.config = self.saved_config()
         except Exception as error:
             raise ConfigError(
                 f"Error loading {self.config_file} configuration file! {error}"
@@ -197,7 +221,7 @@ class Frame:
         the plugins' ``add_action`` runs once)."""
         with self._commands_lock:
             if self._commands is None:
-                commands = Commands(frame_commands(self))
+                commands = Commands([*frame_commands(self), *setting_commands(self)])
                 add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
                 self._commands = commands
             return self._commands

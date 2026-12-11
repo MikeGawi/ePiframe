@@ -19,6 +19,7 @@ from epiframe.update import UpdateError
 from epiframe.update.fetch import Fetched, Fetcher, Originals
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import Sources, drive_source, index_lock_file
+from epiframe.update.times import Step, StepTimes
 
 ATTEMPTS = 3  # photos tried when a file can't be retrieved
 # an empty index while the background indexing runs (e.g. the first start):
@@ -71,6 +72,17 @@ class PhotoUpdate:
 
     def run(self) -> None:
         """Do the update; raise ``UpdateError`` when it stops."""
+        times = StepTimes()
+        with times.measure(Step.GETTING):
+            photo, fetched = self._get()
+        with times.measure(Step.CONVERSION):
+            self.pipeline.prepare(fetched.path, photo)
+        times.log()
+        if self.mode is Mode.SHOW:
+            self.pipeline.show(self.pipeline.target)
+
+    def _get(self) -> tuple[Photo, Fetched]:
+        """Sync the sources, pick the next photo and get its file."""
         log.info("Checking sources...")
         self.sources.check()
         log.info("OK!")
@@ -84,9 +96,7 @@ class PhotoUpdate:
             self._multiplier(fetched)
             if self.mode is not Mode.NO_SKIP:
                 index.mark_shown(photo, selection)  # the next update goes on from it
-        self.pipeline.prepare(fetched.path, photo)
-        if self.mode is Mode.SHOW:
-            self.pipeline.show(self.pipeline.target)
+        return photo, fetched
 
     def _full_scans(self) -> AbstractContextManager[bool]:
         """Whether this update does due full scans: not the service's (its
