@@ -1,5 +1,5 @@
 """Changes of single configuration entries from outside the WebUI forms (the
-REST API).
+REST API, the Telegram bot).
 
 :func:`change` sets the new values in a configuration and checks them with the
 same rules as the forms (:class:`ConfigProperty`). All or nothing: with any
@@ -26,6 +26,14 @@ from epiframe.config.property import (
 from epiframe.config.secrets import HIDDEN, is_secret
 
 ON_OFF = ("0", "1")
+UNSAVED = "The settings have unsaved changes in the WebUI: save or discard them first."
+
+
+class UnsavedSettings(Exception):
+    """Somebody is changing the settings in the WebUI."""
+
+    def __init__(self) -> None:
+        super().__init__(UNSAVED)
 
 
 class ChangeError(ConfigError):

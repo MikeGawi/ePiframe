@@ -8,11 +8,10 @@ from dataclasses import dataclass, field
 from http import HTTPStatus
 
 from epiframe.config.base import ConfigBase
-from epiframe.config.changes import Change, ChangeError
+from epiframe.config.changes import Change, ChangeError, UnsavedSettings
 from epiframe.config.property import Choice
 from epiframe.config.secrets import shown_value
 from epiframe.core.audit import audit
-from epiframe.service.frame import UnsavedSettings
 from epiframe.web.actor import who
 from epiframe.web.api import ApiError, api, doc
 from epiframe.web.context import context
