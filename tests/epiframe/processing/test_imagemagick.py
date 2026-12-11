@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from pytest_mock import MockerFixture
 
 from epiframe.processing import imagemagick
@@ -19,6 +19,7 @@ from epiframe.processing.imagemagick import (
     ImageMagickError,
     Thumbnails,
     convert_arguments,
+    decoding_arguments,
 )
 from epiframe.processing.orientation import SafeMargins
 
@@ -31,7 +32,7 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
-        self.values = {"safe_margin_image": "0"} | values
+        self.values = {"safe_margin_image": "0", "auto_orientation": "0"} | values
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -43,6 +44,13 @@ class Config:
 def test_options() -> None:
     assert CONVERT_OPTIONS == ("1", "2", "3", "4", "5", "6")
     assert ROTATIONS == (90, 270)
+
+
+def dithered_once(arguments: list[str]) -> list[str]:
+    """The 1.x arguments with the change of 2.3: ``-type`` doesn't dither again."""
+    if "-type" in arguments:
+        arguments.insert(arguments.index("-type"), "+dither")
+    return arguments
 
 
 @pytest.mark.parametrize(
@@ -62,7 +70,7 @@ def test_arguments_match_1x(case: dict[str, Any]) -> None:
 
     binary, *expected = case["arguments"]
     assert binary == "bin"
-    assert arguments == expected
+    assert arguments == dithered_once(expected)
 
 
 def test_settings_from_config() -> None:
@@ -120,7 +128,7 @@ def test_four_gray_arguments(option: str, invert: bool) -> None:
         "white",
     ]
     end = arguments.index("-write")
-    assert arguments[end - 2 : end] == ["-type", "Palette"]
+    assert arguments[end - 3 : end] == ["+dither", "-type", "Palette"]
 
 
 def test_arguments_with_spaces_in_paths() -> None:
@@ -204,9 +212,13 @@ def test_warnings_are_not_errors(run: Any) -> None:
 @pytest.mark.parametrize(
     ("method", "output", "expected", "arguments"),
     [
-        ("size", "1200,960", (1200, 960), ["a.jpg[0]", "-format", "%w,%h", "info:"]),
+        (
+            "size",
+            "1200,960,TopLeft",
+            (1200, 960),
+            ["a.jpg[0]", "-format", "%w,%h,%[orientation]", "info:"],
+        ),
         ("image_format", "JPEG\n", "JPEG", ["a.jpg[0]", "-format", "%m", "info:"]),
-        ("comment", "hotword 3", "hotword 3", ["a.jpg", "-format", "%c", "info:"]),
         (
             "orientation",
             "6",
@@ -221,15 +233,86 @@ def test_info(
     run.return_value = completed(output)
 
     assert getattr(ImageMagick("convert"), method)("a.jpg") == expected
-    assert run.call_args.args[0] == ["convert", *arguments]
+    assert run.call_args.args[0] == ["convert", "-ping", *arguments]
 
 
-@pytest.mark.parametrize("output", ["", "x", "1,2,3", "a,b"])
+@pytest.mark.parametrize("output", ["", "x", "1,2", "1,2,3,4", "a,b,TopLeft"])
 def test_unknown_size(run: Any, output: str) -> None:
     run.return_value = completed(output)
 
     with pytest.raises(ImageMagickError, match=r"Unknown size of a\.jpg"):
         ImageMagick("convert").size("a.jpg")
+
+
+@pytest.mark.parametrize(
+    ("rotation", "sideways", "expected"),
+    [
+        (0, False, "800x480"),
+        (0, True, "480x800"),
+        (180, False, "800x480"),
+        (90, False, "480x800"),
+        (270, True, "800x480"),
+    ],
+)
+def test_jpeg_size_in_the_stored_orientation(
+    rotation: int, sideways: bool, expected: str
+) -> None:
+    settings = ConvertSettings(800, 480, rotation=rotation)
+
+    assert decoding_arguments(settings, sideways) == [
+        "-define",
+        f"jpeg:size={expected}",
+    ]
+
+
+def test_jpeg_size_covers_the_thumbnail() -> None:
+    arguments = decoding_arguments(ConvertSettings(212, 104))
+
+    assert arguments == ["-define", "jpeg:size=212x200"]
+
+
+@pytest.mark.parametrize(
+    ("output", "full", "expected", "calls"),
+    [
+        ("JPEG,hotword 3", "", "hotword 3", 1),
+        ("JPEG,", "", "", 1),
+        ("GIF,a, b", "", "a, b", 1),
+        ("PNG,", "hotword 3\n", "hotword 3", 2),
+    ],
+)
+def test_comment(run: Any, output: str, full: str, expected: str, calls: int) -> None:
+    run.side_effect = [completed(output), completed(full)]
+
+    assert ImageMagick("convert").comment("a.jpg") == expected
+    assert run.call_count == calls
+
+
+@pytest.mark.parametrize(
+    ("auto_orient", "orientation", "size", "sideways"),
+    [
+        (True, "RightTop", (960, 1200), True),
+        (True, "BottomRight", (1200, 960), False),
+        (False, "RightTop", (1200, 960), False),
+    ],
+)
+def test_convert_turned_photo(
+    run: Any,
+    auto_orient: bool,
+    orientation: str,
+    size: tuple[int, int],
+    sideways: bool,
+) -> None:
+    run.side_effect = [completed(f"1200,960,{orientation}"), completed()]
+    settings = ConvertSettings(800, 480, background="photo", auto_orient=auto_orient)
+
+    ImageMagick("convert").convert("a.jpg", "photo.bmp", settings)
+
+    arguments = run.call_args.args[0][1:]
+    assert arguments == [
+        *decoding_arguments(settings, sideways),
+        *convert_arguments("a.jpg[0]", "photo.bmp", settings, size),
+    ]
+    assert ("-auto-orient" in arguments) is auto_orient
 
 
 @pytest.mark.parametrize(
@@ -246,13 +329,14 @@ def test_auto_orient(run: Any, orientation: str, turned: bool) -> None:
 
 
 def test_convert(run: Any) -> None:
-    run.side_effect = [completed("1200,960"), completed()]
+    run.side_effect = [completed("1200,960,Undefined"), completed()]
     settings = ConvertSettings(800, 480)
 
     ImageMagick("convert").convert("a.jpg", "photo.bmp", settings)
 
     assert run.call_args.args[0] == [
         "convert",
+        *decoding_arguments(settings),
         *convert_arguments("a.jpg[0]", "photo.bmp", settings, (1200, 960)),
     ]
 
@@ -331,6 +415,65 @@ def test_real_comment_and_orientation(tmp_path: Path) -> None:
     assert magick.auto_orient(str(photo))
     assert magick.size(str(photo)) == (20, 40)
     assert not magick.auto_orient(str(photo))
+
+
+@needs_imagemagick
+def test_real_png_comment(tmp_path: Path) -> None:
+    photo = str(tmp_path / "a.png")
+    magick = ImageMagick(str(CONVERT))
+    magick.run(["-size", "8x8", "xc:red", "-set", "comment", "hotword 3", photo])
+
+    assert magick.comment(photo) == "hotword 3"
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("background", ["white", "crop", "photo"])
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_real_turned_photo(tmp_path: Path, background: str, rotation: int) -> None:
+    """A photo with an EXIF orientation = the same photo stored upright."""
+    upright = Image.linear_gradient("L").resize((1200, 1800)).convert("RGB")
+    upright.paste((200, 0, 0), (0, 0, 600, 400))
+    upright.save(tmp_path / "upright.png")
+    exif = Image.Exif()
+    exif[0x0112] = 8  # Orientation: shown 90 degrees counterclockwise
+    stored = upright.transpose(Image.Transpose.ROTATE_270)
+    stored.save(tmp_path / "turned.jpg", exif=exif, quality=95)
+    settings = ConvertSettings(
+        *(160, 96),
+        background=background,
+        rotation=rotation,
+        auto_orient=True,
+        bilevel=False,
+    )
+    converted = []
+    for name in ("upright.png", "turned.jpg"):
+        target = tmp_path / f"{name}.bmp"
+        ImageMagick(str(CONVERT)).convert(str(tmp_path / name), str(target), settings)
+        with Image.open(target) as image:
+            converted.append(image.convert("L"))
+
+    difference = ImageStat.Stat(ImageChops.difference(*converted)).mean[0]
+    assert difference < 4  # of 255: the JPEG is scaled while decoding
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("option", CONVERT_OPTIONS)
+@pytest.mark.parametrize("grays", [False, True])
+def test_real_colors_are_not_changed_by_the_single_dithering(
+    tmp_path: Path, option: str, grays: bool
+) -> None:
+    source = tmp_path / "gradient.png"
+    Image.linear_gradient("L").resize((160, 96)).convert("RGB").save(source)
+    settings = ConvertSettings(160, 96, option=option, bilevel=not grays, grays=grays)
+    once = convert_arguments(str(source), str(tmp_path / "1.bmp"), settings, (160, 96))
+    twice = [value.replace("1.bmp", "2.bmp") for value in once]
+    del twice[twice.index("-type") - 1]  # the last +dither
+    magick = ImageMagick(str(CONVERT))
+
+    magick.run(once)
+    magick.run(twice)
+
+    assert (tmp_path / "1.bmp").read_bytes() == (tmp_path / "2.bmp").read_bytes()
 
 
 def test_timeout_default() -> None:

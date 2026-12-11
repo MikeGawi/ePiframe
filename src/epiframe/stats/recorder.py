@@ -25,10 +25,11 @@ class Recorder:
         self._batch = batch
         self._pending: list[tuple[float, Sample]] = []
 
-    def record(self, now: float | None = None) -> None:
-        """Take a sample (at ``now``); write the batch when it is full."""
+    def record(self, extra: Sample | None = None, now: float | None = None) -> None:
+        """Take a sample (at ``now``) with the ``extra`` metrics measured since the
+        last one; write the batch when it is full."""
         moment = time.time() if now is None else now
-        self._pending.append((moment, self._sampler.sample()))
+        self._pending.append((moment, {**self._sampler.sample(), **(extra or {})}))
         if len(self._pending) >= self._batch:
             self.flush()
 
