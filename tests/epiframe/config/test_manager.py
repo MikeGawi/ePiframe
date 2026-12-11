@@ -92,6 +92,7 @@ def test_property_metadata(config_file: Path) -> None:
     assert rotation.type == PropertyType.INTEGER
     assert (rotation.dependency, rotation.dependency_value) == ("horizontal", "0")
     assert config.get_property("tty").dependency_value == "HDMI"
+    assert config.get_property("background_blur").dependency_values == ("photo", "auto")
     assert config.get_property("epaper_type").dependency_value == "SPI"
     assert config.get_property("use_web").reset_needed is True
     assert config.get_property("dark_theme").dependency == "use_web"

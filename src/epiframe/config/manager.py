@@ -183,7 +183,12 @@ def _image_settings() -> list[ConfigProperty]:
         ConfigProperty("colors_num", INTEGER, min_value=1, not_empty=False, **hdmi),
         ConfigProperty("invert_colors", BOOLEAN),
         ConfigProperty("background_color", possible=Background.values()),
-        ConfigProperty("background_blur", possible=Blur.values()),
+        ConfigProperty(
+            "background_blur",
+            dependency="background_color",
+            dependency_value=(Background.PHOTO, Background.AUTO),
+            possible=Blur.values(),
+        ),
         ConfigProperty("auto_orientation", BOOLEAN),
         ConfigProperty("horizontal", BOOLEAN),
         ConfigProperty("turned", BOOLEAN, dependency="horizontal"),
