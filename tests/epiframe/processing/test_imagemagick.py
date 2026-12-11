@@ -1,7 +1,9 @@
 import json
+import random
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from epiframe.processing.imagemagick import (
     ImageMagick,
     ImageMagickError,
     Thumbnails,
+    background_for,
     convert_arguments,
     decoding_arguments,
 )
@@ -25,7 +28,12 @@ from epiframe.processing.orientation import SafeMargins
 
 ASSETS = Path(__file__).with_name("assets")
 # convert commands of the 1.x ConvertManager for a matrix of settings
-CASES_1X: list[dict[str, Any]] = json.loads((ASSETS / "convert_1x.json").read_text())
+CASES_1X: list[dict[str, Any]] = [
+    case
+    for case in json.loads((ASSETS / "convert_1x.json").read_text())
+    # new in 2.3: the photo is cut before it is scaled, the smooth background
+    if case["config"]["background_color"].strip().lower() not in ("crop", "photo")
+]
 CONVERT = shutil.which("convert")
 needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagick")
 
@@ -71,6 +79,47 @@ def test_arguments_match_1x(case: dict[str, Any]) -> None:
     binary, *expected = case["arguments"]
     assert binary == "bin"
     assert arguments == dithered_once(expected)
+
+
+@pytest.mark.parametrize(
+    ("size", "rotation", "expected"),
+    [
+        ((4608, 3072), 0, "crop"),  # 3:2 on 5:3: 10 % is cut off
+        ((7360, 4912), 0, "crop"),  # nearly 3:2
+        ((1920, 1080), 0, "crop"),
+        ((4608, 3456), 0, "photo"),  # 4:3: 20 %
+        ((3072, 4608), 0, "photo"),
+        ((3072, 4608), 90, "crop"),  # a vertical photo on a vertical frame
+        ((4608, 3072), 270, "photo"),
+        ((4608, 3072), 180, "crop"),
+        ((3000, 1000), 0, "photo"),  # a panorama
+    ],
+)
+def test_automatic_background(
+    size: tuple[int, int], rotation: int, expected: str
+) -> None:
+    settings = ConvertSettings(800, 480, background="auto", rotation=rotation)
+
+    assert background_for(settings, size) == expected
+    arguments = convert_arguments("in", "out", settings, size)
+    assert arguments == convert_arguments(
+        "in", "out", replace(settings, background=expected), size
+    )
+
+
+def test_crop_before_scaling() -> None:
+    arguments = convert_arguments(
+        "in", "out", ConvertSettings(800, 480, background="crop"), (3000, 3000)
+    )
+
+    start = arguments.index("-crop")
+    assert arguments[start : start + 5] == [
+        "-crop",
+        "100.000%x60.000%+0+0",
+        "+repage",
+        "-resize",
+        "800x480!",
+    ]
 
 
 def test_settings_from_config() -> None:
@@ -424,6 +473,51 @@ def test_real_png_comment(tmp_path: Path) -> None:
     magick.run(["-size", "8x8", "xc:red", "-set", "comment", "hotword 3", photo])
 
     assert magick.comment(photo) == "hotword 3"
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("background", ["crop", "photo"])
+@pytest.mark.parametrize("rotation", [90, 270])
+@pytest.mark.parametrize("size", [(600, 200), (200, 600)])
+def test_real_background_of_a_vertical_frame(
+    tmp_path: Path, size: tuple[int, int], rotation: int, background: str
+) -> None:
+    """A photo turned for a vertical frame = the same photo turned before."""
+    photo = Image.linear_gradient("L").resize(size).convert("RGB")
+    photo.paste((250, 250, 250), (40, 40, 140, 90))
+    photo.save(tmp_path / "photo.png")
+    # ImageMagick turns clockwise, Pillow counterclockwise
+    photo.rotate(-rotation, expand=True).save(tmp_path / "turned.png")
+    settings = ConvertSettings(160, 96, background=background, bilevel=False)
+    converted = []
+    for name, degrees in (("photo.png", rotation), ("turned.png", 0)):
+        target = tmp_path / f"{name}.bmp"
+        ImageMagick(str(CONVERT)).convert(
+            str(tmp_path / name), str(target), replace(settings, rotation=degrees)
+        )
+        with Image.open(target) as image:
+            assert image.size == (160, 96)
+            converted.append(image.convert("L"))
+
+    assert ImageStat.Stat(ImageChops.difference(*converted)).mean[0] < 2
+
+
+@needs_imagemagick
+def test_real_blurred_background_has_no_steps(tmp_path: Path) -> None:
+    """Next to the photo the background changes slowly (1.x: visible squares)."""
+    source = tmp_path / "photo.png"
+    noise = random.Random(1).randbytes(200 * 600)  # noqa: S311
+    Image.frombytes("L", (200, 600), noise).convert("RGB").save(source)
+    settings = ConvertSettings(160, 96, background="photo", bilevel=False)
+
+    ImageMagick(str(CONVERT)).convert(str(source), str(tmp_path / "a.bmp"), settings)
+
+    with Image.open(tmp_path / "a.bmp") as image:
+        side = image.convert("L").crop((0, 0, 60, 96))
+    moved = ImageChops.offset(side, 1, 0).crop((1, 0, 60, 96))
+    steps = ImageChops.difference(side.crop((1, 0, 60, 96)), moved)
+    # 9-19 for such photos, more than 100 with squares
+    assert steps.histogram()[30:] == [0] * 226
 
 
 @needs_imagemagick

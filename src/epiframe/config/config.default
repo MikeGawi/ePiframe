@@ -322,7 +322,8 @@ colors_num=
 invert_colors=0
 
 # What fills the display when the photo has another shape: white, black, crop
-# (resize and cut the middle) or photo (a blurred copy of the photo, takes longer).
+# (resize and cut the middle), photo (a blurred copy of the photo) or auto (crop
+# when it cuts off at most 10% of the photo, otherwise photo).
 # Default: white
 background_color=white
 

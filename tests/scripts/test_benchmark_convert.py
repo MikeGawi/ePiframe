@@ -108,9 +108,9 @@ def test_real_conversions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         ]
     )
 
-    assert "idea: smooth photo" in capsys.readouterr().out
+    assert "convert, background photo" in capsys.readouterr().out
     pictures = sorted((output / "photo").glob("*.bmp"))
-    assert len(pictures) >= 11
+    assert len(pictures) >= 10
     for picture in pictures:
         with Image.open(picture) as image:
             assert (image.size, image.mode) == ((80, 48), "1"), picture.name

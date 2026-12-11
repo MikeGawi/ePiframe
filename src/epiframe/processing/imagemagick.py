@@ -32,6 +32,8 @@ TIMEOUT = 600  # seconds; a big RAW photo takes minutes on a Raspberry Pi Zero
 THUMBNAIL = (200, 120)
 THUMBNAIL_SIZE = f"{THUMBNAIL[0]}x{THUMBNAIL[1]}"
 ROTATIONS = (90, 270)
+AUTO_CUT = 10  # percent of the photo the automatic background may cut off
+BLUR_WIDTH = 24  # pixels of the tiny copy that becomes the blurred background
 TURNED = 180  # horizontal frame mounted upside down
 # EXIF orientations that need no turning ("1" = top left, "" = none)
 UPRIGHT = ("", "1", "Undefined")
@@ -131,9 +133,9 @@ class ConvertSettings:
 
     @property
     def fill(self) -> str:
-        """Color of the empty area (none is left by a photo background or a crop)."""
-        filled = self.background in (Background.PHOTO, Background.CROP)
-        return Background.WHITE if filled else self.background
+        """Color of the empty area (only a color background leaves one)."""
+        colors = (Background.WHITE, Background.BLACK)
+        return self.background if self.background in colors else Background.WHITE
 
 
 def _image_margins(config: Settings) -> SafeMargins:
@@ -185,30 +187,53 @@ def _upright(settings: ConvertSettings) -> list[str]:
     return ["-auto-orient"] if settings.auto_orient else []
 
 
+def _covering(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
+    """Cut the middle of the photo with the proportions of the display (in percent:
+    a JPEG is decoded smaller than ``original``)."""
+    ratio = _proportions(settings, original)
+    width, height = min(100 / ratio, 100), min(100 * ratio, 100)
+    area = f"{width:.3f}%x{height:.3f}%+0+0"
+    return ["-gravity", "center", "-crop", area, "+repage"]
+
+
+def _proportions(settings: ConvertSettings, original: tuple[int, int]) -> float:
+    """The photo's width / height compared with the display's: 1 = the same, more =
+    the photo is wider."""
+    width, height = original
+    if settings.rotation in ROTATIONS:
+        width, height = height, width
+    return (width * settings.height) / (height * settings.width)
+
+
+def background_for(settings: ConvertSettings, original: tuple[int, int]) -> str:
+    """The background of the photo of the size ``original``: ``auto`` is a crop for
+    a photo that loses little of its picture, else the blurred photo."""
+    if settings.background != Background.AUTO:
+        return settings.background
+    ratio = _proportions(settings, original)
+    cut = 100 - round(100 * min(ratio, 1 / ratio))
+    return Background.CROP if cut <= AUTO_CUT else Background.PHOTO
+
+
 def _scaling(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
     """Scaling to the display size; the empty area depends on the background."""
-    width, height = settings.width, settings.height
-    if settings.background == Background.CROP:
-        return [
-            "-resize",
-            f"{settings.size}^",
-            "-gravity",
-            "Center",
-            "-extent",
-            settings.size,
-        ]
-    if settings.background != Background.PHOTO:
-        return ["-sample", settings.size]
-    # Don't use blur, it kills a Raspberry Pi Zero: sampling down and scaling up
-    # blurs the photo for the background ~10x faster.
-    aspect_ratio = original[0] / original[1]
-    background_height = max(int(width / aspect_ratio), height)
+    background = background_for(settings, original)
+    if background == Background.CROP:
+        # cut first: the parts that aren't shown don't have to be scaled
+        return [*_covering(settings, original), "-resize", f"{settings.size}!"]
+    scaled = ["-sample", settings.size]
+    if background != Background.PHOTO:
+        return scaled
+    # Don't use blur, it kills a Raspberry Pi Zero: a tiny copy scaled up with a
+    # smooth filter looks the same, whatever the size and the shape of the photo.
+    tiny = (
+        f"{BLUR_WIDTH}x{max(round(BLUR_WIDTH * settings.height / settings.width), 1)}"
+    )
     return [
-        *("(", "-clone", "0", "-gravity", "center", "-sample", f"x{background_height}"),
-        *("-scale", f"{round(aspect_ratio * 10.0, 2)}%"),
-        *("-resize", f"{width}x{background_height}^", "-crop", f"{width}x+0+0"),
-        *("+repage", ")", "(", "-clone", "0", "-sample", settings.size, ")"),
-        *("-delete", "0", "-gravity", "center", "-compose", "over", "-composite"),
+        *(*scaled, "(", "+clone", *_covering(settings, original)),
+        *("-scale", f"{tiny}!", "-filter", "Spline", "-resize", f"{settings.size}!"),
+        *("+filter", ")", "+swap", "-gravity", "center"),
+        *("-compose", "over", "-composite"),
     ]
 
 

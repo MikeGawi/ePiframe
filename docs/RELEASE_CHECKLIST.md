@@ -130,6 +130,8 @@ HDMI:
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
 - [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
       the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
+- [ ] `background_color=photo`: a smooth blurred background around a vertical and a 4:3 photo; `auto`: a 3:2 photo
+      fills the display, a vertical one has the blurred background; the same on a vertical frame (`horizontal=0`)
 - [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
       display and the whole change; the log has the `Times:` line of each change
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`

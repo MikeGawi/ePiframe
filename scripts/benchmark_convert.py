@@ -46,8 +46,6 @@ print(time.perf_counter() - started, usage.ru_maxrss)
 sys.exit(os.waitstatus_to_exitcode(status) != 0)
 """
 BACKGROUNDS = ("white", "crop", "photo")
-BLUR = "32x20"  # the tiny picture scaled up to the blurred background
-DITHER = ("-dither", "FloydSteinberg", "-remap", "pattern:gray50", "-type", "bilevel")
 
 
 @dataclass(frozen=True)
@@ -114,26 +112,6 @@ def conversions(
     ]
 
 
-def smooth_background(
-    photo: str, size: str, folder: Path, threads: Sequence[int]
-) -> list[Step]:
-    """The candidate conversion: hinted decode, ``-resize``, a smooth background."""
-    return [
-        Step(
-            f"idea: smooth photo, {count} thr.",
-            [
-                *("-limit", "thread", str(count), "-define", f"jpeg:size={size}"),
-                *(photo, "-auto-orient", "(", "-clone", "0", "-thumbnail", f"{BLUR}^"),
-                *("-gravity", "center", "-extent", BLUR, "-filter", "Gaussian"),
-                *("-resize", f"{size}!", ")", "(", "-clone", "0", "-resize", size),
-                *(")", "-delete", "0", "-gravity", "center", "-compose", "over"),
-                *("-composite", *DITHER, str(folder / f"photo-smooth-{count}.bmp")),
-            ],
-        )
-        for count in threads
-    ]
-
-
 def presets(picture: str, settings: ConvertSettings, folder: Path) -> list[Step]:
     """Every black & white preset on ``picture`` that has the display's size."""
     return [
@@ -175,9 +153,6 @@ def benchmark(
     steps = [
         *decoding(source, settings.size),
         *conversions(source, settings, original, folder),
-        *smooth_background(
-            source, settings.size, folder, sorted({1, os.cpu_count() or 1})
-        ),
         *presets(str(picture), settings, folder),
     ]
     results = [measure(step, magick.binary, runs) for step in steps]
