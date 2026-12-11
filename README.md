@@ -25,8 +25,9 @@ from a web interface, a Telegram bot or a REST API.
 * **Photo preparation** with [ImageMagick](https://imagemagick.org/): six black-and-white / color conversion
   presets, limited palettes, color inversion, background colors, automatic orientation, normalization, gamma,
   brightness and contrast, vertical or horizontal frames.
-* **Scheduling:** change the photo every N minutes, show some photos longer (a *hot word* in the photo
-  comment or description), off hours per day of the week with HDMI display power control.
+* **Scheduling:** change the photo every N minutes or at fixed times (e.g. every morning), show some photos
+  longer (a *hot word* in the photo comment or description), hold a photo, off hours per day of the week (also
+  by the sunrise and sunset) with HDMI display power control.
 * **Selection:** random (every photo once per cycle, never the same one twice in a row), newest or oldest first,
   filters by date and number of photos.
 * **Weather stamp** from [OpenWeather](https://openweathermap.org/api).
@@ -34,6 +35,10 @@ from a web interface, a Telegram bot or a REST API.
   * a web interface with live status, logs, statistics charts, all settings with their help texts, tools,
     diagnostics and plugin pages, in a light and a dark theme;
   * a Telegram bot (next photo, current photo, send a photo to show it, and more), limited to your chats;
+  * [Home Assistant](INSTALL.md#home-assistant): the frame appears by itself through an MQTT broker, with its state
+    and buttons;
+  * care for the e-Paper panel: [nightly cleaning, refresh counter, clearing for storage](INSTALL.md#e-paper-care);
+  * push buttons on the frame, with any display ([which pins](INSTALL.md#which-pins));
   * a REST API with API keys and a generated [OpenAPI](https://www.openapis.org/) document, browsable in the web
     interface;
   * the `epiframe` command line.
@@ -160,4 +165,4 @@ Bug reports (with the [support bundle](INSTALL.md#support-bundle)) go to
 
 This project uses:
 
-[Official Waveshare e-Paper libraries](https://github.com/waveshare/e-Paper) :white_small_square: [Official Pimoroni e-Paper libraries](https://github.com/pimoroni/inky) :white_small_square: [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) :white_small_square: [ImageMagick](https://imagemagick.org/) :white_small_square: [Pillow](https://python-pillow.github.io/) :white_small_square: [Google Drive API](https://developers.google.com/workspace/drive/api) :white_small_square: [OpenWeather API](https://openweathermap.org/api) :white_small_square: [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI) :white_small_square: [Requests](https://requests.readthedocs.io/) :white_small_square: [SQLite](https://www.sqlite.org) :white_small_square: [Flask](https://flask.palletsprojects.com/) :white_small_square: [Flask-Login](https://flask-login.readthedocs.io/) :white_small_square: [Flask-WTF](https://flask-wtf.readthedocs.io/) :white_small_square: [WTForms](https://wtforms.readthedocs.io/) :white_small_square: [htmx](https://htmx.org/) :white_small_square: [Bootstrap](https://getbootstrap.com/) :white_small_square: [Bootstrap Icons](https://icons.getbootstrap.com/) :white_small_square: [Inter](https://rsms.me/inter/) :white_small_square: [JetBrains Mono](https://www.jetbrains.com/lp/mono/) :white_small_square: [RapiDoc](https://rapidocweb.com/) :white_small_square: [jQuery](https://jquery.com/) :white_small_square: [uPlot](https://github.com/leeoniya/uPlot) :white_small_square: [uv](https://docs.astral.sh/uv/) :white_small_square: [Zensical](https://zensical.org/) :white_small_square: [Mermaid](https://mermaid.js.org/) :white_small_square: [archify](https://github.com/tt-a1i/archify)
+[Official Waveshare e-Paper libraries](https://github.com/waveshare/e-Paper) :white_small_square: [Official Pimoroni e-Paper libraries](https://github.com/pimoroni/inky) :white_small_square: [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) :white_small_square: [ImageMagick](https://imagemagick.org/) :white_small_square: [Pillow](https://python-pillow.github.io/) :white_small_square: [Google Drive API](https://developers.google.com/workspace/drive/api) :white_small_square: [OpenWeather API](https://openweathermap.org/api) :white_small_square: [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI) :white_small_square: [Eclipse Paho MQTT](https://github.com/eclipse-paho/paho.mqtt.python) :white_small_square: [Requests](https://requests.readthedocs.io/) :white_small_square: [SQLite](https://www.sqlite.org) :white_small_square: [Flask](https://flask.palletsprojects.com/) :white_small_square: [Flask-Login](https://flask-login.readthedocs.io/) :white_small_square: [Flask-WTF](https://flask-wtf.readthedocs.io/) :white_small_square: [WTForms](https://wtforms.readthedocs.io/) :white_small_square: [htmx](https://htmx.org/) :white_small_square: [Bootstrap](https://getbootstrap.com/) :white_small_square: [Bootstrap Icons](https://icons.getbootstrap.com/) :white_small_square: [Inter](https://rsms.me/inter/) :white_small_square: [JetBrains Mono](https://www.jetbrains.com/lp/mono/) :white_small_square: [RapiDoc](https://rapidocweb.com/) :white_small_square: [jQuery](https://jquery.com/) :white_small_square: [uPlot](https://github.com/leeoniya/uPlot) :white_small_square: [uv](https://docs.astral.sh/uv/) :white_small_square: [Zensical](https://zensical.org/) :white_small_square: [Mermaid](https://mermaid.js.org/) :white_small_square: [archify](https://github.com/tt-a1i/archify)

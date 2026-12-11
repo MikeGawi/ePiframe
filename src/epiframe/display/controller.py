@@ -19,6 +19,11 @@ state file; ``display_shown.png`` is the image on the panel now). Every
 ends the busy icon and the error; the other icons are drawn on it before its
 full refresh (also on displays without the partial refresh).
 
+Care for an e-Paper panel: :meth:`DisplayController.clean` shows black, white and
+then the photo again (it clears the ghosting), :meth:`DisplayController.clear`
+leaves the panel white (for storage). The state also counts all refreshes of the
+panel (``epiframe panel``).
+
 The state (refresh counters, icons) is kept in
 :data:`epiframe.config.paths.DISPLAY_STATE_FILE`, so it is shared by the
 processes and survives restarts.
@@ -51,6 +56,7 @@ from epiframe.display.system import spi_enabled
 # longer one hangs (e.g. a disconnected panel never stops being busy)
 LOCK_TIMEOUT = 300
 LOCK_POLL = 0.5  # seconds between the attempts to take the lock
+NOT_EPAPER = "Only an e-Paper display can be cleaned!"
 NO_SPI = "SPI is not enabled! The e-Paper display needs it (raspi-config)."
 
 log = get_logger("display")
@@ -60,6 +66,8 @@ DisplayFactory = Callable[[ValueSource, bool], Display]
 FRAME_FILE = "display_frame.png"  # the last photo, without icons
 SHOWN_FILE = "display_shown.png"  # the image on the panel
 NEXT_FILE = "display_next.png"  # the image of the last partial refresh
+BLANK_FILE = "display_blank.png"  # the black and white images of a cleaning
+CLEANING = ("black", "white")
 # a new photo ends these (the update is over and didn't fail)
 ENDED_BY_PHOTO = frozenset({Icon.BUSY, Icon.ERROR})
 
@@ -101,6 +109,10 @@ def _acquire(descriptor: int, timeout: float, poll: float) -> None:
         time.sleep(poll)
 
 
+# the fields of DisplayState about the panel itself
+PANEL_COUNTERS = ("full_total", "partial_total", "counted_from", "cleaned")
+
+
 @dataclass
 class DisplayState:
     """What the controller remembers between refreshes."""
@@ -109,6 +121,18 @@ class DisplayState:
     partial_refreshes: int = 0  # since the last full refresh
     icons: frozenset[Icon] = frozenset()  # turned on (shown if enabled)
     shown: frozenset[Icon] = frozenset()  # on the panel
+    # all refreshes of the e-Paper panel since ``counted_from`` (Unix times, 0:
+    # not yet), and its last cleaning
+    full_total: int = 0
+    partial_total: int = 0
+    counted_from: int = 0
+    cleaned: int = 0
+
+    def count(self, full: int = 0, partial: int = 0) -> None:
+        """Add refreshes of the panel to its counters."""
+        self.counted_from = self.counted_from or int(time.time())
+        self.full_total += full
+        self.partial_total += partial
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "DisplayState":
@@ -117,6 +141,7 @@ class DisplayState:
             partial_refreshes=_count(data.get("partial_refreshes")),
             icons=_icons(data.get("icons")),
             shown=_icons(data.get("shown")),
+            **{name: _count(data.get(name)) for name in PANEL_COUNTERS},
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -125,6 +150,7 @@ class DisplayState:
             "partial_refreshes": self.partial_refreshes,
             "icons": sorted(self.icons),
             "shown": sorted(self.shown),
+            **{name: getattr(self, name) for name in PANEL_COUNTERS},
         }
 
 
@@ -204,6 +230,30 @@ class DisplayController:
             self._refresh(config, file)
         log.info("Success!")  # a hung refresh shows as a missing line
 
+    def clean(self, file: Path | None) -> None:
+        """Clear the ghosting of an e-Paper panel: show black, white and then the
+        image ``file`` (``None``: stay white)."""
+        config = self.settings()
+        self._check_epaper(config)
+        log.info("Cleaning the display...")
+        with display_lock(self.lock_file or paths.DISPLAY_LOCK_FILE):
+            self._blank(config)
+            if file is not None:
+                self._show_photo(config, file, self.state.read(), fast=False)
+        log.info("Success!")
+
+    def clear(self) -> None:
+        """Leave an e-Paper panel white (black first: no trace of the photo)."""
+        self.clean(None)
+
+    def reset_counters(self) -> None:
+        """Count the refreshes from zero (a new panel)."""
+        with display_lock(self.lock_file or paths.DISPLAY_LOCK_FILE):
+            state = self.state.read()
+            state.full_total = state.partial_total = state.cleaned = 0
+            state.counted_from = int(time.time())
+            self.state.save(state)
+
     def change_icons(
         self,
         on: Collection[Icon] = (),
@@ -231,13 +281,47 @@ class DisplayController:
         if not DisplayType.is_hdmi(config.get("display_type")) and not self.spi_check():
             raise DisplayError(NO_SPI)
 
+    def _check_epaper(self, config: ValueSource) -> None:
+        if DisplayType.is_hdmi(config.get("display_type")):
+            raise DisplayError(NOT_EPAPER)
+        self._check_spi(config)
+
+    # ---------------------------------------------------------------- cleaning
+
+    def _blank(self, config: ValueSource) -> None:
+        """Show black and then white on the whole panel."""
+        state = self.state.read()
+        # the photo is gone: no status icon may bring it back
+        for name in (FRAME_FILE, SHOWN_FILE):
+            self._file(name).unlink(missing_ok=True)
+        state.shown = frozenset()
+        state.fast_refreshes = state.partial_refreshes = 0
+        display = self.factory(config, False)
+        size = (config.getint("image_width"), config.getint("image_height"))
+        blank = self._file(BLANK_FILE)
+        try:
+            for color in CLEANING:
+                Image.new("RGB", size, color).save(blank)
+                display.show(blank)
+                state.count(full=display.refreshes)
+            state.cleaned = int(time.time())
+        finally:
+            blank.unlink(missing_ok=True)
+            self.state.save(state)
+
     # ----------------------------------------------------------- full refresh
 
     def _refresh(self, config: ValueSource, file: Path) -> None:
         state = self.state.read()
         state.icons -= ENDED_BY_PHOTO
+        self._show_photo(
+            config, file, state, fast=fast_now(config, state.fast_refreshes)
+        )
+
+    def _show_photo(
+        self, config: ValueSource, file: Path, state: DisplayState, *, fast: bool
+    ) -> None:
         icons = IconSettings.from_config(config)
-        fast = fast_now(config, state.fast_refreshes)
         display = self.factory(config, fast)
         wanted = state.icons & icons.enabled
         display.show(self._with_icons(file, icons, wanted))
@@ -246,6 +330,16 @@ class DisplayController:
         state.fast_refreshes = state.fast_refreshes + 1 if fast else 0
         state.partial_refreshes = 0
         state.shown = wanted
+        if not DisplayType.is_hdmi(config.get("display_type")):
+            state.count(full=display.refreshes)
+        self.state.save(state)
+
+    def _next_is_full(self, limit: int) -> None:
+        """Save that the next icon change is a full refresh: it stays so when this
+        partial one fails or its hung process is killed (the panel may then differ
+        from the image it is compared with)."""
+        state = self.state.read()
+        state.partial_refreshes = limit
         self.state.save(state)
 
     def _with_icons(
@@ -296,17 +390,24 @@ class DisplayController:
         shutil.copyfile(following, shown)
         state.shown = wanted
 
-    @staticmethod
     def _update(
+        self,
         display: Display,
         config: ValueSource,
         state: DisplayState,
         following: Path,
         shown: Path,
     ) -> None:
-        if state.partial_refreshes >= config.getint("max_partial_refreshes"):
+        full = partial = 0
+        limit = config.getint("max_partial_refreshes")
+        if state.partial_refreshes >= limit:
             display.show(following)  # clears the ghosting of the partial ones
             state.partial_refreshes = state.fast_refreshes = 0
+            full = display.refreshes
         else:
+            self._next_is_full(limit)
             display.show_partial(following, shown)
             state.partial_refreshes += 1
+            partial = 1
+        if not DisplayType.is_hdmi(config.get("display_type")):
+            state.count(full, partial)

@@ -108,6 +108,7 @@ class PimoroniDisplay:
     """Shows photos on a Pimoroni Inky panel."""
 
     capabilities = frozenset({Capability.FULL})
+    refreshes = 1
 
     def __init__(
         self,

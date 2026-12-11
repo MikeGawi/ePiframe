@@ -49,6 +49,7 @@ class HdmiDisplay:
 
     # a "partial refresh" (the status icons) is a new image like any other
     capabilities = frozenset({Capability.FULL, Capability.PARTIAL})
+    refreshes = 1
 
     def __init__(self, viewer: str, tty: int):
         self._viewer = viewer

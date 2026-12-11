@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ from epiframe.display.base import Capability, Display, DisplayError
 from epiframe.display.controller import (
     FRAME_FILE,
     NO_SPI,
+    NOT_EPAPER,
     SHOWN_FILE,
     DisplayController,
     DisplayState,
@@ -44,6 +46,8 @@ class Config:
             "icons_position": "1",
             "icons_size": "16",
             "max_partial_refreshes": "3",
+            "image_width": "120",
+            "image_height": "60",
             "horizontal": "1",
             "turned": "0",
             "rotation": "90",
@@ -78,6 +82,7 @@ def state_file(tmp_path: Path) -> Path:
 @pytest.fixture
 def display() -> MagicMock:
     mock: MagicMock = create_autospec(Display, instance=True)
+    mock.refreshes = 1
     mock.capabilities = frozenset({Capability.FULL, Capability.FAST_FULL})
     return mock
 
@@ -187,6 +192,7 @@ def test_default_files(
     controller = DisplayController(
         lambda: config, factory=lambda settings, fast: display, spi_check=lambda: True
     )
+    monkeypatch.setattr(time, "time", lambda: 1_700_000_000.5)
     controller.show(Path("photo.bmp"))
 
     assert (tmp_path / "default.lock").exists()
@@ -195,6 +201,10 @@ def test_default_files(
         "partial_refreshes": 0,
         "icons": [],
         "shown": [],
+        "full_total": 1,
+        "partial_total": 0,
+        "counted_from": 1_700_000_000,
+        "cleaned": 0,
     }
 
 
@@ -604,3 +614,131 @@ def test_failed_partial_refresh(
     assert image_of(state_file.with_name(SHOWN_FILE)) == before
     assert not state_file.with_name("display_next.png").exists()
     assert StateFile(state_file).read().shown == set()
+
+    # the panel may differ from the kept image now: the next change is a full one
+    partial_display.reset_mock(side_effect=True)
+    controller.change_icons(on=[Icon.BUSY])
+    partial_display.show.assert_called_once()
+    partial_display.show_partial.assert_not_called()
+    assert StateFile(state_file).read().partial_refreshes == 0
+
+
+# ---------------------------------------------------- cleaning and the counters
+
+
+def test_clean_and_show_the_photo_again(
+    make_controller: MakeController,
+    display: MagicMock,
+    photo: Path,
+    state_file: Path,
+    fast_requests: list[bool],
+) -> None:
+    shown: list[tuple[tuple[int, int], object]] = []
+
+    def show(path: Path) -> None:
+        with Image.open(path) as image:
+            shown.append((image.size, image.convert("RGB").getcolors()))
+
+    display.show.side_effect = show
+    controller = make_controller(fast_refresh="1", error_icon="1")
+    state_file.parent.mkdir()
+    StateFile(state_file).save(
+        DisplayState(fast_refreshes=1, icons=frozenset({Icon.ERROR}))
+    )
+
+    controller.clean(photo)
+
+    black, white, again = shown
+    assert black == ((120, 60), [(7200, (0, 0, 0))])
+    assert white == ((120, 60), [(7200, (255, 255, 255))])
+    assert again[0] == (120, 60)
+    assert len(again[1]) == 2  # type: ignore[arg-type]  # with the error icon
+    assert fast_requests == [False, False]  # the standard refresh
+    state = StateFile(state_file).read()
+    assert (state.full_total, state.partial_total, state.fast_refreshes) == (3, 0, 0)
+    assert state.icons == state.shown == {Icon.ERROR}  # the error isn't over
+    assert state.cleaned >= state.counted_from > 0
+    assert not (state_file.parent / "display_blank.png").exists()
+
+
+def test_clear_leaves_no_photo_for_the_icons(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+) -> None:
+    controller = make_controller(**ICONS_ON)
+    controller.show(photo)
+    partial_display.reset_mock()
+
+    controller.clear()
+    controller.change_icons(on=(Icon.OFFLINE,))  # e.g. while the frame powers off
+
+    assert partial_display.show.call_count == 2
+    partial_display.show_partial.assert_not_called()
+
+
+def test_failed_cleaning_counts_the_refreshes_done(
+    make_controller: MakeController, display: MagicMock, photo: Path, state_file: Path
+) -> None:
+    display.refreshes = 2
+    display.show.side_effect = [None, OSError("SPI")]
+
+    with pytest.raises(OSError, match="SPI"):
+        make_controller().clean(photo)
+
+    state = StateFile(state_file).read()
+    assert (state.full_total, state.cleaned) == (2, 0)
+    assert not (state_file.parent / "display_blank.png").exists()
+
+
+@pytest.mark.parametrize(
+    ("display_type", "spi", "message"),
+    [("HDMI", True, NOT_EPAPER), ("SPI", False, NO_SPI)],
+)
+def test_no_cleaning(
+    display_type: str,
+    spi: bool,
+    message: str,
+    make_controller: MakeController,
+    display: MagicMock,
+) -> None:
+    with pytest.raises(DisplayError, match=re.escape(message)):
+        make_controller(display_type, spi=spi).clear()
+
+    display.show.assert_not_called()
+
+
+def test_panel_refreshes_are_counted(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+) -> None:
+    controller = make_controller(**ICONS_ON, max_partial_refreshes="1")
+    controller.show(photo)
+    controller.change_icons(on=(Icon.BUSY,))  # partial
+    controller.change_icons(off=(Icon.BUSY,))  # the limit: full
+
+    state = StateFile(state_file).read()
+    assert (state.full_total, state.partial_total) == (2, 1)
+
+    controller.reset_counters()
+
+    new = StateFile(state_file).read()
+    assert (new.full_total, new.partial_total, new.cleaned) == (0, 0, 0)
+    assert new.counted_from >= state.counted_from
+
+
+def test_hdmi_refreshes_are_not_counted(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+) -> None:
+    controller = make_controller("HDMI", **ICONS_ON)
+    controller.show(photo)
+    controller.change_icons(on=(Icon.BUSY,))
+
+    state = StateFile(state_file).read()
+    assert (state.full_total, state.partial_total, state.counted_from) == (0, 0, 0)

@@ -11,7 +11,7 @@ The service's threads share one frame.
 import glob
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from enum import Enum
@@ -19,21 +19,28 @@ from pathlib import Path
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
-from epiframe.config.property import ConfigError
+from epiframe.config.changes import Change, UnsavedSettings, change
+from epiframe.config.property import Choice, ConfigError
 from epiframe.core import system
 from epiframe.core.files import last_modified
 from epiframe.core.interval import IntervalMultiplier
+from epiframe.core.pidfile import holder_runs
+from epiframe.core.rhythm import AtTimes, ByInterval, Rhythm, local, parse_times
 from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
+from epiframe.service.setting_commands import setting_commands
+from epiframe.service.timetable import Timetable
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
 IDLE = "Idle"
-NEVER = "never (no start time is set in start_times)"
+NEVER = "never (check start_times, stop_times and change_times)"
 CHANGING = "now (changing the photo)"
+HELD = "on hold (until it is resumed)"
+ON_HOLD = " (on hold)"
 
 
 class Trigger(Enum):
@@ -49,16 +56,26 @@ class Trigger(Enum):
         return tuple(self.value)
 
 
-TriggerHandler = Callable[[Trigger], None]
+class Care(Enum):
+    """Care for the display (the photo doesn't change)."""
+
+    CLEAN = "clean"  # clear the ghosting, then the same photo again
+    SHOW = "show"  # the same photo again (an HDMI screen forgets it at a restart)
+    STORAGE = "storage"  # leave the panel white and power off
+
+
+class Wake(Enum):
+    """The scheduler looks at the timetable now (not only once a minute)."""
+
+    CHECK = "check"
+
+
+Request = Trigger | Care | Wake
+TriggerHandler = Callable[[Request], None]
 
 
 def _now() -> datetime:
     return datetime.now().astimezone()
-
-
-def _local(moment: datetime) -> datetime:
-    """``moment`` as a naive local time (what :class:`WeeklySchedule` uses)."""
-    return moment.astimezone().replace(tzinfo=None)
 
 
 def timestamp_text(moment: datetime) -> str:
@@ -74,16 +91,19 @@ def _period_text(delta: timedelta) -> str:
     return " ".join(["in", *parts, f"{minutes} mins {seconds} secs"])
 
 
-def next_update_text(when: datetime | None, now: datetime) -> str:
+def next_update_text(
+    when: datetime | None, now: datetime, *, held: bool = False
+) -> str:
     """``at 12:00:00`` (another day: ``2026-11-25 at 12:00:00``) and, on a second
     line, ``in 1 hours 5 mins 0 secs`` (as 1.x); :data:`CHANGING` once the time
     has come (the next time is set when the photo change has ended, which takes
-    about a minute on a Pi Zero)."""
+    about a minute on a Pi Zero). ``held``: the photo is on hold."""
     if when is None:
-        return NEVER
-    same_day = _local(when).date() == _local(now).date()
+        return HELD if held else NEVER
+    same_day = local(when).date() == local(now).date()
     time = when.strftime("at %H:%M:%S") if same_day else timestamp_text(when)
-    return f"{time}\n{_period_text(when - now) if when > now else CHANGING}"
+    period = _period_text(when - now) if when > now else CHANGING
+    return f"{time}{ON_HOLD * held}\n{period}"
 
 
 class Frame:
@@ -107,24 +127,44 @@ class Frame:
         self.root = Path(root)
         self.hdmi = hdmi or HdmiPower()
         self._refresh_lock = threading.Lock()  # the service's threads refresh
+        self._settings_lock = threading.Lock()  # one change_settings at a time
         self._changing = threading.Event()  # set by the service: changing()
         self._commands: Commands | None = None
         self._commands_lock = threading.Lock()  # the WebUI and the bot ask
         self._load()
-        # a multiplier left by the previous run belongs to a photo shown long ago
-        self.multiplier.remove()
-        self.next_update: datetime | None = None
-        self.schedule_next()
+        self.timetable = Timetable(paths.SCHEDULE_FILE)
+        self.next_update: datetime | None = None  # set by the photo scheduler
         self.plugins = PluginManager(Path(plugins_dir), self.config)
 
     # ------------------------------------------------------------ configuration
 
+    def saved_config(self) -> config_manager.ConfigManager:
+        """The configuration as it is in the file (:attr:`config` may have unsaved
+        changes of the WebUI)."""
+        return config_manager.ConfigManager(self.config_file, paths.CONFIG_FILE_DEFAULT)
+
+    def change_settings(self, values: Mapping[str, Choice]) -> Change:
+        """Check and save the new ``values`` of settings (all or nothing).
+
+        Raises :class:`~epiframe.config.changes.ChangeError` for wrong values and
+        :class:`UnsavedSettings` while the WebUI has unsaved changes (the reload
+        would drop them).
+        """
+        with self._settings_lock:
+            self.refresh()
+            if self.config.unsaved:
+                raise UnsavedSettings
+            config = self.saved_config()
+            done = change(config, values)
+            if done.changed:
+                config.save()
+                self.refresh()
+            return done
+
     def _load(self) -> None:
         self._config_time = last_modified(self.config_file)
         try:
-            self.config = config_manager.ConfigManager(
-                self.config_file, paths.CONFIG_FILE_DEFAULT
-            )
+            self.config = self.saved_config()
         except Exception as error:
             raise ConfigError(
                 f"Error loading {self.config_file} configuration file! {error}"
@@ -133,7 +173,9 @@ class Frame:
         self.schedule = WeeklySchedule.from_strings(
             self.config.get("start_times").split(DELIMITER),
             self.config.get("stop_times").split(DELIMITER),
+            (self.config.get("lat"), self.config.get("lon")),
         )
+        self.change_times = parse_times(self.config.get("change_times"))
 
     def refresh(self) -> None:
         """Reload the configuration if the file changed (or can't be checked)."""
@@ -188,6 +230,14 @@ class Frame:
         return self._enabled("use_telebot")
 
     @property
+    def mqtt_enabled(self) -> bool:
+        return self._enabled("use_mqtt")
+
+    @property
+    def buttons_enabled(self) -> bool:
+        return self._enabled("use_buttons")
+
+    @property
     def stats_enabled(self) -> bool:
         return self._enabled("show_stats")
 
@@ -197,7 +247,7 @@ class Frame:
         the plugins' ``add_action`` runs once)."""
         with self._commands_lock:
             if self._commands is None:
-                commands = Commands(frame_commands(self))
+                commands = Commands([*frame_commands(self), *setting_commands(self)])
                 add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
                 self._commands = commands
             return self._commands
@@ -226,9 +276,9 @@ class Frame:
     @property
     def busy(self) -> bool:
         """Whether the photo changes now: the service changes it (the update and
-        the display refresh) or an update runs (its PID file; also one started in
-        a terminal)."""
-        return self._changing.is_set() or Path(self.config.get("pid_file")).exists()
+        the display refresh) or an update runs (the process of its PID file; also
+        one started in a terminal)."""
+        return self._changing.is_set() or holder_runs(self.config.get("pid_file"))
 
     @property
     def state(self) -> str:
@@ -236,23 +286,55 @@ class Frame:
 
     def working(self, now: datetime | None = None) -> bool:
         """Whether ``now`` is within the working hours."""
-        return self.schedule.is_active(_local(now or _now()))
+        return self.schedule.is_active(local(now or _now()))
+
+    def restore(self) -> bool:
+        """Go on with the photo of the previous run of the service; return whether
+        there is one (otherwise the photo changes right away)."""
+        self.timetable.load()
+        if self.timetable.changed and self.current_file():
+            return True
+        self.timetable.changed = None
+        self.multiplier.remove()  # it belongs to a photo shown long ago
+        return False
 
     def schedule_next(self, now: datetime | None = None) -> None:
-        """Set :attr:`next_update`: a slide interval (times the multiplier) from
-        ``now``, or the next start out of the working hours."""
-        now = now or _now()
-        if self.working(now):
-            seconds = self.slide_interval * max(self.multiplier.read(), 1)
-            self.next_update = now + timedelta(seconds=seconds)
-            return
-        try:
-            self.next_update = self.schedule.next_start(_local(now))
-        except ValueError:
-            self.next_update = None
+        """Set :attr:`next_update`: a slide interval (times the multiplier) after
+        the last photo change or the next of the ``change_times``, within the
+        working hours."""
+        self.next_update = self.timetable.following(
+            now or _now(), self._rhythm(), self.schedule
+        )
+
+    def _rhythm(self) -> Rhythm:
+        multiplier = self.multiplier.read() if self.interval_enabled else 1
+        multiplier = max(multiplier, 1)
+        if self.change_times:
+            return AtTimes(self.change_times, self.schedule, multiplier)
+        return ByInterval(
+            timedelta(seconds=self.slide_interval * multiplier), self.schedule
+        )
 
     def next_update_text(self, now: datetime | None = None) -> str:
-        return next_update_text(self.next_update, now or _now())
+        now = now or _now()
+        held = self.timetable.held(now)
+        return next_update_text(self.next_update, now, held=held)
+
+    @property
+    def held(self) -> bool:
+        """Whether the photo is on hold (no scheduled photo changes)."""
+        return self.timetable.held(_now())
+
+    def hold(self, until: datetime) -> None:
+        """Keep the photo ``until`` then (``hold.FOREVER``: until :meth:`release`);
+        a photo asked for is shown and is on hold instead."""
+        self.timetable.hold(until)
+        self.on_trigger(Wake.CHECK)
+
+    def release(self) -> None:
+        """End the hold: a photo whose time has passed changes right away."""
+        self.timetable.release(_now())
+        self.on_trigger(Wake.CHECK)
 
     def next_photo(self) -> None:
         self._trigger(Trigger.NEXT_PHOTO)
@@ -265,6 +347,19 @@ class Frame:
         """Show the pattern of the safe area (safe_margin_* settings) until the
         next photo change."""
         self._trigger(Trigger.CALIBRATE)
+
+    @property
+    def epaper(self) -> bool:
+        """Whether the display is an e-Paper one."""
+        return not DisplayType.is_hdmi(self.config.get("display_type"))
+
+    def clean(self) -> None:
+        """Clear the ghosting of the e-Paper panel and show the photo again."""
+        self.on_trigger(Care.CLEAN)
+
+    def store(self) -> None:
+        """Leave the e-Paper panel white and power off the frame."""
+        self.on_trigger(Care.STORAGE)
 
     def _trigger(self, trigger: Trigger) -> None:
         self.multiplier.remove()

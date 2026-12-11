@@ -1,3 +1,4 @@
+import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ from epiframe.update import flow as flow_module
 from epiframe.update.flow import ATTEMPTS, INDEX_POLL, INDEX_WAIT, Mode, PhotoUpdate
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import NO_SOURCES, index_lock_file
-from tests.epiframe.update.conftest import add_photo
+from tests.epiframe.update.conftest import add_photo, fake_convert
 from tests.helpers.fake_drive import FakeDrive, photo
 
 MakeUpdate = Callable[..., PhotoUpdate]
@@ -134,7 +135,7 @@ def test_photo_removed_meanwhile(make_update: MakeUpdate) -> None:
     index.next_photo.return_value = None
 
     with pytest.raises(UpdateError, match="No photos after filtering!"):
-        make_update()._pick(index, Selection(), None)
+        make_update()._next(index, Selection(), None)
 
 
 def test_failed_photo_is_skipped(
@@ -170,6 +171,99 @@ def test_no_photo_retrieved(
 
     assert update.fetcher.fetch.call_count == ATTEMPTS  # type: ignore[attr-defined]
     display.show.assert_not_called()
+
+
+# ------------------------------------------------------------- broken photos
+
+
+def breaking(magick: MagicMock, *contents: bytes) -> None:
+    """The conversion of the photos with these contents fails."""
+
+    def convert(source: str, target: str, *arguments: object) -> None:
+        if not contents or Path(source).read_bytes() in contents:
+            raise ImageMagickError("corrupt image")
+        fake_convert(source, target)
+
+    magick.convert.side_effect = convert
+
+
+def test_photo_that_cant_be_converted_is_skipped(
+    make_update: MakeUpdate,
+    photos: list[Path],
+    magick: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    photos[1].write_bytes(b"broken")
+    os.utime(photos[1], (1_600_000_000, 1_600_000_000))
+    breaking(magick, b"broken")
+
+    for conversions in (2, 4, 5):  # the third time a.jpg isn't tried any more
+        make_update(sorting="asc").run()
+        assert shown(tmp_path) == ["b.jpg"]
+        assert magick.convert.call_count == conversions
+
+    assert caplog.text.count("Fail! corrupt image") == 2
+    assert caplog.text.count("Skipped, it couldn't be converted") == 1
+
+    photos[1].unlink()  # replaced with a good one
+    add_photo(tmp_path / "photos", "a.jpg", 1_650_000_000)
+    make_update(sorting="asc").run()
+    assert shown(tmp_path) == ["a.jpg"]
+
+
+@pytest.mark.usefixtures("photos")
+def test_wrong_settings_dont_mark_the_photos_as_broken(
+    make_update: MakeUpdate, magick: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    breaking(magick)
+
+    for _ in range(3):
+        with pytest.raises(UpdateError, match="corrupt image"):
+            make_update(sorting="asc").run()
+
+    # two photos: the third try would be the first photo again
+    assert magick.convert.call_count == 3 * 2
+    display.show.assert_not_called()
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        first = index.next_photo(Selection())
+        assert first
+        assert not index.is_broken(first)
+
+
+def test_three_conversions_at_most(
+    make_update: MakeUpdate, magick: MagicMock, tmp_path: Path
+) -> None:
+    for number in range(5):
+        add_photo(tmp_path / "photos", f"{number}.jpg", 1_700_000_000 + number)
+    breaking(magick)
+
+    with pytest.raises(UpdateError, match="corrupt image"):
+        make_update().run()
+
+    assert magick.convert.call_count == ATTEMPTS
+
+
+@pytest.mark.parametrize("randomize", ["0", "1"])
+def test_only_broken_photos_are_tried_anyway(
+    make_update: MakeUpdate,
+    photos: list[Path],
+    display: MagicMock,
+    randomize: str,
+) -> None:
+    update = make_update(Mode.NO_SKIP, randomize=randomize)
+    with PhotoIndex("photos.db") as index:
+        update.sources.sync(index)
+        found = [index.next_photo(Selection())]
+        found.append(index.next_photo(Selection(), after=found[0]))
+        broken = [item for item in found if item is not None]
+        other = Photo("c", "Local", datetime(2024, 1, 1))
+        for _ in range(2):
+            index.converted(other, broken)
+
+    update.run()
+
+    assert Path("photo.bmp").exists()
 
 
 # ---------------------------------------------------------------- multiplier
