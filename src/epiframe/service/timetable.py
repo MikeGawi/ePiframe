@@ -16,14 +16,10 @@ from pathlib import Path
 
 from epiframe.core.files import write_text_atomic
 from epiframe.core.logs import get_logger
+from epiframe.core.rhythm import Rhythm, local
 from epiframe.core.schedule import WeeklySchedule
 
 log = get_logger("service")
-
-
-def local(moment: datetime) -> datetime:
-    """``moment`` as a naive local time (what :class:`WeeklySchedule` uses)."""
-    return moment.astimezone().replace(tzinfo=None)
 
 
 class Timetable:
@@ -34,6 +30,7 @@ class Timetable:
         self.changed: datetime | None = None  # None: change the photo now
         # no scheduled change before it (the start of the service, a failed change)
         self.earliest: datetime | None = None
+        self.longest_wait = timedelta()  # until it
 
     def load(self) -> None:
         """Read the file; a missing or damaged one means no photo change yet."""
@@ -50,6 +47,10 @@ class Timetable:
         except OSError as error:  # e.g. a read-only data folder: nothing breaks
             log.warning(f"Can't save the time of the photo change: {error}")
 
+    def wait(self, now: datetime, delay: timedelta) -> None:
+        """No scheduled photo change for ``delay`` from ``now``."""
+        self.earliest, self.longest_wait = now + delay, delay
+
     def photo_changed(self, now: datetime) -> None:
         self.changed = now
         self.save()
@@ -60,24 +61,21 @@ class Timetable:
         self.save()
 
     def following(
-        self, now: datetime, interval: timedelta, schedule: WeeklySchedule
+        self, now: datetime, rhythm: Rhythm, schedule: WeeklySchedule
     ) -> datetime | None:
-        """The next photo change, ``interval`` after the last one; a time that is
-        not after ``now`` means that it is due. ``None``: no working hours."""
-        self._check_clock(now, interval)
-        wanted = self.changed + interval if self.changed else now
-        wanted = max(wanted, self.earliest or wanted)
-        moment = local(max(wanted, now))
-        if schedule.is_active(moment):
-            return wanted
-        try:
-            return schedule.next_start(moment)
-        except ValueError:
+        """The next photo change in the ``rhythm`` after the last one; a time that
+        is not after ``now`` means that it is due. ``None``: never."""
+        self._check_clock(now)
+        wanted = rhythm.after_photo(self.changed) if self.changed else now
+        if wanted is None:
             return None
+        wanted = max(wanted, self.earliest or wanted)
+        moment = max(wanted, now)
+        return wanted if schedule.is_active(local(moment)) else rhythm.next(moment)
 
-    def _check_clock(self, now: datetime, interval: timedelta) -> None:
+    def _check_clock(self, now: datetime) -> None:
         """After the clock was set back: don't wait until it gets there again."""
         if self.changed and self.changed > now:
             self.changed = now
-        if self.earliest and self.earliest > now + interval:
+        if self.earliest and self.earliest > now + self.longest_wait:
             self.earliest = now

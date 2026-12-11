@@ -403,6 +403,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "weather",
         "filter",
         "interval",
+        "times",
         "sleep",
     ]
     assert commands[1] == {

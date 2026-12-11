@@ -243,6 +243,19 @@ def test_schedule_next_multiplied(
     assert frame.next_update == NOON + timedelta(minutes=minutes)
 
 
+@pytest.mark.parametrize(("multiplier", "hour"), [("", 14), ("2", 16)])
+def test_schedule_next_at_times(
+    make_frame: MakeFrame, tmp_path: Path, multiplier: str, hour: int
+) -> None:
+    frame = make_frame(change_times="14:00,16:00")
+    frame.timetable.changed = NOON
+    (tmp_path / "time").write_text(multiplier)
+
+    frame.schedule_next(NOON)
+
+    assert frame.next_update == NOON.replace(hour=hour)
+
+
 def test_schedule_next_never(make_frame: MakeFrame) -> None:
     frame = make_frame(start_times="-,-,-,-,-,-,-")
 

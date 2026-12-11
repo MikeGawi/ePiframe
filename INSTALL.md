@@ -29,6 +29,7 @@
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
+      * [Times of the photo changes](#times-of-the-photo-changes)
       * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
@@ -367,6 +368,7 @@ storage - Clear the e-Paper display to white and power off (to store the frame)
 weather - Show or change the weather stamp (# = on/off)
 filter - Show or change the dates of the photos (# = from to, or off)
 interval - Show or change the time between photos (# = 30m, 2h)
+times - Show or change the times of the photo changes (# = 7:00 19:00, or off)
 sleep - Show or change the sleep hours (# = 23 6, or off)
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
@@ -378,16 +380,18 @@ charts of CPU usage, temperature, used memory and load of the last day (or `stat
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
 
-The last four change the settings used most often (without an argument they show the current value):
+The last five change the settings used most often (without an argument they show the current value):
 
 | Command | What it changes |
 |---|---|
 | `/weather on`, `/weather off` | `[Weather]->show_weather` |
 | `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
 | `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
+| `/times 7:00 19:00`, `/times *:00` (every full hour), `/times off` | `[Display]->change_times`, see [Times of the photo changes](#times-of-the-photo-changes) |
 | `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; it may start after midnight too (`/sleep 1 7`) |
 
-They are checked and saved as in the WebUI and used from the next photo change; send `/next` to see them now. They are
+They are checked and saved as in the WebUI. The interval, the times and the sleep are used within a minute, the weather and the
+filter from the next photo change; send `/next` to see them now. They are
 refused while the WebUI has unsaved changes of the settings.
 
 ### Problem Notifications
@@ -650,6 +654,19 @@ Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but
 * The photo is shown with the [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) on a virtual terminal (`tty`, 1 by default); it works with the desktop and the Lite (console) system. Check it manually with `sudo fbi -vt <virtual terminal> -a <photo>` (Escape leaves the viewer) and set the working virtual terminal number in `tty`
 * `control_display_power` switches the screen off in the off hours
 * Test it with `epiframe test-display`
+
+### Times of the photo changes
+
+By default the photo changes `slide_interval` seconds after the last change (`[Display]` section). `change_times` changes it at fixed times instead, e.g. one new photo every morning, which suits an e-Paper display:
+
+| `change_times` | The photo changes |
+|---|---|
+| `7:00` | Once a day |
+| `7:00,12:00,19:00` | Three times a day |
+| `*:00` | Every full hour (`*:00,*:30`: every half an hour) |
+| *(empty)* | Every `slide_interval` |
+
+Times out of the [working hours](#working-hours) are skipped; there must be at least 3 minutes between two times. A photo [shown longer](#configuration) stays for that many of the times. A change missed because the frame was off is made after its start, a failed one is tried again after `slide_interval`. *Next Photo* doesn't move the fixed times.
 
 ### Working hours
 

@@ -152,6 +152,8 @@ HDMI:
 - [ ] `sudo systemctl restart ePiframe` keeps the photo: no refresh, `epiframe status` shows the same next change as
       before; HDMI shows the photo again. The same after a reboot; after a power cut longer than `slide_interval` a new
       photo comes within a minute or two
+- [ ] `change_times` with a time in a few minutes: the photo changes then, also after a restart in between; switched off
+      over the time: it changes after the start; `/times off` goes back to the interval
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then;
       a stop after midnight (`/sleep 1 7`) works until 1:00;
       `start_times` with `sunrise` and a set `lat` / `lon`: the next start in `epiframe status` is the local sunrise

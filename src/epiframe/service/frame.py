@@ -25,18 +25,19 @@ from epiframe.core import system
 from epiframe.core.files import last_modified
 from epiframe.core.interval import IntervalMultiplier
 from epiframe.core.pidfile import holder_runs
+from epiframe.core.rhythm import AtTimes, ByInterval, Rhythm, local, parse_times
 from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
 from epiframe.service.setting_commands import setting_commands
-from epiframe.service.timetable import Timetable, local
+from epiframe.service.timetable import Timetable
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
 IDLE = "Idle"
-NEVER = "never (no start time is set in start_times)"
+NEVER = "never (check start_times, stop_times and change_times)"
 CHANGING = "now (changing the photo)"
 
 
@@ -162,6 +163,7 @@ class Frame:
             self.config.get("stop_times").split(DELIMITER),
             (self.config.get("lat"), self.config.get("lon")),
         )
+        self.change_times = parse_times(self.config.get("change_times"))
 
     def refresh(self) -> None:
         """Reload the configuration if the file changed (or can't be checked)."""
@@ -286,11 +288,19 @@ class Frame:
 
     def schedule_next(self, now: datetime | None = None) -> None:
         """Set :attr:`next_update`: a slide interval (times the multiplier) after
-        the last photo change, within the working hours."""
-        multiplier = self.multiplier.read() if self.interval_enabled else 1
-        interval = timedelta(seconds=self.slide_interval * max(multiplier, 1))
+        the last photo change or the next of the ``change_times``, within the
+        working hours."""
         self.next_update = self.timetable.following(
-            now or _now(), interval, self.schedule
+            now or _now(), self._rhythm(), self.schedule
+        )
+
+    def _rhythm(self) -> Rhythm:
+        multiplier = self.multiplier.read() if self.interval_enabled else 1
+        multiplier = max(multiplier, 1)
+        if self.change_times:
+            return AtTimes(self.change_times, self.schedule, multiplier)
+        return ByInterval(
+            timedelta(seconds=self.slide_interval * multiplier), self.schedule
         )
 
     def next_update_text(self, now: datetime | None = None) -> str:

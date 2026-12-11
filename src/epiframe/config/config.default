@@ -257,6 +257,14 @@ safe_margin_image=0
 # Default: 600 (10 minutes)
 slide_interval=600
 
+# Change the photo at these times instead of every slide_interval: H:MM, comma
+# separated, e.g. 7:00 (one photo a day) or 7:00,19:00. * is every hour:
+# *:00 (every full hour), *:00,*:30. At least 3 minutes between two changes.
+# Times out of the working hours (start_times, stop_times) are skipped. A failed
+# photo change is tried again after slide_interval.
+# Default: empty (every slide_interval)
+change_times=
+
 # Show some photos longer: a photo whose comment (Google Drive: description) has
 # the hot word and a number, e.g. "Frame 3", stays that many times longer.
 # Default: 1 (on)

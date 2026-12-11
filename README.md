@@ -25,8 +25,9 @@ from a web interface, a Telegram bot or a REST API.
 * **Photo preparation** with [ImageMagick](https://imagemagick.org/): six black-and-white / color conversion
   presets, limited palettes, color inversion, background colors, automatic orientation, normalization, gamma,
   brightness and contrast, vertical or horizontal frames.
-* **Scheduling:** change the photo every N minutes, show some photos longer (a *hot word* in the photo
-  comment or description), off hours per day of the week (also by the sunrise and sunset) with HDMI display power control.
+* **Scheduling:** change the photo every N minutes or at fixed times (e.g. every morning), show some photos
+  longer (a *hot word* in the photo comment or description), off hours per day of the week (also by the sunrise
+  and sunset) with HDMI display power control.
 * **Selection:** random (every photo once per cycle, never the same one twice in a row), newest or oldest first,
   filters by date and number of photos.
 * **Weather stamp** from [OpenWeather](https://openweathermap.org/api).

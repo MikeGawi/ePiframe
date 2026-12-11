@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from epiframe.core.rhythm import AtTimes, ByInterval, parse_times
 from epiframe.core.schedule import WeeklySchedule
 from epiframe.service.timetable import Timetable
 
@@ -12,6 +13,7 @@ HOUR, MINUTE = timedelta(hours=1), timedelta(minutes=1)
 INTERVAL = 10 * MINUTE
 DAILY = WeeklySchedule.from_strings(["8:00"] * 7, ["20:00"] * 7)
 NEVER = WeeklySchedule.from_strings(["-"] * 7, ["-"] * 7)
+RHYTHM = ByInterval(INTERVAL, DAILY)
 
 
 @pytest.fixture
@@ -76,38 +78,68 @@ def test_following(
 ) -> None:
     timetable.changed = changed
 
-    assert timetable.following(now, INTERVAL, DAILY) == expected
+    assert timetable.following(now, RHYTHM, DAILY) == expected
 
 
 def test_following_never(timetable: Timetable) -> None:
-    assert timetable.following(NOON, INTERVAL, NEVER) is None
+    assert timetable.following(NOON, ByInterval(INTERVAL, NEVER), NEVER) is None
 
 
 def test_not_before_the_earliest_time(timetable: Timetable) -> None:
-    timetable.earliest = NOON + MINUTE
+    timetable.wait(NOON, MINUTE)
 
-    assert timetable.following(NOON, INTERVAL, DAILY) == NOON + MINUTE
+    assert timetable.following(NOON, RHYTHM, DAILY) == NOON + MINUTE
 
     timetable.changed = NOON
-    assert timetable.following(NOON, INTERVAL, DAILY) == NOON + INTERVAL
+    assert timetable.following(NOON, RHYTHM, DAILY) == NOON + INTERVAL
 
 
 def test_clock_set_back(timetable: Timetable) -> None:
     timetable.changed = NOON + 5 * HOUR
-    timetable.earliest = NOON + 5 * HOUR
+    timetable.wait(NOON + 5 * HOUR, MINUTE)
 
     # an interval from now, not 5 hours and an interval
-    assert timetable.following(NOON, INTERVAL, DAILY) == NOON + INTERVAL
+    assert timetable.following(NOON, RHYTHM, DAILY) == NOON + INTERVAL
     later = NOON + 3 * MINUTE
-    assert timetable.following(later, INTERVAL, DAILY) == NOON + INTERVAL
+    assert timetable.following(later, RHYTHM, DAILY) == NOON + INTERVAL
 
 
 def test_clock_set_forward(timetable: Timetable) -> None:
     # the start without the internet: the old time, then the right one
     timetable.changed = NOON
-    assert timetable.following(NOON + MINUTE, INTERVAL, DAILY) == NOON + INTERVAL
+    assert timetable.following(NOON + MINUTE, RHYTHM, DAILY) == NOON + INTERVAL
 
     synchronized = NOON + 3 * HOUR
-    following = timetable.following(synchronized, INTERVAL, DAILY)
+    following = timetable.following(synchronized, RHYTHM, DAILY)
     assert following is not None
     assert following < synchronized  # due
+
+
+def test_one_photo_a_day(timetable: Timetable) -> None:
+    morning = AtTimes(parse_times("9:00"), DAILY)
+
+    assert timetable.following(NOON, morning, DAILY) == NOON  # the first one: now
+    timetable.changed = NOON
+    assert timetable.following(NOON, morning, DAILY) == NOON + 21 * HOUR
+    # the frame was off at 9:00: the photo changes when it is on again
+    late = timetable.following(NOON + 23 * HOUR, morning, DAILY)
+    assert late == NOON + 21 * HOUR
+    # but not when the working hours start the day after
+    night = NOON + 34 * HOUR
+    assert timetable.following(night, morning, DAILY) == NOON + 45 * HOUR
+
+
+def test_failed_change_at_a_time_is_tried_again(timetable: Timetable) -> None:
+    timetable.changed = NOON - 4 * HOUR
+
+    at_ten = AtTimes(parse_times("10:00"), DAILY)
+    timetable.wait(NOON - 2 * HOUR, INTERVAL)
+
+    following = timetable.following(NOON - 2 * HOUR, at_ten, DAILY)
+    assert following == NOON - 2 * HOUR + INTERVAL
+
+
+def test_no_time_within_the_working_hours(timetable: Timetable) -> None:
+    timetable.changed = NOON
+
+    assert timetable.following(NOON, AtTimes(parse_times("5:00"), DAILY), DAILY) is None

@@ -2,7 +2,8 @@
 
 :class:`PhotoScheduler` runs in its own thread of the service. It wakes up when
 the photo is due (:mod:`epiframe.service.timetable`: a slide interval, times the
-display time multiplier of the photo, after the last change) and every
+display time multiplier of the photo, after the last change, or at one of the
+``change_times``) and every
 :data:`CHECK` seconds: so it notices changed settings and a corrected clock, and
 switches the HDMI screen with the working hours. After a start the photo of the
 previous run stays until it is due.
@@ -37,7 +38,7 @@ STARTING = PREFIX + "Starting ePiframe script"
 SLEEPING = PREFIX + "Off hours - sleeping"
 RESUMED = PREFIX + "The photo on the display stays until its time"
 NEXT = PREFIX + "Next update scheduled at {}"
-NO_NEXT = PREFIX + "No next update scheduled (start_times has no start time)"
+NO_NEXT = PREFIX + "No next update scheduled (check start_times and change_times)"
 
 log = get_logger("service")
 
@@ -113,7 +114,7 @@ class PhotoScheduler:
         now = now or _now()
         if self.scheduled:
             self._show_again = self.frame.resume()
-            self.frame.timetable.earliest = now + timedelta(seconds=INITIAL_DELAY)
+            self.frame.timetable.wait(now, timedelta(seconds=INITIAL_DELAY))
         self.announce(now)
         if self._show_again:
             log.info(RESUMED)
@@ -177,7 +178,7 @@ class PhotoScheduler:
             log.error(f"Error changing the photo: {error}")
             # both: the time of the next change may be the error
             self.frame.next_update = None
-            self.frame.timetable.earliest = _now() + timedelta(seconds=CHECK)
+            self.frame.timetable.wait(_now(), timedelta(seconds=CHECK))
 
     def task(self, trigger: Trigger | None = None, now: datetime | None = None) -> None:
         """Change the photo if it is time to (or for a ``trigger``)."""
@@ -225,7 +226,7 @@ class PhotoScheduler:
         else:
             self.frame.multiplier.remove()  # of the photo that had to go
             interval = timedelta(seconds=self.frame.slide_interval)
-            self.frame.timetable.earliest = _now() + interval
+            self.frame.timetable.wait(_now(), interval)
         self.announce()
         self.log_next()
 
