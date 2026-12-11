@@ -46,6 +46,7 @@ def test_openapi_path() -> None:
         (Color, {"enum": ["red", "green"]}),
         (list[int], {"type": "array", "items": {"type": "integer"}}),
         (int | None, {"anyOf": [{"type": "integer"}, {"type": "null"}]}),
+        (int | str, {"anyOf": [{"type": "integer"}, {"type": "string"}]}),
     ],
 )
 def test_schemas(hint: Any, schema: dict[str, Any]) -> None:
@@ -225,8 +226,11 @@ def test_epiframe_document(plugin_web: WebUI) -> None:
         "/api/get_support_bundle",
         "/api/get_text/{text}",  # the test plugin
         "/api/openapi.json",
+        "/api/settings",
+        "/api/settings/{section}",
         "/api/upload_photo",
     ]
+    assert sorted(result["paths"]["/api/settings"]) == ["get", "patch"]
     assert list(result["paths"]["/api/upload_photo"]) == ["post"]
     # the component schemas are valid JSON schemas
     for schema in result["components"]["schemas"].values():
