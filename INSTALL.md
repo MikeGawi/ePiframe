@@ -20,6 +20,8 @@
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
+   * [Home Assistant](#home-assistant)
+   * [Buttons on the Frame](#buttons-on-the-frame)
    * [Plugins](#plugins)
    * [Update](#update)
       * [New version notice](#new-version-notice)
@@ -354,10 +356,14 @@ stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
-display - Turn the HDMI display on or off (# = on/off), show its state
+display - Turn the HDMI display on or off (# = on/off/toggle), show its state
 restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
+weather - Show or change the weather stamp (# = on/off)
+filter - Show or change the dates of the photos (# = from to, or off)
+interval - Show or change the time between photos (# = 30m, 2h)
+sleep - Show or change the sleep hours (# = 23 6, or off)
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
@@ -367,6 +373,18 @@ what its command does (also the log line of who did it) and answers with a short
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
+
+The last four change the settings used most often (without an argument they show the current value):
+
+| Command | What it changes |
+|---|---|
+| `/weather on`, `/weather off` | `[Weather]->show_weather` |
+| `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
+| `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
+| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; the sleep has to start before midnight |
+
+They are checked and saved as in the WebUI and used from the next photo change; send `/next` to see them now. They are
+refused while the WebUI has unsaved changes of the settings.
 
 ### Problem Notifications
 
@@ -444,13 +462,84 @@ changes coming from other sites and its forms carry a token of your session ([de
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, settings, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
 * `/api-docs/public` - the same documentation without logging in
 * `/api/openapi.json` - the [OpenAPI](https://www.openapis.org/) document, e.g. for client generators
 
 [ePiframe API](docs/API.md) describes the authentication and has examples.
+
+## Home Assistant
+
+The frame can show itself in [Home Assistant](https://www.home-assistant.io/) through an MQTT broker: its state and
+buttons for its commands, ready for dashboards and automations ("next photo when the door opens"). There is nothing
+to write in YAML.
+
+* Home Assistant needs the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) with a broker, e.g.
+  the *Mosquitto broker* add-on. Create a user for the frame (for the add-on: a Home Assistant user, or a login in
+  the configuration of the add-on)
+* Fill in `[Home Assistant]->mqtt_host`, `mqtt_user` and `mqtt_password` and enable `[Home Assistant]->use_mqtt=1`.
+  Changes of this section are used within a minute, no restart is needed
+* The log of the frame says `Home Assistant: connected to ...` (or what is wrong, e.g. a refused login) and the frame
+  appears in *Settings → Devices & services → MQTT* as a device named `mqtt_name`
+
+| Entity | What it is |
+|---|---|
+| State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
+| CPU temperature, Used memory | Read once a minute |
+| Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Display | A switch, only for an HDMI display (`control`) |
+| Restart Service, Reboot, Power Off | Buttons (`mqtt_level=admin`) |
+| Interval | Minutes between the photos, `[Display]->slide_interval` (`admin`) |
+| Photo | The displayed photo, only with `mqtt_photo=1` |
+
+With `mqtt_level=viewer` there are only the sensors. The frame is *unavailable* in Home Assistant when its service is
+stopped or it is offline. After `use_mqtt=0` it disappears from Home Assistant.
+
+**_❗ IMPORTANT ❗_** - Everybody who may use the broker can do with the frame what `mqtt_level` allows and, with
+`mqtt_photo=1`, see the displayed photo (the broker keeps the last one). Use a broker with logins, and TLS
+(`mqtt_tls=1`, the certificate of the broker must be trusted by the system) outside your home network. The commands
+are logged as `Home Assistant (MQTT)`.
+
+Without an MQTT broker Home Assistant can use the REST API of the frame: a ready configuration to copy, also with
+showing a camera picture on the frame, is in [ePiframe API](docs/API.md#home-assistant).
+
+## Buttons on the Frame
+
+Up to four push buttons can control the frame: the buttons A to D of a Pimoroni Inky Impression, or any button wired
+between a GPIO pin and a ground pin of the Raspberry Pi (no resistor is needed). Enable `[Buttons]->use_buttons=1`
+and choose what each button does. Changes of this section are used within a minute, no restart is needed.
+
+| Entry | Default | What it is |
+|---|---|---|
+| `button_a`, `button_a_pin` | `next`, `5` | Shows the next photo |
+| `button_b`, `button_b_pin` | `longer 2`, `6` | Shows the current photo 2 times longer |
+| `button_c`, `button_c_pin` | empty (not used), `16` | |
+| `button_d`, `button_d_pin` | empty (not used), `24` | |
+
+* A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
+  `longer 2`, `display toggle` (turns an HDMI display on and off), `interval 30m`, `weather off`, `restart`,
+  `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
+* `restart`, `reboot` and `poweroff` need the button held for 3 seconds, so nobody does it by accident
+* The pins are BCM numbers (GPIO 5 is pin 29 of the header, the ground is next to it on pin 30)
+* The log has a line for every button when they are turned on (also when one can't work, e.g. an unknown command), and
+  for every press: `Button A (GPIO 5): command next`. While the frame changes the photo, `next` is refused
+
+### Which pins
+
+The buttons work with every display, but a button can't use a pin of the display. ePiframe refuses such a pin when the
+settings are saved:
+
+| Display | Pins it uses (BCM) | Default pins of the buttons |
+|---|---|---|
+| Waveshare e-Paper | 7-11, 17, 18, 24, 25 | A, B and C are free; **D (24) collides**: choose another pin, e.g. 23 |
+| Pimoroni Inky | 2, 3, 7-11, 17, 22, 27 | All free; they are the buttons of the Inky Impression 4", 5.7" and 7.3" |
+| Pimoroni Inky Impression 13.3" | 2, 3, 7-11, 16, 17, 22, 26, 27 | **C (16) collides**: its button C is on 25 |
+| HDMI | none | All free |
+
+**Free with every display: 5, 6, 19, 20, 21 and 23.** ePiframe doesn't know about other boards on the Raspberry Pi
+(e.g. a sound card often uses 18-21): check their pins yourself.
 
 ## Plugins
 
@@ -591,7 +680,7 @@ The service runs `epiframe service` in the foreground and stops cleanly on SIGTE
 
 systemd also watches the service (`Type=notify`, `WatchdogSec=120`): the service tells it every minute that it works, and stops telling it when one of its threads (scheduler, WebUI, bot, statistics, background indexing, connection check) has stopped or a photo change runs past all its time limits (the `slide_interval` plus the display time limits). systemd then restarts it (after 2 minutes at most) and the log says why (`The service is not healthy (...)`). `journalctl -u ePiframe` then shows `Watchdog timeout` and the stack of every thread of the service at that moment (where it hung). A stop of the service that takes longer than 30 seconds ends the same way (`State 'stop-sigterm' timed out. Aborting.` and the stacks), so a hung stop can be reported too.
 
-The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
+The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes, also after `epiframe` and `epiframe redisplay` in a terminal), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
 
 It is possible to run the whole service, or (for test purposes) only the WebUI or the Telegram bot, in a terminal; it shows the log there too and stops with Ctrl+C:
 ```
