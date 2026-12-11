@@ -1,7 +1,8 @@
 """Converts the original photo for the display and shows it.
 
-The conversion: auto-orientation of the original, plugins' ``preprocess_photo``
-(on a copy), ImageMagick, plugins' ``postprocess_photo`` and the weather stamp.
+The conversion: plugins' ``preprocess_photo`` (on a copy of the original, turned
+upright for them), ImageMagick (turns the photo upright itself), plugins'
+``postprocess_photo`` and the weather stamp. The original file is never changed.
 The photo is shown through the :class:`~epiframe.display.controller.DisplayController`
 (manual commands; the service shows the photos of its updates itself).
 """
@@ -78,19 +79,29 @@ class Pipeline:
         self, source: Path, target: Path, photo: Photo | None, thumbnails: bool = True
     ) -> None:
         """Convert ``source`` to ``target``; raise ``UpdateError`` on failure."""
-        self._auto_orient(source)
-        work = source.with_name(WORK_PREFIX + source.name)
-        shutil.copyfile(source, work)
-        try:
-            self._plugins("preprocess_photo", work, photo)
-            self._convert(work, target, thumbnails)
-        finally:
-            work.unlink(missing_ok=True)
+        if self.plugins.with_hook("preprocess_photo"):
+            self._convert_preprocessed(source, target, photo, thumbnails)
+        else:
+            self._convert(source, target, thumbnails)
         self._plugins("postprocess_photo", target, photo)
         if bool(self.config.getint("show_weather")):
             self._weather(target)
 
+    def _convert_preprocessed(
+        self, source: Path, target: Path, photo: Photo | None, thumbnails: bool
+    ) -> None:
+        """Convert a copy of ``source`` edited by the plugins."""
+        work = source.with_name(WORK_PREFIX + source.name)
+        shutil.copyfile(source, work)
+        try:
+            self._auto_orient(work)
+            self._plugins("preprocess_photo", work, photo)
+            self._convert(work, target, thumbnails)
+        finally:
+            work.unlink(missing_ok=True)
+
     def _auto_orient(self, file: Path) -> None:
+        """Turn the plugins' copy upright: they may ignore the EXIF orientation."""
         if not bool(self.config.getint("auto_orientation")):
             return
         log.info("Auto-orientate the photo...")
