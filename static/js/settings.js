@@ -12,13 +12,14 @@
 		return control.value;
 	}
 
-	// an entry is used when the entry it depends on is used and has the value
+	// an entry is used when the entry it depends on is used and has one of the values
 	function active(field) {
 		const name = field.dataset.dependsOn;
 		if (!name) { return true; }
 		const control = form.elements[name];
 		if (!control) { return true; } // the entry is in another section
-		return active(control) && controllerValue(control) === field.dataset.dependsValue;
+		const values = JSON.parse(field.dataset.dependsValues);
+		return active(control) && values.includes(controllerValue(control));
 	}
 
 	function updateDependencies() {

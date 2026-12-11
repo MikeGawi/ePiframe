@@ -86,10 +86,31 @@ def test_property_type_values_match_1x_names() -> None:
             {"kind": "HDMI"},
             False,
         ),
+        (
+            ConfigProperty("entry", dependency="kind", dependency_value=("a", "b")),
+            {"kind": "b"},
+            True,
+        ),
+        (
+            ConfigProperty("entry", dependency="kind", dependency_value=("a", "b")),
+            {"kind": "c"},
+            False,
+        ),
     ],
 )
 def test_is_active(prop: ConfigProperty, values: dict[str, str], active: bool) -> None:
     assert prop.is_active(Values(**values)) is active
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, ("1",)), ("SPI", ("SPI",)), (("a", "b"), ("a", "b"))]
+)
+def test_dependency_values(
+    value: str | tuple[str, ...] | None, expected: tuple[str, ...]
+) -> None:
+    prop = ConfigProperty("entry", dependency="kind", dependency_value=value)
+
+    assert prop.dependency_values == expected
 
 
 def test_inactive_entry_is_not_validated() -> None:

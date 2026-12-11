@@ -133,6 +133,7 @@ dmypy.json
 /misc/secret.key
 /misc/display.lock
 /misc/display.json
+/misc/schedule.json
 /token.pickle
 /origphoto.*
 /index
@@ -148,7 +149,6 @@ dmypy.json
 /photo.bmp
 /photo_thumb.jpg
 /list.pickle
-/HANDOFF.md
 
 # the frame's own files (install.sh creates config.cfg from
 # src/epiframe/config/config.default, --update keeps backups)

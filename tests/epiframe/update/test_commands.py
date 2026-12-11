@@ -98,13 +98,13 @@ def test_convert(
 ) -> None:
     source = add_photo(tmp_path / "photos", "my.photo.jpg")
     content = source.read_bytes()
-    magick.auto_orient.side_effect = lambda file: Path(file).write_bytes(b"turned")
 
     target = make_commands(auto_orientation="1").convert(source, tmp_path / "a.b.jpg")
 
     assert target == tmp_path / "a.b.bmp"  # 1.x: "ab.bmp"
-    assert target.read_bytes() == b"turned"
+    assert target.read_bytes() == content
     assert source.read_bytes() == content  # 1.x turned the source itself
+    assert magick.convert.call_args.args[0] != str(source)  # a copy is converted
     assert magick.convert.call_args.args[3] is None  # no thumbnails
 
 

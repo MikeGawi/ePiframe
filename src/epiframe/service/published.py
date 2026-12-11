@@ -25,21 +25,25 @@ log = get_logger("service")
 class Published:
     next_update: datetime | None  # None: no photo change is planned
     busy: bool = False  # the photo changes now (the update and the display refresh)
+    held: bool = False  # the photo is on hold
 
 
 def publish(
-    next_update: datetime | None, path: str | None = None, *, busy: bool = False
+    next_update: datetime | None,
+    path: str | None = None,
+    *,
+    busy: bool = False,
+    held: bool = False,
 ) -> None:
-    """Write the next photo change and whether the photo changes now (nothing
-    without the folder)."""
+    """Write the next photo change, whether the photo changes now and whether it
+    is on hold (nothing without the folder)."""
     target = Path(path or paths.STATUS_FILE)
     if not target.parent.is_dir():
         return
     value = next_update.timestamp() if next_update else None
     try:
-        write_text_atomic(
-            target, json.dumps({"next_update": value, "busy": busy}) + "\n"
-        )
+        data = {"next_update": value, "busy": busy, "held": held}
+        write_text_atomic(target, json.dumps(data) + "\n")
     except OSError as error:
         log.debug(f"Can't write {target}: {error}")
 
@@ -50,6 +54,6 @@ def read_published(path: str | None = None) -> Published | None:
         data = json.loads(Path(path or paths.STATUS_FILE).read_text())
         value = data["next_update"]
         when = None if value is None else datetime.fromtimestamp(value).astimezone()
-        return Published(when, data.get("busy") is True)
+        return Published(when, data.get("busy") is True, data.get("held") is True)
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return None

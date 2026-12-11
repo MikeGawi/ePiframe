@@ -21,7 +21,9 @@ from epiframe.config.property import ConfigError
 from epiframe.core.logs import format_duration, get_logger, setup_logging
 from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.doctor import Doctor
+from epiframe.diagnostics.frame import panel_text
 from epiframe.display.base import DisplayError
+from epiframe.display.controller import DisplayController, StateFile
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.service import daemon
@@ -29,6 +31,7 @@ from epiframe.service.daemon import PARTS
 from epiframe.service.status_console import StatusConsole
 from epiframe.sources.drive_setup_console import ConsoleSetup
 from epiframe.update import UpdateError
+from epiframe.update.busy import busy_icon
 from epiframe.update.commands import FileCommands
 from epiframe.update.flow import Mode, PhotoUpdate
 from epiframe.update.lock import update_lock
@@ -158,6 +161,15 @@ def support_bundle(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def panel(arguments: argparse.Namespace) -> int:
+    """Show the refreshes of the e-Paper panel, or count them from zero."""
+    config = load_config()
+    if arguments.new:
+        DisplayController(lambda: config).reset_counters()
+    log.info(panel_text(StateFile(paths.DISPLAY_STATE_FILE).read()))
+    return 0
+
+
 def check_config(arguments: argparse.Namespace) -> int:
     verify_config(load_config())
     return 0
@@ -177,7 +189,12 @@ def update(
     mode = Mode.SHOW
     if arguments.command == "test":
         mode = Mode.NO_SKIP if arguments.no_skip else Mode.PREPARE
-    PhotoUpdate(config, plugins, pipeline(config, plugins), mode).run()
+    photo_update = PhotoUpdate(config, plugins, pipeline(config, plugins), mode)
+    if mode is not Mode.SHOW:
+        photo_update.run()
+        return
+    with busy_icon(config):
+        photo_update.run()
 
 
 def prepare(
@@ -232,7 +249,8 @@ def file_command(
         case "test-display":
             commands.test_display(arguments.file)
         case "redisplay":
-            commands.redisplay()
+            with busy_icon(config):
+                commands.redisplay()
         case _:
             target = commands.convert(arguments.source, arguments.target)
             log.info(f"Converted to {target}")
@@ -353,6 +371,13 @@ def build_parser() -> argparse.ArgumentParser:
         " current folder)",
     )
     support.set_defaults(handler=support_bundle)
+    refreshes = commands.add_parser(
+        "panel", help="show how many times the e-Paper panel was refreshed"
+    )
+    refreshes.add_argument(
+        "--new", action="store_true", help="a new panel: count from zero"
+    )
+    refreshes.set_defaults(handler=panel)
     for name, (tool, help_text) in TOOLS.items():
         commands.add_parser(name, help=help_text).set_defaults(
             handler=partial(run_tool, tool)

@@ -14,6 +14,9 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   display shows the photo;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
+- the nightly cleaning of an e-Paper display (:mod:`epiframe.service.cleaning`);
+- the buttons on the frame (:mod:`epiframe.buttons.watcher`);
+- the MQTT client for Home Assistant (:mod:`epiframe.mqtt.client`);
 - the internet connection check (every minute): it logs the changes, shows the
   offline status icon (if enabled) and restarts the Wi-Fi of a frame that lost
   its connection (:mod:`epiframe.service.recovery`);
@@ -55,6 +58,7 @@ import signal
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,7 +85,8 @@ from epiframe.display.process import (
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
-from epiframe.service.frame import Frame, Trigger
+from epiframe.service.cleaning import NightlyCleaning
+from epiframe.service.frame import Care, Frame, Request
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -93,7 +98,7 @@ from epiframe.service.watchdog import (
     notify,
     watchdog_interval,
 )
-from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
+from epiframe.stats.metrics import SAMPLE_INTERVAL, Sample, Sampler, photo_sample
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, Sources, drive_source
@@ -115,13 +120,28 @@ INDEX_NICE = 19  # its priority: the lowest
 # then the display processes (busy icon, the photo with its second attempt, error
 # icon), each stopped after its own time limit, and a margin
 UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 2 * ICON_TIMEOUT + PHOTO_TIME_LIMIT + 300
+# seconds the care for the panel may take: its attempts, the error icon, a margin
+CARE_LIMIT = PHOTO_TIME_LIMIT + ICON_TIMEOUT + 300
 # the threads that run until the stop: one that ends is a bug (plugin threads may end)
-ESSENTIAL_THREADS = ("scheduler", "indexer", "stats", "web", "telegram", "network")
+ESSENTIAL_THREADS = (
+    "scheduler",
+    "indexer",
+    "stats",
+    "web",
+    "telegram",
+    "mqtt",
+    "buttons",
+    "cleaning",
+    "network",
+)
 
 STARTED = PREFIX + "STARTED"
 STOPPED = PREFIX + "STOPPED"
 WEB_START = PREFIX + "Starting ePiframe WebUI server"
 BOT_START = PREFIX + "Starting Telegram Bot"
+BUTTONS_START = PREFIX + "Watching the buttons"
+MQTT_START = PREFIX + "Starting the MQTT client for Home Assistant"
+STORED = PREFIX + "The display is clear, powering off"
 OFFLINE = "No internet connection!"
 ONLINE = "The internet connection is back"
 
@@ -137,12 +157,14 @@ class Parts:
     schedule: bool = True  # photo changes by the schedule
     web: bool = True  # WebUI, REST API and statistics
     telegram: bool = True
+    home_assistant: bool = True
+    buttons: bool = True
 
 
 PARTS = {
     None: Parts(),
-    "web": Parts(schedule=False, telegram=False),
-    "telegram": Parts(schedule=False, web=False),
+    "web": Parts(schedule=False, telegram=False, home_assistant=False, buttons=False),
+    "telegram": Parts(schedule=False, web=False, home_assistant=False, buttons=False),
 }
 
 
@@ -168,7 +190,7 @@ class Service:
         self.indexer = Refresher(name="Background photo indexing")
         self.display = display or DisplayProcess(lambda: self.frame.config)
         self.scheduler = PhotoScheduler(
-            self.frame, self.start_update, scheduled=parts.schedule
+            self.frame, self.start_update, self.take_care, scheduled=parts.schedule
         )
         self.threads: list[threading.Thread] = []
         self.bot: TelegramBot | None = None
@@ -177,48 +199,100 @@ class Service:
         self.recovery = NetworkRecovery(self.stopping.wait)
         self.releases = ReleaseCheck()
         self.notifier = Notifier(self.frame)
+        # the times of the last photo change, until the next statistics sample
+        self.photo_times: deque[Sample] = deque(maxlen=1)
+        self.update_started = time.monotonic()
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
-    def trigger(self, trigger: Trigger) -> None:
+    def trigger(self, trigger: Request) -> None:
         self.scheduler.trigger(trigger)
 
     # ------------------------------------------------------------ photo change
 
-    def start_update(self, arguments: Sequence[str]) -> None:
+    def publish(self, *, busy: bool = False) -> None:
+        """Tell ``epiframe status`` the state of the frame."""
+        publish(self.frame.next_update, busy=busy, held=self.frame.held)
+
+    def start_update(self, arguments: Sequence[str]) -> bool:
         """Run the update (``epiframe prepare``) with ``arguments`` and show the
-        photo; an update that hangs is stopped after the slide interval."""
+        photo; return whether it is shown. An update that hangs is stopped after
+        the slide interval."""
         interval = self.frame.slide_interval
-        self.update_deadline = time.monotonic() + interval + UPDATE_EXTRA
+        self.update_started = time.monotonic()
+        self.update_deadline = self.update_started + interval + UPDATE_EXTRA
         # busy for the WebUI, the bot and epiframe status until the display shows it
         with self.frame.changing():
-            publish(self.frame.next_update, busy=True)
+            self.publish(busy=True)
             try:
                 self.icons(on=(Icon.BUSY,))
-                self.updated(self.refresher.run(arguments, interval))
+                return self.updated(self.refresher.run(arguments, interval))
             finally:
                 self.update_deadline = None
-                publish(self.frame.next_update)
+                self.publish()
 
-    def updated(self, code: int | None) -> None:
-        """Show the photo prepared by the update that ended with exit ``code``."""
+    def take_care(self, care: Care) -> bool:
+        """Show the photo again, clean the e-Paper panel, or leave it white and
+        power off the frame; return whether the power goes off. Without a clean
+        panel it stays on."""
+        self.update_deadline = time.monotonic() + CARE_LIMIT
+        with self.frame.changing():
+            self.publish(busy=True)
+            try:
+                self.care(care)
+            except Exception as error:  # a vendor driver must not end the service
+                log.error(f"Error cleaning the display: {error}")
+                self.failed(f"cleaning the display: {error}")
+                return False
+            finally:
+                self.update_deadline = None
+                self.publish()
+        if care is not Care.STORAGE:
+            return False
+        log.info(STORED)
+        self.frame.power_off()
+        return True
+
+    def care(self, care: Care) -> None:
+        photo = self.frame.current_file()
+        if care is Care.CLEAN:
+            self.display.clean(photo)
+        elif care is Care.STORAGE:
+            self.display.clear()
+        elif photo is not None:
+            self.display.show(photo)
+
+    def updated(self, code: int | None) -> bool:
+        """Show the photo prepared by the update that ended with exit ``code``;
+        return whether it is shown."""
         if code != 0:
             self.failed(
                 self.refresher.problem
             )  # not started, failed or stopped (logged)
-            return
+            return False
         photo = self.frame.current_file()
         if photo is None:
             log.error("Error sending photo to display: no converted photo!")
             self.failed("no converted photo")
-            return
+            return False
+        started = time.monotonic()
         try:
             self.display.show(photo)  # ends the busy icon and the error
         except Exception as error:  # a vendor driver must not end the service
             log.error(f"Error sending photo to display: {error}")
             self.failed(f"the display: {error}")
-            return
+            return False
+        self.measured(time.monotonic() - started)
         self.notifier.resolved(Kind.PHOTO)
+        return True
+
+    def measured(self, display: float) -> None:
+        """Keep the times of the finished photo change, with the seconds of the
+        ``display``, for the statistics (not for a calibration pattern)."""
+        times = self.refresher.times
+        if times:
+            total = time.monotonic() - self.update_started
+            self.photo_times.append(photo_sample(times, display, total))
 
     def failed(self, problem: str) -> None:
         self.icons(on=(Icon.ERROR,), off=(Icon.BUSY,))
@@ -245,11 +319,12 @@ class Service:
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
-        if self.parts.web:
-            self._spawn("stats", self.record_stats)
-            self._spawn("web", lambda: self._repeat(self.serve_web, "WebUI"))
-        if self.parts.telegram:
-            self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
+        self._start_surfaces()
+        if self.parts.schedule:
+            cleaning = NightlyCleaning(self.frame)
+            self._spawn(
+                "cleaning", lambda: self._repeat(cleaning.check, "nightly cleaning")
+            )
         self._spawn("network", self.watch_network)
         self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):
@@ -259,6 +334,18 @@ class Service:
         if interval is not None:
             watchdog = Watchdog(interval, self.health, self.stopping)
             self._spawn("watchdog", watchdog.run)
+
+    def _start_surfaces(self) -> None:
+        """Start what controls the frame (the parts of this service)."""
+        if self.parts.web:
+            self._spawn("stats", self.record_stats)
+            self._spawn("web", lambda: self._repeat(self.serve_web, "WebUI"))
+        if self.parts.telegram:
+            self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
+        if self.parts.home_assistant:
+            self._spawn("mqtt", lambda: self._repeat(self.serve_mqtt, "Home Assistant"))
+        if self.parts.buttons:
+            self._spawn("buttons", lambda: self._repeat(self.run_buttons, "buttons"))
 
     def health(self, now: float | None = None) -> str | None:
         """``None`` if the service works, otherwise what is wrong."""
@@ -370,6 +457,29 @@ class Service:
         if not self.stopping.is_set():
             self.bot.start()
 
+    def serve_mqtt(self) -> None:
+        """Show the frame in Home Assistant (if enabled) until the stop or a
+        change of its settings."""
+        self.frame.refresh()
+        if not self.frame.mqtt_enabled:
+            return
+        # loaded only when it is used: it takes a few MB of the memory of a Pi Zero
+        from epiframe.mqtt.client import HomeAssistant  # noqa: PLC0415
+
+        log.info(MQTT_START)
+        HomeAssistant(self.frame, self.stopping).run()
+
+    def run_buttons(self) -> None:
+        """Run the commands of the buttons on the frame (if enabled) until the
+        stop or a change of their settings."""
+        self.frame.refresh()
+        if not self.frame.buttons_enabled:
+            return
+        from epiframe.buttons.watcher import FrameButtons  # noqa: PLC0415 - if used
+
+        log.info(BUTTONS_START)
+        FrameButtons(self.frame, self.stopping).run()
+
     def watch_network(self) -> None:
         """Check the internet connection every :data:`NETWORK_CHECK` seconds
         until the stop."""
@@ -479,7 +589,7 @@ class Service:
     def _sample(self, recorder: Recorder) -> None:
         self.frame.refresh()
         if self.frame.web_enabled and self.frame.stats_enabled:
-            recorder.record()
+            recorder.record(self.photo_times.pop() if self.photo_times else {})
 
     @staticmethod
     def _safe_stats(action: Callable[[], None]) -> None:
