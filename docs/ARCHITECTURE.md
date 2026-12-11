@@ -92,7 +92,7 @@ sequenceDiagram
    starts `python -P -m epiframe prepare` ([`refresh.py`](../src/epiframe/service/refresh.py)). An update
    that runs longer than the slide interval is stopped (SIGINT, then SIGKILL).
 2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
-   show "Busy" while it exists) and verifies the configuration.
+   show "Busy" while its process runs) and verifies the configuration.
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
    incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
    `source_photos` of the plugins. A full scan that is due is left to the background indexing.
