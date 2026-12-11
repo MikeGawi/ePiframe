@@ -12,6 +12,25 @@ Release: `vX.Y.Z` · Date: · Tested by:
       `install.sh` and DEB on a clean runner)
 - [ ] The version in `pyproject.toml` is the release version (`2.0.0a4` for `v2.0.0-alpha.4`, `2.0.0` for
       `v2.0.0`) and `uv.lock` is updated (`uv lock`)
+- [ ] The display libraries checked for changes since the pinned commits (`WAVESHARE_COMMIT` and `INKY_COMMIT` in
+      `install.sh`, also used by the DEB build), before the hardware tests, so that they run with the final pins:
+    - what changed: `https://github.com/waveshareteam/e-Paper/compare/<WAVESHARE_COMMIT>...master` (only
+      `RaspberryPi_JetsonNano/python/lib/waveshare_epd` matters) and
+      `https://github.com/pimoroni/inky/compare/<INKY_COMMIT>...main` (`inky/`, the changelog and the
+      dependencies in its `pyproject.toml`)
+    - impact on `src/epiframe/display/waveshare.py`: new, renamed or removed drivers, method names and arguments,
+      buffer layouts, the partial refresh recipes and the 4-gray mode, `epdconfig` (GPIO and SPI)
+    - impact on `src/epiframe/display/pimoroni.py`: new or removed modules and classes (`CLASSES`,
+      `MULTICOLOR`), `set_image` / `show` / `set_border`, the palettes and the blending formula
+    - new Python or system packages needed by the libraries (`pyproject.toml`, `install.sh`, the DEB `Depends`)
+    - the decision for each library written below: pin moved (then section 2 on a panel of that maker) or kept,
+      and why
+
+| Library | Pinned commit | Newest commit | Changes that matter | Decision |
+|---|---|---|---|---|
+| Waveshare e-Paper | | | | |
+| Pimoroni Inky | | | | |
+
 - [ ] DEB packages of the commit built (`scripts/build_deb.sh --check-tag vX.Y.Z`, or the CI artifact
       `deb-packages`) and copied to the devices
 
