@@ -11,6 +11,7 @@ from epiframe.core import schedule
 from epiframe.core.network import validate_ip
 from epiframe.display import icons
 from epiframe.display.options import Background, ColorMode, DisplayType, EpaperType
+from epiframe.mqtt.settings import check_prefix
 from epiframe.photos import selection
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import (
@@ -21,6 +22,7 @@ from epiframe.processing.orientation import (
 from epiframe.sources.local import create_directory
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
+from epiframe.web.extensions import Level
 
 # the checks of the Drive folders and the Telegram token load their client
 # libraries only when they run: the processes that only read the configuration
@@ -282,6 +284,34 @@ def _web_settings() -> list[ConfigProperty]:
     ]
 
 
+def _home_assistant_settings() -> list[ConfigProperty]:
+    return [
+        ConfigProperty("use_mqtt", BOOLEAN),
+        ConfigProperty("mqtt_host", dependency="use_mqtt"),
+        ConfigProperty(
+            "mqtt_port", INTEGER, dependency="use_mqtt", min_value=1, max_value=65535
+        ),
+        ConfigProperty("mqtt_user", dependency="use_mqtt", not_empty=False),
+        ConfigProperty(
+            "mqtt_password",
+            PropertyType.PASSWORD,
+            dependency="use_mqtt",
+            not_empty=False,
+        ),
+        ConfigProperty("mqtt_tls", BOOLEAN, dependency="use_mqtt"),
+        ConfigProperty("mqtt_name", dependency="use_mqtt"),
+        ConfigProperty(
+            "mqtt_level",
+            dependency="use_mqtt",
+            possible=[level.text for level in Level],
+        ),
+        ConfigProperty("mqtt_photo", BOOLEAN, dependency="use_mqtt"),
+        ConfigProperty(
+            "mqtt_discovery_prefix", dependency="use_mqtt", check=check_prefix
+        ),
+    ]
+
+
 class ConfigManager(ConfigBase):
     """``config.cfg`` of the frame."""
 
@@ -300,4 +330,5 @@ class ConfigManager(ConfigBase):
             *_weather_settings(),
             *_telegram_settings(),
             *_web_settings(),
+            *_home_assistant_settings(),
         ]

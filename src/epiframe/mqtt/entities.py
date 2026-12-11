@@ -1,0 +1,227 @@
+"""The entities of the frame in Home Assistant (MQTT discovery).
+
+:func:`announcements` makes one retained message per entity: sensors that read
+the state message (:mod:`epiframe.mqtt.state`), a button for every command with
+a WebUI button that ``mqtt_level`` allows (also those of plugins), a switch for
+an HDMI display, the interval and the displayed photo (``mqtt_photo``).
+"""
+
+import json
+import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from epiframe.config.property import ValueSource
+from epiframe.display.options import DisplayType
+from epiframe.mqtt.settings import MqttSettings, Topics
+from epiframe.service.commands import Command, Commands
+from epiframe.service.frame import BUSY, IDLE
+from epiframe.version import VERSION
+
+ONLINE, OFFLINE = "online", "offline"
+ON, OFF = "on", "off"
+# commands that aren't buttons; also the names of their state values
+DISPLAY = "display"
+INTERVAL = "interval"
+LONGEST_INTERVAL = 7 * 24 * 60  # minutes; the shortest one is SHORTEST_INTERVAL
+SHORTEST_INTERVAL = 3
+SITE = "https://github.com/MikeGawi/ePiframe"
+# the argument a button sends for a command that takes one
+ARGUMENTS = {"longer": "2"}
+NAMES = {"longer": "Show Longer \N{MULTIPLICATION SIGN}2"}
+ICONS = {
+    "next": "mdi:skip-next",
+    "longer": "mdi:timer-sand",
+    "poweroff": "mdi:power",
+}
+RESTARTS = ("restart", "reboot")
+# allowed in a discovery topic (the id of a plugin's action may be anything)
+KEY = re.compile(r"[A-Za-z0-9_-]+")
+PNG, JPEG = "PNG", "JPEG"
+
+Payload = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Sensor:
+    """A sensor with the value ``key`` of the state message."""
+
+    key: str
+    name: str
+    more: Payload
+
+
+SENSORS = (
+    Sensor(
+        "state",
+        "State",
+        {"device_class": "enum", "options": [IDLE, BUSY], "icon": "mdi:image-frame"},
+    ),
+    Sensor("next_update", "Next photo", {"device_class": "timestamp"}),
+    Sensor("photo_changed", "Photo changed", {"device_class": "timestamp"}),
+    Sensor(
+        "photos",
+        "Photos",
+        {"state_class": "measurement", "icon": "mdi:image-multiple"},
+    ),
+    Sensor(
+        "temperature",
+        "CPU temperature",
+        {
+            "device_class": "temperature",
+            "unit_of_measurement": "\N{DEGREE SIGN}C",
+            "state_class": "measurement",
+            "entity_category": "diagnostic",
+        },
+    ),
+    Sensor(
+        "memory",
+        "Used memory",
+        {
+            "unit_of_measurement": "%",
+            "state_class": "measurement",
+            "icon": "mdi:memory",
+            "entity_category": "diagnostic",
+        },
+    ),
+)
+
+
+def is_hdmi(config: ValueSource) -> bool:
+    return DisplayType.is_hdmi(config.get("display_type"))
+
+
+def photo_format(config: ValueSource) -> str:
+    """The format of the photo message: exact for e-Paper (few colors), small for
+    the full colors of an HDMI display."""
+    return JPEG if is_hdmi(config) else PNG
+
+
+def _usable(command: Command, config: ValueSource) -> bool:
+    if command.name == DISPLAY:
+        return is_hdmi(config)
+    if command.name == "longer":  # refused when it is off
+        return bool(config.getint("interval_mult"))
+    if command.name == INTERVAL:
+        return True
+    return command.button is not None and KEY.fullmatch(command.name) is not None
+
+
+def offered(
+    commands: Commands, settings: MqttSettings, config: ValueSource
+) -> dict[str, Command]:
+    """The commands Home Assistant may run, by name."""
+    allowed: Iterable[Command] = (c for c in commands if c.level <= settings.level)
+    return {c.name: c for c in allowed if _usable(c, config)}
+
+
+def _button(command: Command, topics: Topics) -> Payload:
+    label = command.button.label if command.button else command.name
+    payload: Payload = {
+        "name": NAMES.get(command.name, label),
+        "command_topic": topics.command(command.name),
+        "payload_press": ARGUMENTS.get(command.name, "PRESS"),
+    }
+    if command.name in RESTARTS:
+        payload["device_class"] = "restart"
+    if command.name in ICONS:
+        payload["icon"] = ICONS[command.name]
+    return payload
+
+
+def _switch(topics: Topics) -> Payload:
+    return {
+        "name": "Display",
+        "icon": "mdi:monitor",
+        "command_topic": topics.command(DISPLAY),
+        "payload_on": ON,
+        "payload_off": OFF,
+        "state_topic": topics.state,
+        "value_template": f"{{{{ value_json.{DISPLAY} }}}}",
+    }
+
+
+def _number(topics: Topics) -> Payload:
+    return {
+        "name": "Interval",
+        "icon": "mdi:timer-outline",
+        "command_topic": topics.command(INTERVAL),
+        "command_template": "{{ value | int }}m",
+        "state_topic": topics.state,
+        "value_template": f"{{{{ value_json.{INTERVAL} }}}}",
+        "unit_of_measurement": "min",
+        "min": SHORTEST_INTERVAL,
+        "max": LONGEST_INTERVAL,
+        "step": 1,
+        "mode": "box",
+        "entity_category": "config",
+    }
+
+
+def _control(command: Command, topics: Topics) -> tuple[str, Payload]:
+    """The platform and the payload of the entity that runs ``command``."""
+    if command.name == DISPLAY:
+        return "switch", _switch(topics)
+    if command.name == INTERVAL:
+        return "number", _number(topics)
+    return "button", _button(command, topics)
+
+
+def _sensor(sensor: Sensor, topics: Topics) -> Payload:
+    return {
+        "name": sensor.name,
+        "state_topic": topics.state,
+        "value_template": f"{{{{ value_json.{sensor.key} }}}}",
+        **sensor.more,
+    }
+
+
+def _photo(topics: Topics, config: ValueSource) -> Payload:
+    return {
+        "name": "Photo",
+        "image_topic": topics.photo,
+        "content_type": f"image/{photo_format(config).lower()}",
+    }
+
+
+def _entities(
+    commands: Iterable[Command],
+    settings: MqttSettings,
+    topics: Topics,
+    config: ValueSource,
+) -> Iterator[tuple[str, str, Payload]]:
+    """The ``(platform, key, payload)`` of every entity."""
+    for sensor in SENSORS:
+        yield "sensor", sensor.key, _sensor(sensor, topics)
+    for command in commands:
+        platform, payload = _control(command, topics)
+        yield platform, command.name, payload
+    if settings.photo:
+        yield "image", "photo", _photo(topics, config)
+
+
+def announcements(
+    commands: Iterable[Command],
+    settings: MqttSettings,
+    topics: Topics,
+    config: ValueSource,
+) -> dict[str, str]:
+    """The discovery messages (JSON) by their topics."""
+    common = {
+        "availability_topic": topics.availability,
+        "device": {
+            "identifiers": [topics.node],
+            "name": settings.name,
+            "manufacturer": "ePiframe",
+            "model": f"Photo frame ({config.get('display_type')})",
+            "sw_version": VERSION,
+        },
+        "origin": {"name": "ePiframe", "sw_version": VERSION, "support_url": SITE},
+    }
+    return {
+        topics.discovery(platform, key): json.dumps(
+            {"unique_id": f"{topics.node}_{key}", **payload, **common}
+        )
+        for platform, key, payload in _entities(commands, settings, topics, config)
+    }

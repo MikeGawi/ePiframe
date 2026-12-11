@@ -27,6 +27,7 @@ from epiframe.display.hdmi import HdmiPower
 from epiframe.display.icons import Icon
 from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
+from epiframe.mqtt.client import HomeAssistant
 from epiframe.plugins.base import Plugin
 from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
@@ -35,6 +36,7 @@ from epiframe.service.daemon import (
     INDEX_IDLE,
     INDEX_NICE,
     INDEX_RETRY,
+    MQTT_START,
     NETWORK_URL,
     OFFLINE,
     ONLINE,
@@ -161,9 +163,15 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def test_parts() -> None:
-    assert PARTS[None] == Parts(schedule=True, web=True, telegram=True)
-    assert PARTS["web"] == Parts(schedule=False, web=True, telegram=False)
-    assert PARTS["telegram"] == Parts(schedule=False, web=False, telegram=True)
+    assert PARTS[None] == Parts(
+        schedule=True, web=True, telegram=True, home_assistant=True
+    )
+    assert PARTS["web"] == Parts(
+        schedule=False, web=True, telegram=False, home_assistant=False
+    )
+    assert PARTS["telegram"] == Parts(
+        schedule=False, web=False, telegram=True, home_assistant=False
+    )
 
 
 def test_init(make_service: MakeService, tmp_path: Path) -> None:
@@ -641,6 +649,7 @@ def test_run_serves_the_webui_until_stopped(
         "stats",
         "web",
         "telegram",
+        "mqtt",
         "network",
         "releases",
     ]
@@ -782,6 +791,33 @@ def test_bot(
     bot.assert_called_once_with(service.frame)
     bot.return_value.stop.assert_called_once_with()
     assert BOT_START in messages(caplog)
+
+
+def test_home_assistant(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = create_autospec(HomeAssistant)
+    monkeypatch.setattr("epiframe.mqtt.client.HomeAssistant", client)
+    service = make_service(use_mqtt="1", mqtt_host="broker")
+
+    service.serve_mqtt()
+
+    client.assert_called_once_with(service.frame, service.stopping)
+    client.return_value.run.assert_called_once_with()
+    assert MQTT_START in messages(caplog)
+
+
+def test_home_assistant_disabled(
+    make_service: MakeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = create_autospec(HomeAssistant)
+    monkeypatch.setattr("epiframe.mqtt.client.HomeAssistant", client)
+
+    make_service().serve_mqtt()  # returns at once
+
+    client.assert_not_called()
 
 
 def test_bot_not_started_after_the_stop(

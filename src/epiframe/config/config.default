@@ -501,3 +501,51 @@ show_stats=1
 # Dark theme of the WebUI.
 # Default: 0 (off, light theme)
 dark_theme=0
+
+[Home Assistant]
+
+# Show the frame in Home Assistant through an MQTT broker (e.g. the Mosquitto broker
+# add-on): its state, buttons for its commands. It appears there by itself (MQTT discovery).
+; Changes of this section are used within a minute, no restart is needed.
+# Default: 0 (off)
+use_mqtt=0
+
+# Address of the MQTT broker: a name or an IP address (usually the one of Home Assistant).
+# Default: homeassistant.local
+mqtt_host=homeassistant.local
+
+# Port of the MQTT broker, usually 1883 (with mqtt_tls: 8883).
+# Default: 1883
+mqtt_port=1883
+
+# User name for the MQTT broker. Empty: no login.
+# Default: empty
+mqtt_user=
+
+# Password for the MQTT broker.
+# Default: empty
+mqtt_password=
+
+# Encrypt the connection to the MQTT broker (TLS). The certificate of the broker must be
+# trusted by the system.
+# Default: 0 (off)
+mqtt_tls=0
+
+# Name of the frame in Home Assistant.
+# Default: ePiframe
+mqtt_name=ePiframe
+
+# What Home Assistant (and everybody else who may use the broker) can do: viewer - only
+# see the state; control - also change the photo and the display; admin - also restart
+# the service, reboot and power off the frame.
+# Default: control
+mqtt_level=control
+
+# Send the displayed photo to Home Assistant too. The broker keeps the last one:
+# everybody who may use the broker can see it.
+# Default: 0 (off)
+mqtt_photo=0
+
+# Prefix of the MQTT discovery topics, as set in Home Assistant.
+# Default: homeassistant
+mqtt_discovery_prefix=homeassistant

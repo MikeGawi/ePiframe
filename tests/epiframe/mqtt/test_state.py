@@ -1,0 +1,126 @@
+import os
+import sqlite3
+from datetime import UTC, datetime
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+from PIL import Image
+
+from epiframe.core import system
+from epiframe.mqtt import state as state_module
+from epiframe.mqtt.state import FrameState, photo_count, photo_message
+from epiframe.photos.index import PhotoIndex
+from epiframe.service.frame import Frame
+from tests.epiframe.service.conftest import MakeFrame
+
+
+@pytest.fixture(autouse=True)
+def readings(monkeypatch: pytest.MonkeyPatch) -> None:
+    memory = MagicMock()
+    memory.ram.percent = 37
+    monkeypatch.setattr(system, "memory", lambda: memory)
+    monkeypatch.setattr(system, "temperature", lambda: 48.312)
+
+
+def save_photo(frame: Frame, changed: float = 1_700_000_000) -> Path:
+    path = frame.path("photo_convert_filename")
+    Image.new("P", (8, 4)).save(path, "BMP")
+    os.utime(path, (changed, changed))
+    return path
+
+
+def test_state(make_mqtt_frame: MakeFrame) -> None:
+    frame = make_mqtt_frame(slide_interval="5400", photo_convert_path=".")
+    save_photo(frame)
+    frame.next_update = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+    PhotoIndex(frame.config.get("photo_db_file")).close()
+
+    state = FrameState(frame).read()
+
+    changed = datetime.fromisoformat(state.pop("photo_changed"))
+    following = datetime.fromisoformat(state.pop("next_update"))
+    assert changed.timestamp() == 1_700_000_000
+    assert following == frame.next_update
+    assert following.utcoffset() is not None  # Home Assistant needs the zone
+    assert state == {
+        "state": "Idle",
+        "photos": 0,
+        "temperature": 48.3,
+        "memory": 37,
+        "interval": 90,
+    }
+
+
+def test_nothing_known(
+    make_mqtt_frame: MakeFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(system, "memory", lambda: None)
+    monkeypatch.setattr(system, "temperature", lambda: None)
+    frame = make_mqtt_frame(photo_convert_path=".")
+    frame.next_update = None
+
+    assert FrameState(frame).read() == {
+        "state": "Idle",
+        "next_update": None,
+        "photo_changed": None,
+        "photos": None,
+        "temperature": None,
+        "memory": None,
+        "interval": 10,
+    }
+
+
+@pytest.mark.parametrize(
+    ("power", "expected"), [(True, "on"), (False, "off"), (None, None)]
+)
+def test_hdmi_display(
+    power: bool | None, expected: str | None, make_mqtt_frame: MakeFrame
+) -> None:
+    frame = make_mqtt_frame(display_type="HDMI")
+    hdmi: Any = frame.hdmi
+    hdmi.state.return_value = power
+
+    assert FrameState(frame).read()["display"] == expected
+
+
+def test_system_is_read_once_a_minute(
+    make_mqtt_frame: MakeFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr(state_module, "time", MagicMock(monotonic=lambda: now[0]))
+    temperatures = iter([40.0, 41.0, 42.0])
+    monkeypatch.setattr(system, "temperature", lambda: next(temperatures))
+    state = FrameState(make_mqtt_frame())
+
+    assert state.read()["temperature"] == 40
+    now[0] += 59
+    assert state.read()["temperature"] == 40
+    now[0] += 1
+    assert state.read()["temperature"] == 41
+    state.forget()
+    assert state.read()["temperature"] == 42
+
+
+def test_photo_count_of_a_busy_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "photos.db"
+    path.touch()
+    monkeypatch.setattr(
+        state_module, "PhotoIndex", MagicMock(side_effect=sqlite3.OperationalError)
+    )
+
+    assert photo_count(path) is None
+
+
+@pytest.mark.parametrize(("display", "expected"), [("SPI", "PNG"), ("HDMI", "JPEG")])
+def test_photo_message(display: str, expected: str, make_mqtt_frame: MakeFrame) -> None:
+    frame = make_mqtt_frame(display_type=display, photo_convert_path=".")
+    save_photo(frame)
+
+    with Image.open(BytesIO(photo_message(frame))) as photo:
+        assert photo.format == expected
+        assert photo.size == (8, 4)
