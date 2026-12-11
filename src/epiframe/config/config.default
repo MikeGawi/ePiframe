@@ -333,6 +333,11 @@ invert_colors=0
 # Default: white
 background_color=white
 
+# Blur of the photo background: light, medium or strong (hardly more than its colors).
+# Used with background_color photo, and auto when it takes the photo.
+# Default: light
+background_blur=light
+
 # Rotate the photo according to its EXIF orientation (set by the camera's
 # orientation sensor). The original photo file stays as it is.
 # Default: 0 (off)
