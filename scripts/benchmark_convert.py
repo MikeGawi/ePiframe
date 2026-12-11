@@ -8,7 +8,7 @@ a few typical JPEG photos, with nothing else running (stop the service first)::
     ~/ePiframe/.venv/bin/python benchmark_convert.py photo.jpg other.jpg
 
 For every photo it prints the time (the best of ``--runs``) and the peak memory of
-each step as ePiframe does it today ("now") and of its faster candidates.
+reading it, of ePiframe's conversions and presets, and of ideas for faster ones.
 ``--output FOLDER`` keeps the converted pictures, to compare their look.
 """
 
@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PIL import Image
@@ -30,6 +30,7 @@ from epiframe.processing.imagemagick import (
     ConvertSettings,
     ImageMagick,
     convert_arguments,
+    decoding_arguments,
 )
 
 # Starts the command from a small process and prints its time and peak memory: on
@@ -79,42 +80,38 @@ def measure(step: Step, binary: str, runs: int) -> Result:
 
 
 def decoding(photo: str, size: str) -> list[Step]:
-    """Reading the photo: its details (3 times per photo change) and its pixels."""
+    """Reading the photo: its details and its pixels, whole and as ePiframe does."""
     info = ["-format", "%w,%h", "info:"]
     hint = ["-define", f"jpeg:size={size}"]
     return [
-        Step("details, now", [photo, *info]),
+        Step("details, whole photo", [photo, *info]),
         Step("details, -ping", ["-ping", photo, *info]),
-        Step("decode, now", [photo, "NULL:"]),
-        Step("decode, size hint", [*hint, photo, "NULL:"]),
-        Step("decode, hint, -sample", [*hint, photo, "-sample", size, "NULL:"]),
-        Step("decode, hint, -resize", [*hint, photo, "-resize", size, "NULL:"]),
-        Step("decode, hint, -thumbnail", [*hint, photo, "-thumbnail", size, "NULL:"]),
+        Step("decode, whole photo", [photo, "NULL:"]),
+        Step("decode, jpeg:size", [*hint, photo, "NULL:"]),
+        Step("decode, jpeg:size, -sample", [*hint, photo, "-sample", size, "NULL:"]),
+        Step("decode, jpeg:size, -resize", [*hint, photo, "-resize", size, "NULL:"]),
     ]
 
 
 def conversions(
     photo: str, settings: ConvertSettings, original: tuple[int, int], folder: Path
 ) -> list[Step]:
-    """Whole conversions (no thumbnails): today's arguments, then with a hint."""
-    width, height = settings.width, settings.height
-    steps = []
-    for background in BACKGROUNDS:
-        chosen = ConvertSettings(width, height, background=background)
-        now = str(folder / f"{background}-now.bmp")
-        hinted = str(folder / f"{background}-hint.bmp")
-        hint = ["-define", f"jpeg:size={settings.size}"]
-        steps += [
-            Step(
-                f"convert {background}, now",
-                convert_arguments(photo, now, chosen, original),
-            ),
-            Step(
-                f"convert {background}, hint",
-                [*hint, *convert_arguments(photo, hinted, chosen, original)],
-            ),
-        ]
-    return steps
+    """ePiframe's conversions with every kind of background (no thumbnails)."""
+    return [
+        Step(
+            f"convert, background {background}",
+            [
+                *decoding_arguments(settings),
+                *convert_arguments(
+                    photo,
+                    str(folder / f"background-{background}.bmp"),
+                    replace(settings, background=background),
+                    original,
+                ),
+            ],
+        )
+        for background in BACKGROUNDS
+    ]
 
 
 def smooth_background(
@@ -123,7 +120,7 @@ def smooth_background(
     """The candidate conversion: hinted decode, ``-resize``, a smooth background."""
     return [
         Step(
-            f"convert photo, smooth, {count} thr.",
+            f"idea: smooth photo, {count} thr.",
             [
                 *("-limit", "thread", str(count), "-define", f"jpeg:size={size}"),
                 *(photo, "-auto-orient", "(", "-clone", "0", "-thumbnail", f"{BLUR}^"),
@@ -139,34 +136,17 @@ def smooth_background(
 
 def presets(picture: str, settings: ConvertSettings, folder: Path) -> list[Step]:
     """Every black & white preset on ``picture`` that has the display's size."""
-    size = (settings.width, settings.height)
-    steps = [
+    return [
         Step(
-            f"preset {option}, now",
+            f"preset {option}",
             convert_arguments(
                 picture,
                 str(folder / f"preset-{option}.bmp"),
-                ConvertSettings(*size, option=option),
-                size,
+                replace(settings, option=option),
+                (settings.width, settings.height),
             ),
         )
         for option in CONVERT_OPTIONS
-    ]
-    # -type bilevel reduces the colors once more, with dithering unless +dither: a
-    # second pass and a 128 MB color table. -remap alone leaves two colors already.
-    gray = ["-colorspace", "Gray"]
-    once = ["+dither", "-type", "bilevel"]
-    cheaper = {
-        "remap": ["-dither", "FloydSteinberg", "-remap", "pattern:gray50"],
-        "threshold": [*gray, "-threshold", "50%", *once],
-        "ordered": [*gray, "-ordered-dither", "o4x4", *once],
-    }
-    return steps + [
-        Step(
-            f"{name}, colors reduced once",
-            [picture, *arguments, str(folder / f"preset-once-{name}.bmp")],
-        )
-        for name, arguments in cheaper.items()
     ]
 
 
@@ -179,7 +159,7 @@ def pillow_dither(picture: Path, folder: Path, runs: int) -> Result:
         started = time.perf_counter()
         gray.convert("1").save(folder / "preset-pillow.bmp")
         seconds.append(time.perf_counter() - started)
-    return Result("Pillow Floyd-Steinberg", min(seconds))
+    return Result("idea: Pillow Floyd-Steinberg", min(seconds))
 
 
 def benchmark(

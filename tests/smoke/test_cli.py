@@ -241,7 +241,7 @@ def test_broken_photo_is_reported(frame: Frame) -> None:
     result = frame.run("test")
 
     # 1.x didn't read the ImageMagick errors and reported success
-    assert result.stdout.count("Fail! convert:") == 2, result.stdout + result.stderr
+    assert result.stdout.count("Fail! convert:") == 1, result.stdout + result.stderr
     assert "Traceback" not in result.stderr
     assert not (frame.directory / "photo.bmp").exists()
 
@@ -257,9 +257,12 @@ def test_auto_orientation(frame: Frame) -> None:
     result = frame.run("test")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Auto-orientate the photo...\n" in result.stdout
     with Image.open(frame.directory / "origphoto.jpg") as original:
-        assert original.size == (48, 64)
+        assert original.size == (64, 48)  # the original file stays as it is
+    with Image.open(frame.directory / "photo.bmp") as photo:
+        black = photo.convert("L").point(lambda value: 255 - value)
+        left, top, right, bottom = black.getbbox() or (0, 0, 0, 0)
+    assert bottom - top > right - left  # shown upright: vertical
 
 
 @needs_imagemagick
@@ -307,7 +310,6 @@ def test_convert_command_leaves_the_source_alone(frame: Frame) -> None:
     result = frame.run("convert", str(source), str(target))
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Auto-orientate the photo...\n" in result.stdout
     assert source.read_bytes() == original  # 1.x turned the source file
     assert (frame.directory / "my.result.bmp").is_file()  # 1.x: myresult.bmp
 

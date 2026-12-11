@@ -5,6 +5,10 @@ background, a blurred copy of the photo or a crop for the empty area), applies
 the enhancements, reduces the colors for e-Paper (dithering presets) and writes
 the thumbnails for the WebUI and Telegram.
 
+Decoding the whole photo is expensive on a Raspberry Pi Zero (seconds, over 100 MB
+for 16 megapixels): its details are read without the pixels (``-ping``), a JPEG
+is decoded at a fraction of its size (``jpeg:size``) and turned upright in memory.
+
 Commands are argument lists (never a shell string), so paths with spaces work.
 Failures (exit code, missing tool, timeout) raise ``ImageMagickError``; 1.x
 didn't read the error output, so a failed conversion went unnoticed.
@@ -25,11 +29,14 @@ log = get_logger("processing")
 # only the first frame of an animated GIF (or a multi-page file) is used
 FIRST_FRAME = "[0]"
 TIMEOUT = 600  # seconds; a big RAW photo takes minutes on a Raspberry Pi Zero
-THUMBNAIL_SIZE = "200x120"
+THUMBNAIL = (200, 120)
+THUMBNAIL_SIZE = f"{THUMBNAIL[0]}x{THUMBNAIL[1]}"
 ROTATIONS = (90, 270)
 TURNED = 180  # horizontal frame mounted upside down
 # EXIF orientations that need no turning ("1" = top left, "" = none)
 UPRIGHT = ("", "1", "Undefined")
+# ImageMagick's names of the EXIF orientations 5-8: width and height are swapped
+SIDEWAYS = ("LeftTop", "RightTop", "RightBottom", "LeftBottom")
 
 # e-Paper black & white presets (convert_option): color reduction arguments
 # https://legacy.imagemagick.org/Usage/quantize/
@@ -52,6 +59,11 @@ GRAY4_DITHERING: dict[str, tuple[str, ...]] = {
     "6": ("+dither", "-posterize", "4"),
 }
 DEFAULT_OPTION = "1"
+# Writes the already reduced colors as a 1-bit / palette file. ``-type`` reduces the
+# colors once more: without ``+dither`` it takes the time and the memory (a table of
+# 128 MB) of a second dithering, for the same picture.
+BILEVEL = ("+dither", "-type", "bilevel")
+PALETTE = ("+dither", "-type", "Palette")
 
 
 class ImageMagickError(RuntimeError):
@@ -76,6 +88,7 @@ class ConvertSettings:
     background: str = Background.WHITE
     invert: bool = False
     rotation: int = 0  # degrees, 0 = none
+    auto_orient: bool = False  # turn the photo upright by its EXIF orientation
     auto_gamma: bool = False
     auto_level: bool = False
     normalize: bool = False
@@ -99,6 +112,7 @@ class ConvertSettings:
             background=_background(config.get("background_color")),
             invert=bool(flag("invert_colors")),
             rotation=_rotation(config),
+            auto_orient=bool(flag("auto_orientation")),
             auto_gamma=bool(flag("auto_gamma")),
             auto_level=bool(flag("auto_level")),
             normalize=bool(flag("normalize")),
@@ -167,6 +181,10 @@ class Thumbnails:
 # ----------------------------------------------------------------- arguments
 
 
+def _upright(settings: ConvertSettings) -> list[str]:
+    return ["-auto-orient"] if settings.auto_orient else []
+
+
 def _scaling(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
     """Scaling to the display size; the empty area depends on the background."""
     width, height = settings.width, settings.height
@@ -213,10 +231,10 @@ def _colors(settings: ConvertSettings) -> tuple[list[str], list[str]]:
     """Color reduction before and after the background/extent arguments."""
     negate = ["-negate"] if settings.invert else []
     if settings.bilevel:
-        return [*DITHERING[settings.option], *negate], ["-type", "bilevel"]
+        return [*DITHERING[settings.option], *negate], [*BILEVEL]
     if settings.grays:
         reduce = ["-colorspace", "Gray", *GRAY4_DITHERING[settings.option]]
-        return [*reduce, *negate], ["-type", "Palette"]
+        return [*reduce, *negate], [*PALETTE]
     colors = ["-colors", str(settings.colors)] if settings.colors else []
     return negate, colors
 
@@ -243,6 +261,21 @@ def _thumbnails(
     return original, converted
 
 
+def decoding_arguments(settings: ConvertSettings, sideways: bool = False) -> list[str]:
+    """``convert`` arguments before the source file: decode a JPEG at the smallest
+    scale (1/2, 1/4, 1/8) that still covers the display and the thumbnail.
+
+    Other formats ignore them. The size is the one of the stored photo:
+    ``sideways`` = the EXIF orientation turns it by 90 degrees, a vertical frame
+    turns it once more.
+    """
+    width, height = settings.width, settings.height
+    if (settings.rotation in ROTATIONS) != sideways:
+        width, height = height, width
+    least = max(THUMBNAIL)  # whichever way the thumbnail is turned
+    return ["-define", f"jpeg:size={max(width, least)}x{max(height, least)}"]
+
+
 def convert_arguments(
     source: str,
     target: str,
@@ -250,7 +283,10 @@ def convert_arguments(
     original_size: tuple[int, int],
     thumbnails: Thumbnails | None = None,
 ) -> list[str]:
-    """``convert`` arguments that turn ``source`` into ``target`` (and thumbnails)."""
+    """``convert`` arguments that turn ``source`` into ``target`` (and thumbnails).
+
+    ``original_size`` is the size of the upright photo.
+    """
     rotation = ["-rotate", str(settings.rotation)] if settings.rotation else []
     before, after = _colors(settings)
     original_thumbnail, converted_thumbnail = _thumbnails(settings, thumbnails)
@@ -266,7 +302,8 @@ def convert_arguments(
         else []
     )
     return [
-        *(source, "-limit", "thread", "1", *original_thumbnail, "(", "+clone"),
+        *(source, "-limit", "thread", "1", *_upright(settings)),
+        *(*original_thumbnail, "(", "+clone"),
         *rotation,
         *_scaling(visible, original_size),
         *_enhancements(settings),
@@ -311,15 +348,22 @@ class ImageMagick:
         return result.stdout
 
     def _info(self, file: str, pattern: str, *options: str) -> str:
-        return self.run([file, *options, "-format", pattern, "info:"]).strip()
+        """Details of ``file``, read without decoding the photo (``-ping``)."""
+        arguments = ["-ping", file, *options, "-format", pattern, "info:"]
+        return self.run(arguments).strip()
+
+    def _details(self, file: str) -> tuple[int, int, str]:
+        """Width, height and the orientation's name (of the first frame)."""
+        text = self._info(file + FIRST_FRAME, "%w,%h,%[orientation]")
+        try:
+            width, height, orientation = text.split(",")
+            return int(width), int(height), orientation
+        except ValueError:
+            raise ImageMagickError(f"Unknown size of {file}: {text!r}") from None
 
     def size(self, file: str) -> tuple[int, int]:
         """Width and height (of the first frame)."""
-        text = self._info(file + FIRST_FRAME, "%w,%h")
-        try:
-            width, height = (int(value) for value in text.split(","))
-        except ValueError:
-            raise ImageMagickError(f"Unknown size of {file}: {text!r}") from None
+        width, height, _ = self._details(file)
         return width, height
 
     def image_format(self, file: str) -> str:
@@ -328,7 +372,13 @@ class ImageMagick:
 
     def comment(self, file: str) -> str:
         """Image comment (holds the interval hot word)."""
-        return self._info(file, "%c")
+        image_format, _, comment = self._info(file + FIRST_FRAME, "%m,%c").partition(
+            ","
+        )
+        if comment or image_format == "JPEG":
+            return comment
+        # a PNG comment can be stored after the pixels, which -ping doesn't reach
+        return self.run([file + FIRST_FRAME, "-format", "%c", "info:"]).strip()
 
     def orientation(self, file: str) -> str:
         """EXIF orientation (``""`` when there is none)."""
@@ -352,7 +402,10 @@ class ImageMagick:
         thumbnails: Thumbnails | None = None,
     ) -> None:
         """Convert ``source`` (first frame) to ``target`` for the display."""
+        width, height, orientation = self._details(source)
+        sideways = settings.auto_orient and orientation in SIDEWAYS
+        size = (height, width) if sideways else (width, height)
         arguments = convert_arguments(
-            source + FIRST_FRAME, target, settings, self.size(source), thumbnails
+            source + FIRST_FRAME, target, settings, size, thumbnails
         )
-        self.run(arguments)
+        self.run([*decoding_arguments(settings, sideways), *arguments])

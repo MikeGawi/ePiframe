@@ -22,7 +22,7 @@ def fake_convert(folder: Path) -> Path:
         "for last; do :; done\n"
         'case "$last" in\n'
         "  -version) echo 'Version: Fake 1'; echo more ;;\n"
-        "  info:) printf 120,60 ;;\n"
+        "  info:) printf 120,60,Undefined ;;\n"
         f'  */scaled.png) cp "{picture}" "$last" ;;\n'
         "esac\n"
     )
@@ -48,13 +48,15 @@ def test_measure_failed_step() -> None:
         benchmark.measure(step, sys.executable, 1)
 
 
-def test_conversions_compare_today_with_the_hint(tmp_path: Path) -> None:
-    now, hinted = benchmark.conversions("a.jpg[0]", SETTINGS, (120, 60), tmp_path)[:2]
+def test_conversions_of_every_background(tmp_path: Path) -> None:
+    steps = benchmark.conversions("a.jpg[0]", SETTINGS, (120, 60), tmp_path)
 
-    assert hinted.arguments[:2] == ["-define", "jpeg:size=80x48"]
-    # only the hint and the target file differ
-    replaced = [value.replace("-hint.", "-now.") for value in hinted.arguments[2:]]
-    assert replaced == now.arguments
+    assert [step.name for step in steps] == [
+        "convert, background white",
+        "convert, background crop",
+        "convert, background photo",
+    ]
+    assert "-crop" in steps[2].arguments
 
 
 def test_report() -> None:
@@ -81,8 +83,8 @@ def test_main(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     text = capsys.readouterr().out
     assert text.startswith("Version: Fake 1\n")
     assert "display 80x48, 1 runs" in text
-    assert "\na.jpg\ndetails, now" in text
-    assert "\nb.jpg\ndetails, now" in text
+    assert "\na.jpg\ndetails, whole photo" in text
+    assert "\nb.jpg\ndetails, whole photo" in text
     assert (output / "a" / "preset-pillow.bmp").exists()
 
 
@@ -106,9 +108,9 @@ def test_real_conversions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         ]
     )
 
-    assert "convert photo, smooth" in capsys.readouterr().out
+    assert "idea: smooth photo" in capsys.readouterr().out
     pictures = sorted((output / "photo").glob("*.bmp"))
-    assert len(pictures) >= 16
+    assert len(pictures) >= 11
     for picture in pictures:
         with Image.open(picture) as image:
             assert (image.size, image.mode) == ((80, 48), "1"), picture.name

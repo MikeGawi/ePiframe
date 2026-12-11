@@ -327,7 +327,7 @@ invert_colors=0
 background_color=white
 
 # Rotate the photo according to its EXIF orientation (set by the camera's
-# orientation sensor). Makes the conversion a bit longer.
+# orientation sensor). The original photo file stays as it is.
 # Default: 0 (off)
 auto_orientation=0
 
