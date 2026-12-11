@@ -27,7 +27,7 @@ user every request needs the API key of a user (`epiframe users` shows it), eith
 * in the `Authorization` header: `Authorization: Basic <key>` (the key may be Base64 encoded).
 
 A logged-in WebUI session works too for reading; a request that changes something (`action`, `display_power`,
-`upload_photo`) with only the session also needs its CSRF token in the `X-CSRFToken` header (the WebUI's own
+`upload_photo`, `PATCH /api/settings`) with only the session also needs its CSRF token in the `X-CSRFToken` header (the WebUI's own
 pages send it; see [Cross-site requests](#cross-site-requests)). To try such requests in `/api-docs`, enter the API
 key there.
 
@@ -62,7 +62,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | 403 | the user's level is too low (`{"error": "Forbidden: this needs the control level"}`), a change from another site in a browser, or a change by the WebUI session without its CSRF token |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
-| 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown |
+| 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown; the WebUI has unsaved changes (`PATCH /api/settings`) |
 
 ## Commands
 
@@ -79,6 +79,9 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `GET /api/get_stats` | viewer | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
 | `GET /api/get_diagnostics` | admin | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
 | `GET /api/get_support_bundle` | admin | The support bundle: a ZIP file with the diagnostics, the system, the configuration without secrets and the logs (see [INSTALL.md](../INSTALL.md#support-bundle)) |
+| `GET /api/settings` | admin | The settings of the frame (see [below](#settings)) |
+| `GET /api/settings/<section>` | admin | The settings of one section, e.g. `/api/settings/Display` (`404`: no such section) |
+| `PATCH /api/settings` | admin | Change settings (see [below](#settings)); `400` with every wrong value, `409` while the WebUI has unsaved changes |
 | `GET /api/openapi.json` | none | The OpenAPI document |
 
 Endpoints added by plugins need the `admin` level unless the plugin declares a lower one.
@@ -128,6 +131,37 @@ Boolean parameters (`thumb`, `original`) take `1`/`true`/`yes`/`on` (or no value
 * `api`, `bot`, `button` - whether `/api/action=<name>`, the Telegram bot or a button on the WebUI *Tools* page runs
   it
 * `plugin` - the plugin that added it, empty: ePiframe
+
+### Settings
+
+Since ePiframe 2.3. `GET /api/settings` answers `{"sections": [{"name": "Display", "settings": [...]}, ...]}` in the
+order of the WebUI (`GET /api/settings/<section>`: one such section), one entry per setting:
+* `name`, `description` - e.g. `slide_interval`, and its help text
+* `value`, `default` - texts, as in `config.cfg` (switches: `1` or `0`); `<hidden>` is a secret that is set (the
+  Telegram `token`, the OpenWeather `apikey`)
+* `type`, `choices`, `minimum`, `maximum` - what it takes
+* `active` - whether it is used now; `false`: it depends on another setting (e.g. `font` on `show_weather`)
+* `restart` - a change is used after a restart of the service
+
+`PATCH /api/settings` takes a JSON object with the new values by name; settings that aren't in it stay as they are:
+
+```json
+{"slide_interval": 1800, "show_weather": false, "sorting": "desc"}
+```
+
+```json
+{"changed": ["slide_interval", "show_weather", "sorting"], "restart": [], "warnings": {}}
+```
+
+* The values are texts, numbers or (switches) `true` / `false`; lists are texts as in `config.cfg`, e.g.
+  `"start_times": "6:00,6:00,6:00,6:00,6:00,8:00,8:00"`.
+* They are checked as in the WebUI. When any is wrong **nothing is saved** and the answer (`400`) has a message for each:
+  `{"error": "...", "errors": {"slide_interval": "slide_interval configuration entry should be >= 180!"}}`.
+* `changed` - the settings with a new value (the others already had it); `warnings` - saved, but suspicious.
+* `restart` - the changed settings that are used after a restart of the service (`/api/action=restart`); the others are
+  used from the next photo change.
+* `409` - somebody changed the settings in the WebUI and has neither saved nor discarded them.
+* A change is logged with who made it. The settings of the plugins are changed in the WebUI only.
 
 ### Statistics
 
@@ -190,6 +224,13 @@ curl -H "Authorization: Basic $KEY" "$FRAME/api/display_power=off"
 
 # the loads of the last week
 curl "$FRAME/api/get_stats?period=week&metrics=load1,load5,load15&api_key=$KEY"
+
+# the settings of a section: names and values
+curl -s "$FRAME/api/settings/Display?api_key=$KEY" | jq -r '.settings[] | "\(.name) = \(.value)"'
+
+# change the photo every 30 minutes, without the weather
+curl -X PATCH -H "Content-Type: application/json" -d '{"slide_interval": 1800, "show_weather": false}' \
+  "$FRAME/api/settings?api_key=$KEY"
 
 # the support bundle for a GitHub issue
 curl -OJ "$FRAME/api/get_support_bundle?api_key=$KEY"

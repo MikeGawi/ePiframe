@@ -244,7 +244,12 @@ def _weather_settings() -> list[ConfigProperty]:
 def _telegram_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_telebot", BOOLEAN, reset_needed=True),
-        ConfigProperty("token", dependency="use_telebot", check=check_telegram_token),
+        ConfigProperty(
+            "token",
+            dependency="use_telebot",
+            check=check_telegram_token,
+            reset_needed=True,
+        ),
         ConfigProperty(
             "chat_id",
             PropertyType.INT_LIST,
@@ -261,9 +266,16 @@ def _telegram_settings() -> list[ConfigProperty]:
 def _web_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_web", BOOLEAN, reset_needed=True),
-        ConfigProperty("web_host", dependency="use_web", check=validate_ip),
         ConfigProperty(
-            "web_port", INTEGER, dependency="use_web", min_value=1, max_value=65535
+            "web_host", dependency="use_web", check=validate_ip, reset_needed=True
+        ),
+        ConfigProperty(
+            "web_port",
+            INTEGER,
+            dependency="use_web",
+            min_value=1,
+            max_value=65535,
+            reset_needed=True,
         ),
         ConfigProperty("show_stats", BOOLEAN, dependency="use_web"),
         ConfigProperty("dark_theme", BOOLEAN, dependency="use_web"),
