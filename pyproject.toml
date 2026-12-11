@@ -21,6 +21,8 @@ dependencies = [
     "flask-wtf>=1.2",
     # Google Drive source: service account authentication (AuthorizedSession on requests).
     "google-auth[requests]>=2.40",
+    # Home Assistant: MQTT client.
+    "paho-mqtt>=2.1",
     "pillow>=11",
     "pytelegrambotapi>=4.30",
     "requests>=2.32",

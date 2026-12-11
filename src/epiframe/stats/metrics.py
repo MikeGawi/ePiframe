@@ -4,8 +4,12 @@ Every metric is read from ``/proc`` and ``/sys`` (see :mod:`epiframe.core.system
 one that is not available (another OS, a missing file) is left out of the
 sample. The temperature is always recorded in degrees Celsius: the unit setting
 only changes how it is shown.
+
+The ``photo_`` metrics are the times of the steps of a photo change. Only the first
+sample after a change has them.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +44,10 @@ METRICS = (
     Metric("swap_used", "Used swap", "MiB"),
     Metric(TEMPERATURE, "Temperature", CELSIUS),
     Metric("disk", "Disk usage", "%"),
+    Metric("photo_getting", "Getting the photo", "s"),
+    Metric("photo_conversion", "Conversion", "s"),
+    Metric("photo_display", "Display", "s"),
+    Metric("photo_total", "Whole change", "s"),
 )
 METRIC_NAMES = tuple(metric.name for metric in METRICS)
 METRICS_BY_NAME = {metric.name: metric for metric in METRICS}
@@ -51,7 +59,23 @@ GROUPS = {
     "Memory": ("memory_total", "memory_used", "swap_total", "swap_used"),
     "Temperature": (TEMPERATURE,),
     "Disk": ("disk",),
+    "Photo change": (
+        "photo_getting",
+        "photo_conversion",
+        "photo_display",
+        "photo_total",
+    ),
 }
+
+
+def photo_sample(steps: Mapping[str, float], display: float, total: float) -> Sample:
+    """The metrics of a photo change: the seconds of the update's ``steps``, of the
+    ``display`` and of the ``total`` change."""
+    return {
+        **{f"photo_{step}": seconds for step, seconds in steps.items()},
+        "photo_display": display,
+        "photo_total": total,
+    }
 
 
 def _load(proc: Path) -> Sample:
