@@ -108,6 +108,15 @@ def test_entries_that_depend_on_the_change_are_checked(config: ConfigManager) ->
     assert list(errors(config, {"show_weather": True})) == ["apikey", "lat", "lon"]
 
 
+def test_sun_needs_the_coordinates(config: ConfigManager) -> None:
+    sunrise: dict[str, Choice] = {"start_times": ",".join(["sunrise"] * 7)}
+
+    assert list(errors(config, sunrise)) == ["start_times"]
+    assert change(config, {**sunrise, "lat": "52.23", "lon": "21.01"}).warnings == {}
+    # emptied with the weather off, but the working hours need it
+    assert "start_times" in errors(config, {"lat": ""})
+
+
 def test_entries_checked_together(config: ConfigManager) -> None:
     config.set("photos_to", "2018-01-01 00:00:00")
 

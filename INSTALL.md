@@ -29,6 +29,7 @@
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
+      * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
    * [Service control](#service-control)
@@ -649,6 +650,25 @@ Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but
 * The photo is shown with the [FBI framebuffer imageviewer](https://github.com/kraxel/fbida) on a virtual terminal (`tty`, 1 by default); it works with the desktop and the Lite (console) system. Check it manually with `sudo fbi -vt <virtual terminal> -a <photo>` (Escape leaves the viewer) and set the working virtual terminal number in `tty`
 * `control_display_power` switches the screen off in the off hours
 * Test it with `epiframe test-display`
+
+### Working hours
+
+The photo changes only within the working hours of the day: from `start_times` to `stop_times` (`[Display]` section), one value for each day from Monday to Sunday. Out of them an e-Paper display keeps its photo and an HDMI screen goes off (`control_display_power`). `allow_triggers` decides whether *Next Photo* and the other requests work then.
+
+| Value | Example |
+|---|---|
+| `H:MM` | `5:30`; a stop earlier than the start is on the next day: from `18:00` to `1:00` |
+| `sunrise`, `sunset` | Follow the sun, also with a shift: `sunrise+0:30`, `sunset-1:00`. They need the coordinates of the frame: `lat` and `lon` in the `[Weather]` section (the weather stamp may be off). They are calculated on the frame, to a few minutes, for its time zone |
+| `-` | As a start: a day off. As a stop: the frame works until the next start (or until midnight before a day off) |
+
+E.g. from the sunrise until two hours after the sunset, on the weekend from 9:00:
+
+```
+start_times=sunrise,sunrise,sunrise,sunrise,sunrise,9:00,9:00
+stop_times=sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00
+```
+
+When the sun moves the stop before the start (from `7:00` to `sunrise` in the summer), the frame doesn't work that day. *Next update* in the status bar of the WebUI and `epiframe status` show the next change.
 
 ### Safe margins
 

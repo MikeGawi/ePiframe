@@ -109,7 +109,9 @@ def _general_settings() -> list[ConfigProperty]:
 def _display_settings() -> list[ConfigProperty]:
     spi = _on_display(DisplayType.SPI)
     hdmi = _on_display(DisplayType.HDMI)
-    timer_check = CrossCheck(schedule.verify, ("start_times", "stop_times"))
+    timer_check = CrossCheck(
+        schedule.verify, ("start_times", "stop_times", "lat", "lon")
+    )
     return [
         ConfigProperty("display_type", possible=DisplayType.values()),
         ConfigProperty("epaper_type", possible=EpaperType.values(), **spi),
@@ -245,8 +247,9 @@ def _weather_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("show_weather", BOOLEAN),
         ConfigProperty("apikey", dependency="show_weather"),
-        ConfigProperty("lat", dependency="show_weather"),
-        ConfigProperty("lon", dependency="show_weather"),
+        # also for the working hours by the sun
+        ConfigProperty("lat", needed_by="show_weather"),
+        ConfigProperty("lon", needed_by="show_weather"),
         ConfigProperty(
             "position",
             INTEGER,

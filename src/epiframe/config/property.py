@@ -86,6 +86,7 @@ class ConfigProperty:
     type: PropertyType = PropertyType.STRING
     _: KW_ONLY
     not_empty: bool = True
+    needed_by: str | None = None  # may be empty while this BOOLEAN entry is off
     # active only when the ``dependency`` entry is 1 (BOOLEAN) or, with
     # ``dependency_value``, equal to that value (to one of them, if it is a tuple)
     dependency: str | None = None
@@ -127,6 +128,9 @@ class ConfigProperty:
             return bool(values.getint(self.dependency))
         return values.get(self.dependency) in self.dependency_values
 
+    def _needed(self, values: ValueSource) -> bool:
+        return self.needed_by is None or bool(values.getint(self.needed_by))
+
     def normalized(self, value: str) -> str:
         """The value as it is stored: ``convert`` applied, switch words as 1/0."""
         if self.convert:
@@ -139,7 +143,7 @@ class ConfigProperty:
             return
         value = values.get(self.name)
         if not value:
-            if self.not_empty:
+            if self.not_empty and self._needed(values):
                 raise ConfigError(f"{self.name} configuration entry is missing!")
             return
         _TYPE_CHECKS[self.type](self, value)

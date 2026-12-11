@@ -274,6 +274,8 @@ interval_max_mult=6
 
 # Time to start changing photos, for each day of the week from Monday to Sunday
 # (H:MM, comma separated). - for a day when the frame doesn't work at all.
+# sunrise or sunset follows the sun, also with a shift: sunrise+0:30, sunset-1:00
+# (needs the latitude and the longitude of the Weather settings).
 ; Off hours save power and don't refresh the frame when nobody sees it, e.g. at night.
 # Default: 5:30,5:30,5:30,5:30,5:30,5:30,5:30
 start_times=5:30,5:30,5:30,5:30,5:30,5:30,5:30
@@ -281,7 +283,8 @@ start_times=5:30,5:30,5:30,5:30,5:30,5:30,5:30
 # Time to stop changing photos, for each day of the week from Monday to Sunday
 # (H:MM, comma separated). A stop earlier than the start of that day is on the next
 # day, e.g. from 18:00 to 1:00. - for a day without a stop (the frame works until the
-# next start). To work all the time: 0:00 for every day in start_times, - for every day here.
+# next start). sunrise and sunset as in start_times, e.g. from sunrise to sunset+2:00.
+# To work all the time: 0:00 for every day in start_times, - for every day here.
 # Default: 23:30,23:30,23:30,23:30,23:30,23:30,23:30
 stop_times=23:30,23:30,23:30,23:30,23:30,23:30,23:30
 
@@ -438,6 +441,7 @@ apikey=
 
 # Latitude of the weather location, e.g. 53.2734
 # (find it e.g. on https://www.maps.ie/coordinates.html).
+# Also for sunrise and sunset in start_times and stop_times, without the weather too.
 # Default: empty
 lat=
 

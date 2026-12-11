@@ -1,8 +1,17 @@
-from datetime import datetime, time, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 
 import pytest
 
-from epiframe.core.schedule import WeeklySchedule, parse_time, verify
+from epiframe.core import schedule as schedule_module
+from epiframe.core.schedule import (
+    ClockTime,
+    SunTime,
+    WeeklySchedule,
+    parse_time,
+    verify,
+)
+from epiframe.core.sun import Place
 
 # 2026-11-23 is a Monday
 MONDAY = datetime(2026, 11, 23)
@@ -23,10 +32,13 @@ def schedule(starts: list[str], stops: list[str]) -> WeeklySchedule:
 
 
 def test_parse_time() -> None:
-    assert parse_time("5:30") == time(5, 30)
-    assert parse_time(" 23:59 ") == time(23, 59)
+    assert parse_time("5:30") == ClockTime(timedelta(hours=5, minutes=30))
+    assert parse_time(" 23:59 ") == ClockTime(timedelta(hours=23, minutes=59))
     assert parse_time("-") is None
-    for invalid in ("01:59:11", "24:00", "x", ""):
+    assert parse_time("Sunrise") == SunTime("sunrise")
+    assert parse_time("sunset + 1:30") == SunTime("sunset", timedelta(minutes=90))
+    assert parse_time("sunrise-0:15") == SunTime("sunrise", -timedelta(minutes=15))
+    for invalid in ("01:59:11", "24:00", "x", "", "sunrise+30", "sunset+25:00"):
         with pytest.raises(ValueError, match=r"does not match format|unconverted"):
             parse_time(invalid)
 
@@ -37,10 +49,15 @@ def test_from_strings_needs_seven_days() -> None:
 
 
 def test_verify_config_values() -> None:
-    verify([",".join(["5:30"] * 7), ",".join(["23:30"] * 7)])
-    verify([",".join(["18:00"] * 7), ",".join(["1:00"] * 7)])  # past midnight
+    half_past_five, sunset = ",".join(["5:30"] * 7), ",".join(["sunset"] * 7)
+    verify([half_past_five, ",".join(["23:30"] * 7), "", ""])
+    verify([half_past_five, ",".join(["1:00"] * 7), "", ""])  # past midnight
+    verify([half_past_five, sunset, "52.23", "21.01"])
     with pytest.raises(ValueError, match="7 values"):
-        verify(["5:30", "23:30"])
+        verify(["5:30", "23:30", "", ""])
+    for latitude, longitude in (("", ""), ("52", ""), ("x", "1"), ("91", "1")):
+        with pytest.raises(ValueError, match="need the latitude and the longitude"):
+            verify([half_past_five, sunset, latitude, longitude])
 
 
 DAILY = schedule(week("8:00"), week("22:00"))
@@ -173,3 +190,81 @@ def test_next_start_without_start_times() -> None:
 
 def test_next_start_uses_current_time() -> None:
     assert DAILY.next_start() > datetime.now().astimezone()
+
+
+# --------------------------------------------------------------------- the sun
+
+Sun = Callable[[datetime, datetime], None]
+
+
+@pytest.fixture
+def sun(monkeypatch: pytest.MonkeyPatch) -> Sun:
+    """Sets the sunrise and the sunset of every day (the local times of Monday)."""
+
+    def fake(sunrise: datetime, sunset: datetime) -> None:
+        def hours(day: date, place: Place) -> tuple[datetime, datetime]:
+            assert place == Place(52.23, 21.01)
+            shift = day - MONDAY.date()
+            return (sunrise + shift).astimezone(), (sunset + shift).astimezone()
+
+        monkeypatch.setattr(schedule_module, "sun_hours", hours)
+
+    return fake
+
+
+def by_the_sun(start: str, stop: str) -> WeeklySchedule:
+    return WeeklySchedule.from_strings(week(start), week(stop), ("52.23", "21.01"))
+
+
+def test_working_hours_by_the_sun(sun: Sun) -> None:
+    sun(at(0, 7, 34) + timedelta(seconds=40), at(0, 15, 23))
+    daylight = by_the_sun("sunrise", "sunset+1:00")
+
+    assert daylight.is_active(at(0, 7, 33)) is False
+    assert daylight.is_active(at(0, 7, 34)) is True
+    assert daylight.is_active(at(0, 16, 22)) is True
+    assert daylight.is_active(at(0, 16, 23)) is False
+    assert daylight.next_start(at(0, 12)).replace(tzinfo=None) == at(1, 7, 34)
+
+
+def test_night_by_the_sun(sun: Sun) -> None:
+    sun(at(0, 7, 34), at(0, 15, 23))
+    night = by_the_sun("sunset", "sunrise")
+
+    assert night.is_active(at(1, 7)) is True
+    assert night.is_active(at(1, 12)) is False
+    assert night.is_active(at(1, 16)) is True
+
+
+def test_no_stop_until_the_next_sunrise(sun: Sun) -> None:
+    sun(at(0, 7, 34), at(0, 15, 23))
+    always = by_the_sun("sunrise", "-")
+
+    assert always.is_active(at(1, 3)) is True
+    assert always.is_active(at(1, 8)) is True
+
+
+def test_sun_moves_the_stop_before_the_start(sun: Sun) -> None:
+    morning = by_the_sun("7:00", "sunrise+1:30")
+
+    sun(at(0, 7, 34), at(0, 15, 23))
+    assert morning.is_active(at(0, 9)) is True
+
+    sun(at(0, 4, 15), at(0, 21))  # the summer: no work, not until the next day
+    assert morning.is_active(at(0, 9)) is False
+    with pytest.raises(ValueError, match="No start time"):
+        morning.next_start(at(0, 1))
+
+
+def test_polar_day_is_cut_to_the_day(sun: Sun) -> None:
+    sun(at(0, 0) - timedelta(hours=1), at(1, 1))
+    polar_day = by_the_sun("sunrise", "sunset")
+
+    assert polar_day.is_active(at(0, 0)) is True
+    assert polar_day.is_active(at(0, 23, 59)) is True
+    assert polar_day.next_start(at(0, 12)).replace(tzinfo=None) == at(1, 0)
+
+
+def test_sun_time_without_a_place() -> None:
+    with pytest.raises(ValueError, match="need the latitude"):
+        SunTime("sunset").on(MONDAY.date(), None)

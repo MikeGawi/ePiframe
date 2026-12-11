@@ -160,6 +160,7 @@ class Frame:
         self.schedule = WeeklySchedule.from_strings(
             self.config.get("start_times").split(DELIMITER),
             self.config.get("stop_times").split(DELIMITER),
+            (self.config.get("lat"), self.config.get("lon")),
         )
 
     def refresh(self) -> None:
