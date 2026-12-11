@@ -73,7 +73,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer` and plugin actions are `control`, `restart`, `reboot`, `poweroff` are `admin`), `409` when it can't run now (`next` while the frame changes the photo, `longer` when `[Display]->interval_mult` is off) |
 | `GET /api/get_commands` | viewer | The commands of the frame and its plugins (see [below](#commands-list)) |
 | `GET /api/display_power=<power>` | control | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
-| `GET /api/display_power=` | viewer | The display power state: `{"state": 1}` (1: on, 0: off or unknown) |
+| `GET /api/display_power=` | viewer | The display power state: `{"state": "1"}` (1: on, 0: off or unknown) |
 | `POST /api/upload_photo` | control | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
 | `GET /api/get_log` | admin | The log of the frame |
 | `GET /api/get_stats` | viewer | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
@@ -239,6 +239,164 @@ curl -OJ "$FRAME/api/get_support_bundle?api_key=$KEY"
 # the problems the diagnostics find
 curl -s "$FRAME/api/get_diagnostics?api_key=$KEY" | jq '.results[] | select(.level == "error" or .level == "warning")'
 ```
+
+## Home Assistant
+
+The easiest way to have the frame in [Home Assistant](https://www.home-assistant.io/) is an
+[MQTT broker](../INSTALL.md#home-assistant): nothing to write, and changes come at once. Without a broker, Home
+Assistant can read the status and run the commands with this API:
+
+1. Add a user of its own for Home Assistant with the `control` level (`epiframe users`, or `viewer` without the buttons)
+   and copy its API key. Without WebUI users any text
+   works as the key.
+2. Put the key in `secrets.yaml` of Home Assistant, after the word `Basic`:
+   `epiframe_authorization: "Basic 1a2b3c4d5e6f..."`
+3. Turn on [packages](https://www.home-assistant.io/docs/configuration/packages/) in its `configuration.yaml` (the first
+   block below).
+4. Save the second block as `packages/epiframe.yaml` next to it. Replace `192.168.0.123` with the address (and port)
+   of the WebUI and `YOUR_KEY` with the key, remove what you don't need and restart Home Assistant.
+
+```yaml
+homeassistant:
+  packages: !include_dir_named packages
+```
+
+```yaml
+rest:
+  # the status, every 30 seconds
+  - resource: http://192.168.0.123/api/get_status
+    headers:
+      Authorization: !secret epiframe_authorization
+    scan_interval: 30
+    sensor:
+      - name: ePiframe state
+        unique_id: epiframe_rest_state
+        icon: mdi:image-frame
+        value_template: "{{ value_json.state }}"
+      - name: ePiframe next photo
+        unique_id: epiframe_rest_next_photo
+        icon: mdi:clock-outline
+        value_template: "{{ value_json['update'].split('\n')[0] }}"
+      - name: ePiframe photo changed
+        unique_id: epiframe_rest_photo_changed
+        device_class: timestamp
+        value_template: >-
+          {{ value_json.converted | as_datetime if value_json.converted else none }}
+      - name: ePiframe CPU temperature
+        unique_id: epiframe_rest_temperature
+        device_class: temperature
+        unit_of_measurement: "°C" # "°F" with imperial units
+        value_template: "{{ value_json.temp[:-2] | float(none) }}"
+      - name: ePiframe used memory
+        unique_id: epiframe_rest_memory
+        icon: mdi:memory
+        unit_of_measurement: "%"
+        value_template: "{{ value_json.mem[:-1] | int(none) }}"
+  # only for an HDMI display
+  - resource: http://192.168.0.123/api/display_power=
+    headers:
+      Authorization: !secret epiframe_authorization
+    scan_interval: 60
+    binary_sensor:
+      - name: ePiframe display power
+        unique_id: epiframe_rest_display_power
+        value_template: "{{ value_json.state == '1' }}"
+
+rest_command:
+  epiframe_next:
+    url: http://192.168.0.123/api/action=next
+    headers:
+      Authorization: !secret epiframe_authorization
+  epiframe_longer:
+    url: "http://192.168.0.123/api/action=longer?argument={{ times | default(2) }}"
+    headers:
+      Authorization: !secret epiframe_authorization
+  # only for an HDMI display
+  epiframe_display:
+    url: "http://192.168.0.123/api/display_power={{ power }}"
+    headers:
+      Authorization: !secret epiframe_authorization
+
+# show a picture saved by Home Assistant, e.g. by the camera.snapshot action
+shell_command:
+  epiframe_show: >-
+    curl -s -F "file=@/config/www/{{ file }}"
+    -H "Authorization: Basic YOUR_KEY" http://192.168.0.123/api/upload_photo
+
+template:
+  - button:
+      - name: ePiframe next photo
+        unique_id: epiframe_rest_next
+        icon: mdi:skip-next
+        press:
+          - action: rest_command.epiframe_next
+      - name: ePiframe show longer
+        unique_id: epiframe_rest_longer
+        icon: mdi:timer-sand
+        press:
+          - action: rest_command.epiframe_longer
+            data:
+              times: 2
+  # a new photo has a new address, so Home Assistant loads it
+  - image:
+      - name: ePiframe photo
+        unique_id: epiframe_rest_photo
+        availability: "{{ has_value('sensor.epiframe_photo_changed') }}"
+        url: >-
+          http://192.168.0.123/api/get_image?api_key=YOUR_KEY&changed={{
+          states('sensor.epiframe_photo_changed') | urlencode }}
+  # only for an HDMI display
+  - switch:
+      - name: ePiframe display
+        unique_id: epiframe_rest_display
+        icon: mdi:monitor
+        availability: "{{ has_value('binary_sensor.epiframe_display_power') }}"
+        state: "{{ is_state('binary_sensor.epiframe_display_power', 'on') }}"
+        turn_on:
+          - action: rest_command.epiframe_display
+            data:
+              power: "on"
+          - action: homeassistant.update_entity
+            target:
+              entity_id: binary_sensor.epiframe_display_power
+        turn_off:
+          - action: rest_command.epiframe_display
+            data:
+              power: "off"
+          - action: homeassistant.update_entity
+            target:
+              entity_id: binary_sensor.epiframe_display_power
+```
+
+* The state is read every 30 seconds, so a new photo shows up in Home Assistant that much later. A shorter
+  `scan_interval` costs a Pi Zero processor time.
+* *next photo* is refused while the frame is changing the photo: Home Assistant logs a warning with the status `409`.
+* The address of the photo has the key, so the key is in `packages/epiframe.yaml` too: don't share this file.
+* `restart`, `reboot` and `poweroff` are commands like `next` and need a key of the `admin` level. The commands of
+  plugins are listed by `/api/get_commands`.
+
+An automation that shows who rings at the door (the camera and the button are yours; works with MQTT too when the
+`shell_command` above is set):
+
+```yaml
+automation:
+  - alias: Show the door on the frame
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.doorbell
+        to: "on"
+    actions:
+      - action: camera.snapshot
+        target:
+          entity_id: camera.door
+        data:
+          filename: /config/www/door.jpg
+      - action: shell_command.epiframe_show
+        data:
+          file: door.jpg
+```
+
+Everybody who can open Home Assistant can read the files in `/config/www`, also without logging in.
 
 ## Plugin endpoints
 
