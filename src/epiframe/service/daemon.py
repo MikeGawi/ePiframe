@@ -210,9 +210,10 @@ class Service:
 
     # ------------------------------------------------------------ photo change
 
-    def start_update(self, arguments: Sequence[str]) -> None:
+    def start_update(self, arguments: Sequence[str]) -> bool:
         """Run the update (``epiframe prepare``) with ``arguments`` and show the
-        photo; an update that hangs is stopped after the slide interval."""
+        photo; return whether it is shown. An update that hangs is stopped after
+        the slide interval."""
         interval = self.frame.slide_interval
         self.update_started = time.monotonic()
         self.update_deadline = self.update_started + interval + UPDATE_EXTRA
@@ -221,22 +222,20 @@ class Service:
             publish(self.frame.next_update, busy=True)
             try:
                 self.icons(on=(Icon.BUSY,))
-                self.updated(self.refresher.run(arguments, interval))
+                return self.updated(self.refresher.run(arguments, interval))
             finally:
                 self.update_deadline = None
                 publish(self.frame.next_update)
 
     def take_care(self, care: Care) -> bool:
-        """Clean the e-Paper panel, or leave it white and power off the frame;
-        return whether the power goes off. Without a clean panel it stays on."""
+        """Show the photo again, clean the e-Paper panel, or leave it white and
+        power off the frame; return whether the power goes off. Without a clean
+        panel it stays on."""
         self.update_deadline = time.monotonic() + CARE_LIMIT
         with self.frame.changing():
             publish(self.frame.next_update, busy=True)
             try:
-                if care is Care.CLEAN:
-                    self.display.clean(self.frame.current_file())
-                    return False
-                self.display.clear()
+                self.care(care)
             except Exception as error:  # a vendor driver must not end the service
                 log.error(f"Error cleaning the display: {error}")
                 self.failed(f"cleaning the display: {error}")
@@ -244,31 +243,44 @@ class Service:
             finally:
                 self.update_deadline = None
                 publish(self.frame.next_update)
+        if care is not Care.STORAGE:
+            return False
         log.info(STORED)
         self.frame.power_off()
         return True
 
-    def updated(self, code: int | None) -> None:
-        """Show the photo prepared by the update that ended with exit ``code``."""
+    def care(self, care: Care) -> None:
+        photo = self.frame.current_file()
+        if care is Care.CLEAN:
+            self.display.clean(photo)
+        elif care is Care.STORAGE:
+            self.display.clear()
+        elif photo is not None:
+            self.display.show(photo)
+
+    def updated(self, code: int | None) -> bool:
+        """Show the photo prepared by the update that ended with exit ``code``;
+        return whether it is shown."""
         if code != 0:
             self.failed(
                 self.refresher.problem
             )  # not started, failed or stopped (logged)
-            return
+            return False
         photo = self.frame.current_file()
         if photo is None:
             log.error("Error sending photo to display: no converted photo!")
             self.failed("no converted photo")
-            return
+            return False
         started = time.monotonic()
         try:
             self.display.show(photo)  # ends the busy icon and the error
         except Exception as error:  # a vendor driver must not end the service
             log.error(f"Error sending photo to display: {error}")
             self.failed(f"the display: {error}")
-            return
+            return False
         self.measured(time.monotonic() - started)
         self.notifier.resolved(Kind.PHOTO)
+        return True
 
     def measured(self, display: float) -> None:
         """Keep the times of the finished photo change, with the seconds of the

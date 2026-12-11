@@ -149,6 +149,9 @@ HDMI:
       (the link opens the release), `epiframe status` shows it with the install.sh / DEB update steps, the
       *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
       `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
+- [ ] `sudo systemctl restart ePiframe` keeps the photo: no refresh, `epiframe status` shows the same next change as
+      before; HDMI shows the photo again. The same after a reboot; after a power cut longer than `slide_interval` a new
+      photo comes within a minute or two
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
 - [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
       the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`

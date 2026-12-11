@@ -31,6 +31,7 @@ from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
 from epiframe.service.setting_commands import setting_commands
+from epiframe.service.timetable import Timetable, local
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
@@ -53,9 +54,10 @@ class Trigger(Enum):
 
 
 class Care(Enum):
-    """Care for an e-Paper panel (the photo doesn't change)."""
+    """Care for the display (the photo doesn't change)."""
 
     CLEAN = "clean"  # clear the ghosting, then the same photo again
+    SHOW = "show"  # the same photo again (an HDMI screen forgets it at a restart)
     STORAGE = "storage"  # leave the panel white and power off
 
 
@@ -64,11 +66,6 @@ TriggerHandler = Callable[[Trigger | Care], None]
 
 def _now() -> datetime:
     return datetime.now().astimezone()
-
-
-def _local(moment: datetime) -> datetime:
-    """``moment`` as a naive local time (what :class:`WeeklySchedule` uses)."""
-    return moment.astimezone().replace(tzinfo=None)
 
 
 def timestamp_text(moment: datetime) -> str:
@@ -91,7 +88,7 @@ def next_update_text(when: datetime | None, now: datetime) -> str:
     about a minute on a Pi Zero)."""
     if when is None:
         return NEVER
-    same_day = _local(when).date() == _local(now).date()
+    same_day = local(when).date() == local(now).date()
     time = when.strftime("at %H:%M:%S") if same_day else timestamp_text(when)
     return f"{time}\n{_period_text(when - now) if when > now else CHANGING}"
 
@@ -122,10 +119,8 @@ class Frame:
         self._commands: Commands | None = None
         self._commands_lock = threading.Lock()  # the WebUI and the bot ask
         self._load()
-        # a multiplier left by the previous run belongs to a photo shown long ago
-        self.multiplier.remove()
-        self.next_update: datetime | None = None
-        self.schedule_next()
+        self.timetable = Timetable(paths.SCHEDULE_FILE)
+        self.next_update: datetime | None = None  # set by the photo scheduler
         self.plugins = PluginManager(Path(plugins_dir), self.config)
 
     # ------------------------------------------------------------ configuration
@@ -276,20 +271,26 @@ class Frame:
 
     def working(self, now: datetime | None = None) -> bool:
         """Whether ``now`` is within the working hours."""
-        return self.schedule.is_active(_local(now or _now()))
+        return self.schedule.is_active(local(now or _now()))
+
+    def resume(self) -> bool:
+        """Go on with the photo of the previous run of the service; return whether
+        there is one (otherwise the photo changes right away)."""
+        self.timetable.load()
+        if self.timetable.changed and self.current_file():
+            return True
+        self.timetable.changed = None
+        self.multiplier.remove()  # it belongs to a photo shown long ago
+        return False
 
     def schedule_next(self, now: datetime | None = None) -> None:
-        """Set :attr:`next_update`: a slide interval (times the multiplier) from
-        ``now``, or the next start out of the working hours."""
-        now = now or _now()
-        if self.working(now):
-            seconds = self.slide_interval * max(self.multiplier.read(), 1)
-            self.next_update = now + timedelta(seconds=seconds)
-            return
-        try:
-            self.next_update = self.schedule.next_start(_local(now))
-        except ValueError:
-            self.next_update = None
+        """Set :attr:`next_update`: a slide interval (times the multiplier) after
+        the last photo change, within the working hours."""
+        multiplier = self.multiplier.read() if self.interval_enabled else 1
+        interval = timedelta(seconds=self.slide_interval * max(multiplier, 1))
+        self.next_update = self.timetable.following(
+            now or _now(), interval, self.schedule
+        )
 
     def next_update_text(self, now: datetime | None = None) -> str:
         return next_update_text(self.next_update, now or _now())

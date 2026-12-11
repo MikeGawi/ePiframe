@@ -39,9 +39,10 @@ def display_files(display_folder, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def service_files(tmp_path, monkeypatch):
-    """The marker, the unclean stop record, the release check of the service in
+    """The last photo change, the marker, the unclean stop record, the release check of the service in
     the test folder (not ``misc/``), and its published status (no folder: not
     written)."""
+    monkeypatch.setattr(paths, "SCHEDULE_FILE", str(tmp_path / "schedule.json"))
     monkeypatch.setattr(paths, "SERVICE_MARKER_FILE", str(tmp_path / "service.running"))
     monkeypatch.setattr(paths, "UNCLEAN_FILE", str(tmp_path / "unclean.json"))
     monkeypatch.setattr(paths, "RELEASE_FILE", str(tmp_path / "release.json"))

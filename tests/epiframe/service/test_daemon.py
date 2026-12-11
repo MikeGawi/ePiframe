@@ -220,7 +220,7 @@ def test_start_update(
     refresher.run.return_value = 0
     (tmp_path / "photo.bmp").write_bytes(b"BM")
 
-    service.start_update(("prepare", "--again"))
+    assert service.start_update(("prepare", "--again")) is True
 
     # a hanging update is stopped after the slide interval
     refresher.run.assert_called_once_with(("prepare", "--again"), 600)
@@ -242,6 +242,20 @@ def test_clean_the_display(
     assert busy == [True]
     assert service.frame.busy is False
     assert service.update_deadline is None
+
+
+@pytest.mark.parametrize("photo", [True, False])
+def test_show_the_photo_again(
+    make_service: MakeService, display: MagicMock, tmp_path: Path, photo: bool
+) -> None:
+    service = make_service()
+    if photo:
+        (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.take_care(Care.SHOW) is False
+
+    shown = [call(Path("photo.bmp"))] if photo else []
+    assert display.show.call_args_list == shown
 
 
 def test_storage_powers_off_after_the_clearing(
@@ -391,8 +405,8 @@ def test_failed_update_shows_nothing(
     service = make_service()
     (tmp_path / "photo.bmp").write_bytes(b"BM")  # the previous photo
 
-    service.updated(1)
-    service.updated(None)  # not started
+    assert service.updated(1) is False
+    assert service.updated(None) is False  # not started
 
     display.show.assert_not_called()
     # the busy icon becomes the error icon
@@ -405,7 +419,7 @@ def test_failed_update_shows_nothing(
 def test_no_prepared_photo(
     make_service: MakeService, display: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    make_service().updated(0)
+    assert make_service().updated(0) is False
 
     display.show.assert_not_called()
     display.change_icons.assert_called_once_with((Icon.ERROR,), (Icon.BUSY,))

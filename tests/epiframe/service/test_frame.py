@@ -77,12 +77,13 @@ def test_init(make_frame: MakeFrame, tmp_path: Path, plugins: MagicMock) -> None
 
     frame = make_frame()
 
-    assert not (tmp_path / "time").exists()
+    # epiframe status makes a frame too: it must not shorten the photo's time
+    assert (tmp_path / "time").read_text() == "3"
     assert frame.config_file == tmp_path / "config.cfg"
     assert frame.root == tmp_path
     assert frame.plugins is plugins.return_value
     plugins.assert_called_once_with(tmp_path / "plugins", frame.config)
-    assert frame.next_update is not None
+    assert frame.next_update is None  # the photo scheduler sets it
 
 
 def test_init_defaults(
@@ -222,53 +223,64 @@ def test_working_now(make_frame: MakeFrame) -> None:
 
 def test_schedule_next(make_frame: MakeFrame) -> None:
     frame = make_frame(slide_interval="600")
+    frame.timetable.changed = NOON
 
-    frame.schedule_next(NOON)
+    frame.schedule_next(NOON + timedelta(minutes=4))
 
     assert frame.next_update == NOON + timedelta(minutes=10)
 
 
-def test_schedule_next_multiplied(make_frame: MakeFrame, tmp_path: Path) -> None:
-    frame = make_frame(slide_interval="600")
+@pytest.mark.parametrize(("enabled", "minutes"), [("1", 30), ("0", 10)])
+def test_schedule_next_multiplied(
+    make_frame: MakeFrame, tmp_path: Path, enabled: str, minutes: int
+) -> None:
+    frame = make_frame(slide_interval="600", interval_mult=enabled)
+    frame.timetable.changed = NOON
     (tmp_path / "time").write_text("3")
 
     frame.schedule_next(NOON)
 
-    assert frame.next_update == NOON + timedelta(minutes=30)
-
-
-def test_schedule_next_off_hours(frame: Frame) -> None:
-    frame.schedule_next(NOON.replace(hour=21))
-
-    assert frame.next_update == datetime(2026, 11, 26, 8, 0).astimezone()
+    assert frame.next_update == NOON + timedelta(minutes=minutes)
 
 
 def test_schedule_next_never(make_frame: MakeFrame) -> None:
     frame = make_frame(start_times="-,-,-,-,-,-,-")
 
-    frame.schedule_next(NOON)
+    frame.schedule_next()
 
     assert frame.next_update is None
     assert frame.next_update_text(NOON) == NEVER
 
 
-def test_schedule_next_now(make_frame: MakeFrame) -> None:
-    always = make_frame(
-        start_times=",".join(["0:00"] * 7),
-        stop_times="-,-,-,-,-,-,-",
-        slide_interval="60",
-    )
-    before = datetime.now().astimezone()
+def test_resume(frame: Frame, tmp_path: Path) -> None:
+    frame.timetable.photo_changed(NOON)
+    (tmp_path / "time").write_text("3")
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    frame.timetable.changed = None
 
-    always.schedule_next()
+    assert frame.resume() is True
 
-    assert always.next_update is not None
-    assert before + timedelta(seconds=60) <= always.next_update
-    assert always.next_update <= datetime.now().astimezone() + timedelta(seconds=60)
+    assert frame.timetable.changed == NOON
+    assert frame.multiplier.read() == 3  # the photo stays as long as it should
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_resume_without_a_photo(frame: Frame, tmp_path: Path, changed: bool) -> None:
+    if changed:  # but the converted photo is gone
+        frame.timetable.photo_changed(NOON)
+    else:
+        (tmp_path / "photo.bmp").write_bytes(b"BM")
+    (tmp_path / "time").write_text("3")
+
+    assert frame.resume() is False
+
+    assert frame.timetable.changed is None
+    assert frame.multiplier.read() == 0
 
 
 def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:
     frame = make_frame(slide_interval="600")
+    frame.timetable.changed = NOON
     frame.schedule_next(NOON)
 
     assert frame.next_update_text(NOON) == "at 12:10:00\nin 10 mins 0 secs"

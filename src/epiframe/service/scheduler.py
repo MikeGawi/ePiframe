@@ -1,16 +1,19 @@
 """When the service changes the photo.
 
-:class:`PhotoScheduler` runs in its own thread of the service: every slide
-interval (times the display time multiplier of the photo) it starts a photo
-change within the working hours; out of them it turns the HDMI screen off and
-checks again every :data:`IDLE_CHECK` seconds. Photo change requests
-(:class:`~epiframe.service.frame.Trigger`) from the WebUI, the bot or the API
-come from other threads; they only wake the scheduler, so the photo changes are
-always run by its thread, one at a time (1.x ran them in the caller's thread).
-A request that comes while a photo change runs waits for it and runs right
-after it (1.x stopped the running one; several requests count as one).
+:class:`PhotoScheduler` runs in its own thread of the service. It wakes up when
+the photo is due (:mod:`epiframe.service.timetable`: a slide interval, times the
+display time multiplier of the photo, after the last change) and every
+:data:`CHECK` seconds: so it notices changed settings and a corrected clock, and
+switches the HDMI screen with the working hours. After a start the photo of the
+previous run stays until it is due.
 
-Care for an e-Paper panel (:class:`~epiframe.service.frame.Care`) runs in the same
+Photo change requests (:class:`~epiframe.service.frame.Trigger`) from the WebUI,
+the bot or the API come from other threads; they only wake the scheduler, so the
+photo changes are always run by its thread, one at a time (1.x ran them in the
+caller's thread). A request that comes while a photo change runs waits for it and
+runs right after it (1.x stopped the running one; several requests count as one).
+
+Care for the display (:class:`~epiframe.service.frame.Care`) runs in the same
 thread, so it never meets a photo change; it doesn't move the next one.
 """
 
@@ -24,7 +27,7 @@ from epiframe.service.frame import Care, Frame, Trigger, timestamp_text
 from epiframe.service.published import publish
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
-IDLE_CHECK = 60  # seconds between the checks out of the working hours
+CHECK = 60  # seconds between the checks, also until the next try after an error
 POWER_OFF_WAIT = 300  # seconds without photo changes for a frame that powers off
 SLEEP_NOTICE_EVERY = 10  # "Off hours" is logged once every 10 checks
 
@@ -32,15 +35,20 @@ PREFIX = "--------ePiframe Service: "
 TRIGGERED = PREFIX + "Activity triggered"
 STARTING = PREFIX + "Starting ePiframe script"
 SLEEPING = PREFIX + "Off hours - sleeping"
-MULTIPLIED = PREFIX + "Interval multiplication for current photo"
+RESUMED = PREFIX + "The photo on the display stays until its time"
 NEXT = PREFIX + "Next update scheduled at {}"
 NO_NEXT = PREFIX + "No next update scheduled (start_times has no start time)"
 
 log = get_logger("service")
 
-StartRefresh = Callable[[Sequence[str]], object]
-# cares for the panel; returns whether the frame powers off now
+# changes the photo; returns whether the new one is shown
+StartRefresh = Callable[[Sequence[str]], bool]
+# cares for the display; returns whether the frame powers off now
 TakeCare = Callable[[Care], bool]
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
 
 
 class PhotoScheduler:
@@ -67,6 +75,10 @@ class PhotoScheduler:
         self._care: Care | None = None
         self._stopped = False
         self._sleep_checks = 0
+        # the photo of the previous run may be missing on the (HDMI) screen
+        self._show_again = False
+        self._asleep = False  # the screen is off for the off hours
+        self._lit_until = 0.0  # monotonic: a photo asked for in the off hours
 
     # ----------------------------------------------------- from other threads
 
@@ -89,26 +101,43 @@ class PhotoScheduler:
 
     def run(self) -> None:
         """Wait for the next photo change or a trigger until :meth:`stop`."""
-        due = time.monotonic() + INITIAL_DELAY
-        self.announce(INITIAL_DELAY)
+        self.begin()
         while True:
-            wait = due - time.monotonic() if self.scheduled else None
-            stopped, trigger = self.wait(wait)
+            stopped, trigger = self.wait(self.pause())
             if stopped:
                 return
-            due = self.turn(trigger, due)
+            self.turn(trigger)
 
-    def turn(self, trigger: Trigger | None, due: float) -> float:
-        """Do what the scheduler woke up for; return the time of the next photo
-        change (``due``: the one until now). A photo asked for comes first, the
-        care for the panel then has the next turn."""
+    def begin(self, now: datetime | None = None) -> None:
+        """Go on with the photo of the previous run, or plan the first change."""
+        now = now or _now()
+        if self.scheduled:
+            self._show_again = self.frame.resume()
+            self.frame.timetable.earliest = now + timedelta(seconds=INITIAL_DELAY)
+        self.announce(now)
+        if self._show_again:
+            log.info(RESUMED)
+            self.log_next()
+
+    def pause(self, now: datetime | None = None) -> float | None:
+        """Seconds until the next check (``None``: only a trigger wakes it up)."""
+        if not self.scheduled:
+            return None
+        following = self.frame.next_update
+        if following is None:
+            return CHECK
+        seconds = (following - (now or _now())).total_seconds()
+        return min(max(seconds, 0), CHECK)
+
+    def turn(self, trigger: Trigger | None) -> None:
+        """Do what the scheduler woke up for. A photo asked for comes first, the
+        care for the display then has the next turn."""
         if trigger is None and self.care():
-            return due
-        delay = self.safe_task(trigger)
-        return time.monotonic() + delay
+            return
+        self.safe_task(trigger)
 
     def care(self) -> bool:
-        """Care for the panel if it was asked for; return whether it was."""
+        """Care for the display if it was asked for; return whether it was."""
         with self._wake:
             care, self._care = self._care, None
         if care is None:
@@ -119,19 +148,17 @@ class PhotoScheduler:
             log.error(f"Error cleaning the display: {error}")
             return True
         if powers_off:  # no photo on the white panel until the power is off
+            self.frame.timetable.forget()
             with self._wake:
                 self._wake.wait_for(lambda: self._stopped, POWER_OFF_WAIT)
                 self._trigger = self._care = None
         return True
 
-    def announce(self, delay: float, now: datetime | None = None) -> None:
-        """Set and publish the first photo change, ``delay`` seconds from ``now``
-        (none without the schedule): the WebUI and ``epiframe status`` show it
-        from the start, also while the first photo change runs."""
-        now = now or datetime.now().astimezone()
-        self.frame.next_update = (
-            now + timedelta(seconds=delay) if self.scheduled else None
-        )
+    def announce(self, now: datetime | None = None) -> None:
+        """Set and publish the next photo change (none without the schedule) for
+        the WebUI and ``epiframe status``."""
+        if self.scheduled:
+            self.frame.schedule_next(now)
         publish(self.frame.next_update)
 
     def wait(self, timeout: float | None) -> tuple[bool, Trigger | None]:
@@ -143,57 +170,83 @@ class PhotoScheduler:
             trigger, self._trigger = self._trigger, None
             return self._stopped, trigger
 
-    def safe_task(self, trigger: Trigger | None = None) -> float:
+    def safe_task(self, trigger: Trigger | None = None) -> None:
         try:
-            return self.task(trigger)
+            self.task(trigger)
         except Exception as error:  # e.g. the configuration got broken
             log.error(f"Error changing the photo: {error}")
-            return IDLE_CHECK
+            # both: the time of the next change may be the error
+            self.frame.next_update = None
+            self.frame.timetable.earliest = _now() + timedelta(seconds=CHECK)
 
-    def task(self, trigger: Trigger | None = None) -> float:
-        """Change the photo if it is time to; return the seconds until the next
-        check."""
+    def task(self, trigger: Trigger | None = None, now: datetime | None = None) -> None:
+        """Change the photo if it is time to (or for a ``trigger``)."""
         self.frame.refresh()
-        changed = True
-        if trigger is not None or not self.multiplied():
-            changed = self.change(trigger)
-        self.frame.schedule_next()
-        publish(self.frame.next_update)  # for epiframe status
-        if not changed:
-            return IDLE_CHECK
-        when = self.frame.next_update
-        log.info(NEXT.format(timestamp_text(when)) if when else NO_NEXT)
-        return self.frame.slide_interval
+        now = now or _now()
+        self.announce(now)
+        if self.frame.working(now):
+            self.work(trigger or self.due(now))
+        else:
+            self.rest(trigger)
 
-    def multiplied(self) -> bool:
-        """Whether the photo stays for one more interval (hot word multiplier)."""
-        if not self.frame.interval_enabled:
-            return False
-        remaining = self.frame.multiplier.read()
-        if remaining > 0:
-            self.frame.multiplier.save(remaining - 1)
-            log.info(MULTIPLIED)
-            return True
-        self.frame.multiplier.remove()
-        return False
+    def due(self, now: datetime) -> Trigger | None:
+        """The photo change the schedule wants now."""
+        following = self.frame.next_update
+        is_due = following is not None and following <= now
+        return Trigger.NEXT_PHOTO if is_due else None
 
-    def allowed(self, trigger: Trigger | None) -> bool:
-        """Within the working hours; off them only a trigger, if allowed."""
-        if self.frame.working():
-            return True
-        return trigger is not None and self.frame.triggers_enabled
+    def work(self, trigger: Trigger | None) -> None:
+        """Within the working hours."""
+        self._sleep_checks = 0
+        if trigger is None:
+            self.wake()
+        else:
+            self.change(trigger)
+            self._lit_until = 0.0  # the screen goes off with the working hours
 
-    def change(self, trigger: Trigger | None) -> bool:
-        """Start the photo change within the working hours (or for a trigger, if
-        allowed off hours); return whether it was started."""
-        if self.allowed(trigger):
+    def rest(self, trigger: Trigger | None) -> None:
+        """Out of the working hours: only a trigger changes the photo, if
+        allowed; it stays on the screen for an interval."""
+        if trigger is not None and self.frame.triggers_enabled:
             self._sleep_checks = 0
-            log.info(STARTING)
+            self.change(trigger)
+            self._lit_until = time.monotonic() + self.frame.slide_interval
+        elif time.monotonic() >= self._lit_until:
+            self.sleep()
+
+    def change(self, trigger: Trigger) -> None:
+        """Change the photo; a failed change is tried again an interval later
+        (or after a restart)."""
+        log.info(STARTING)
+        self._show_again = self._asleep = False
+        self.frame.power_display(True)
+        if self.start_refresh(trigger.arguments):
+            self.frame.timetable.photo_changed(_now())
+        else:
+            self.frame.multiplier.remove()  # of the photo that had to go
+            interval = timedelta(seconds=self.frame.slide_interval)
+            self.frame.timetable.earliest = _now() + interval
+        self.announce()
+        self.log_next()
+
+    def wake(self) -> None:
+        """Within the working hours, the photo stays: the screen is on (switched
+        only once: ``display off`` is respected) and shows it."""
+        if self._asleep:
+            self._asleep = False
             self.frame.power_display(True)
-            self.start_refresh((trigger or Trigger.NEXT_PHOTO).arguments)
-            return True
+        if self._show_again:
+            self._show_again = False
+            if not self.frame.epaper:
+                self.take_care(Care.SHOW)
+
+    def sleep(self) -> None:
+        self._asleep = True
         self.frame.power_display(False)
         if self._sleep_checks == 0:
             log.info(SLEEPING)
         self._sleep_checks = (self._sleep_checks + 1) % SLEEP_NOTICE_EVERY
-        return False
+
+    def log_next(self) -> None:
+        when = self.frame.next_update
+        log.info(NEXT.format(timestamp_text(when)) if when else NO_NEXT)

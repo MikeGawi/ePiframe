@@ -1,8 +1,8 @@
 """Display time multiplier of the current photo (``interval_mult_file`` setting).
 
 A photo whose description contains the hot word and a number (e.g. ``hotword 3``)
-stays on the frame that many slide intervals; the Telegram bot can extend the
-time too. The service decrements the stored value after each interval.
+stays on the frame that many slide intervals; the ``longer`` command can extend
+the time too. The next photo change removes the stored value.
 """
 
 import os

@@ -50,7 +50,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 
 | Thread | What it does |
 |---|---|
-| `scheduler` | Changes the photo every slide interval within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
+| `scheduler` | Changes the photo every slide interval within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due ([`timetable.py`](../src/epiframe/service/timetable.py)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
 | `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
