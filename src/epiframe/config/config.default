@@ -299,6 +299,12 @@ convert=1
 # Default: 1
 convert_option=1
 
+# Prepare the photo for a black and white or 4 grays e-Paper display: the full range
+# from black to white, more exact scaling and light sharpening. Takes a bit longer.
+; It adds to the contrast entry below: lower that one if dark parts lose their details.
+# Default: 0 (off)
+epaper_enhance=0
+
 # Width of the display in pixels.
 # Default: 800 (Waveshare 7.5 inch e-Paper V2, 800x480)
 image_width=800

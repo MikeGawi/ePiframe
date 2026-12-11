@@ -40,7 +40,8 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
-        self.values = {"safe_margin_image": "0", "auto_orientation": "0"} | values
+        defaults = ("safe_margin_image", "auto_orientation", "epaper_enhance")
+        self.values = dict.fromkeys(defaults, "0") | values
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -105,6 +106,37 @@ def test_automatic_background(
     assert arguments == convert_arguments(
         "in", "out", replace(settings, background=expected), size
     )
+
+
+@pytest.mark.parametrize(
+    ("color", "hdmi", "expected"),
+    [
+        ("BW", False, True),
+        ("4 grays", False, True),
+        ("BWR", False, False),
+        ("BW", True, False),
+    ],
+)
+def test_enhance_only_black_and_white_epaper(
+    color: str, hdmi: bool, expected: bool
+) -> None:
+    entries = {"epaper_color": color, "epaper_enhance": "1"}
+    config = Config(CASES_1X[0]["config"] | entries)
+
+    assert ConvertSettings.from_config(config, hdmi=hdmi).enhance is expected
+
+
+def test_enhance_arguments() -> None:
+    settings = ConvertSettings(800, 480, enhance=True, rotation=90, contrast=10)
+
+    arguments = convert_arguments("in", "out", settings, (400, 300))
+
+    start = arguments.index("-colorspace")
+    assert arguments[start : start + 12] == [
+        *("-colorspace", "Gray", "-rotate", "90", "-resize", "800x480"),
+        *("-contrast-stretch", "1%x1%", "-brightness-contrast", "0,10"),
+        *("-unsharp", "0x0.8+0.8+0.02"),
+    ]
 
 
 def test_crop_before_scaling() -> None:
@@ -500,6 +532,28 @@ def test_real_background_of_a_vertical_frame(
             converted.append(image.convert("L"))
 
     assert ImageStat.Stat(ImageChops.difference(*converted)).mean[0] < 2
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("background", ["white", "crop", "photo"])
+@pytest.mark.parametrize("auto_level", [False, True])
+def test_real_enhancement(tmp_path: Path, background: str, auto_level: bool) -> None:
+    """A pale photo gets the full range, also next to the empty (white) area."""
+    source = tmp_path / "pale.png"
+    pale = Image.linear_gradient("L").resize((300, 300))
+    pale.point(lambda value: 100 + value // 4).convert("RGB").save(source)
+    settings = ConvertSettings(
+        *(160, 96), background=background, bilevel=False, grays=True, enhance=True
+    )
+    settings = replace(settings, auto_level=auto_level)
+
+    ImageMagick(str(CONVERT)).convert(str(source), str(tmp_path / "a.bmp"), settings)
+
+    with Image.open(tmp_path / "a.bmp") as image:
+        photo = image.convert("L").crop((40, 0, 120, 96))
+    top, bottom = photo.crop((0, 0, 80, 10)), photo.crop((0, 86, 80, 96))
+    assert ImageStat.Stat(top).mean[0] < 40
+    assert ImageStat.Stat(bottom).mean[0] > 215
 
 
 @needs_imagemagick

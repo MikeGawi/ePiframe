@@ -132,6 +132,8 @@ HDMI:
       the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
 - [ ] `background_color=photo`: a smooth blurred background around a vertical and a 4:3 photo; `auto`: a 3:2 photo
       fills the display, a vertical one has the blurred background; the same on a vertical frame (`horizontal=0`)
+- [ ] `epaper_enhance=1` on a black and white panel: more contrast and sharper details, also with `4 grays`; dark photos
+      keep details with `contrast=0`
 - [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
       display and the whole change; the log has the `Times:` line of each change
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`

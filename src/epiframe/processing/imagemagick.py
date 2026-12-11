@@ -32,6 +32,10 @@ TIMEOUT = 600  # seconds; a big RAW photo takes minutes on a Raspberry Pi Zero
 THUMBNAIL = (200, 120)
 THUMBNAIL_SIZE = f"{THUMBNAIL[0]}x{THUMBNAIL[1]}"
 ROTATIONS = (90, 270)
+# black and white e-Paper (epaper_enhance), chosen on a 7.5" panel: 1 % of the
+# darkest and of the lightest pixels become black and white, then a light sharpening
+STRETCH = ("-contrast-stretch", "1%x1%")
+SHARPEN = ("-unsharp", "0x0.8+0.8+0.02")
 AUTO_CUT = 10  # percent of the photo the automatic background may cut off
 BLUR_WIDTH = 24  # pixels of the tiny copy that becomes the blurred background
 TURNED = 180  # horizontal frame mounted upside down
@@ -97,6 +101,7 @@ class ConvertSettings:
     grayscale: bool = False
     brightness: int = 0
     contrast: int = 0
+    enhance: bool = False  # black & white / 4 grays: more contrast, sharper
     colors: int | None = None  # color limit (HDMI)
     bilevel: bool = True  # black & white e-Paper: dithered to two colors
     grays: bool = False  # 4-gray e-Paper: dithered to four grays
@@ -122,8 +127,9 @@ class ConvertSettings:
             brightness=flag("brightness"),
             contrast=flag("contrast"),
             colors=flag("colors_num") if hdmi and config.get("colors_num") else None,
-            bilevel=not hdmi and _color(config) == ColorMode.BW.lower(),
-            grays=not hdmi and _color(config) == ColorMode.GRAY4.lower(),
+            enhance=_enhance(config, hdmi),
+            bilevel=_shows(config, hdmi, ColorMode.BW),
+            grays=_shows(config, hdmi, ColorMode.GRAY4),
             margins=_image_margins(config),
         )
 
@@ -144,8 +150,15 @@ def _image_margins(config: Settings) -> SafeMargins:
     return SafeMargins.from_config(config).stored(_rotation(config))
 
 
-def _color(config: Settings) -> str:
-    return config.get("epaper_color").lower()
+def _shows(config: Settings, hdmi: bool, *modes: ColorMode) -> bool:
+    """Whether the display is an e-Paper in one of the color ``modes``."""
+    color = config.get("epaper_color").lower()
+    return not hdmi and color in [mode.lower() for mode in modes]
+
+
+def _enhance(config: Settings, hdmi: bool) -> bool:
+    gray = _shows(config, hdmi, ColorMode.BW, ColorMode.GRAY4)
+    return gray and bool(config.getint("epaper_enhance"))
 
 
 def _option(value: str) -> str:
@@ -187,6 +200,12 @@ def _upright(settings: ConvertSettings) -> list[str]:
     return ["-auto-orient"] if settings.auto_orient else []
 
 
+def _turned(settings: ConvertSettings) -> list[str]:
+    # one channel instead of three for the more exact scaling and the sharpening
+    gray = ["-colorspace", "Gray"] if settings.enhance else []
+    return gray + (["-rotate", str(settings.rotation)] if settings.rotation else [])
+
+
 def _covering(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
     """Cut the middle of the photo with the proportions of the display (in percent:
     a JPEG is decoded smaller than ``original``)."""
@@ -221,7 +240,7 @@ def _scaling(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
     if background == Background.CROP:
         # cut first: the parts that aren't shown don't have to be scaled
         return [*_covering(settings, original), "-resize", f"{settings.size}!"]
-    scaled = ["-sample", settings.size]
+    scaled = ["-resize" if settings.enhance else "-sample", settings.size]
     if background != Background.PHOTO:
         return scaled
     # Don't use blur, it kills a Raspberry Pi Zero: a tiny copy scaled up with a
@@ -245,11 +264,9 @@ def _enhancements(settings: ConvertSettings) -> list[str]:
         (settings.grayscale, ("-colorspace", "Gray")),
     )
     arguments = [argument for wanted, flag in flags if wanted for argument in flag]
-    return [
-        *arguments,
-        "-brightness-contrast",
-        f"{settings.brightness},{settings.contrast}",
-    ]
+    stretch, sharpen = (STRETCH, SHARPEN) if settings.enhance else ((), ())
+    change = f"{settings.brightness},{settings.contrast}"
+    return [*arguments, *stretch, "-brightness-contrast", change, *sharpen]
 
 
 def _colors(settings: ConvertSettings) -> tuple[list[str], list[str]]:
@@ -312,7 +329,6 @@ def convert_arguments(
 
     ``original_size`` is the size of the upright photo.
     """
-    rotation = ["-rotate", str(settings.rotation)] if settings.rotation else []
     before, after = _colors(settings)
     original_thumbnail, converted_thumbnail = _thumbnails(settings, thumbnails)
     left, top, right, bottom = settings.margins.bounds(
@@ -329,7 +345,7 @@ def convert_arguments(
     return [
         *(source, "-limit", "thread", "1", *_upright(settings)),
         *(*original_thumbnail, "(", "+clone"),
-        *rotation,
+        *_turned(settings),
         *_scaling(visible, original_size),
         *_enhancements(settings),
         *before,
