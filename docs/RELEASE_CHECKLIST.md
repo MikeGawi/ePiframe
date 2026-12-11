@@ -157,6 +157,8 @@ HDMI:
 - [ ] Hold Photo on the Tools page for 1 hour and *until resumed*: the status bar says *on hold*, the photo stays, also
       after a restart; *Next Photo* works; *Resume* changes an overdue photo at once. The switch in Home Assistant,
       `/hold 2h` and a button with `hold toggle` do the same
+- [ ] A damaged photo (e.g. `head -c 2000 photo.jpg > broken.jpg`, and a text file named `.jpg`): the next photo is shown
+      in the same change, no error icon; from its third turn the log says `Skipped, it couldn't be converted`
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then;
       a stop after midnight (`/sleep 1 7`) works until 1:00;
       `start_times` with `sunrise` and a set `lat` / `lon`: the next start in `epiframe status` is the local sunrise

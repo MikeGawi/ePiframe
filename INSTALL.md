@@ -827,6 +827,7 @@ When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the 
 * Do a test with `epiframe test` without sending the photo to the display and read the detailed log of what is happening
 * Make sure that the photo filtering doesn't narrow too much, i.e. only one or no photos at all are left (test that in the step above)
 * Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
+* A photo that can't be converted (e.g. a damaged file) is replaced with the next one right away and, after two failures, skipped for 30 days or until its file changes. The log names it: `Skipped, it couldn't be converted`. When no photo can be converted, check the `[Image]` settings
 * Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
 
 If the problem still occurs, please [report a bug](https://github.com/MikeGawi/ePiframe/issues/new/choose) and attach the [support bundle](#support-bundle). Questions and ideas are welcome in [Discussions](https://github.com/MikeGawi/ePiframe/discussions).
