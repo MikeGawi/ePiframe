@@ -358,6 +358,10 @@ display - Turn the HDMI display on or off (# = on/off), show its state
 restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
+weather - Show or change the weather stamp (# = on/off)
+filter - Show or change the dates of the photos (# = from to, or off)
+interval - Show or change the time between photos (# = 30m, 2h)
+sleep - Show or change the sleep hours (# = 23 6, or off)
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
@@ -367,6 +371,18 @@ what its command does (also the log line of who did it) and answers with a short
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
+
+The last four change the settings used most often (without an argument they show the current value):
+
+| Command | What it changes |
+|---|---|
+| `/weather on`, `/weather off` | `[Weather]->show_weather` |
+| `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
+| `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
+| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; the sleep has to start before midnight |
+
+They are checked and saved as in the WebUI and used from the next photo change; send `/next` to see them now. They are
+refused while the WebUI has unsaved changes of the settings.
 
 ### Problem Notifications
 
@@ -444,7 +460,7 @@ changes coming from other sites and its forms carry a token of your session ([de
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, settings, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
 * `/api-docs/public` - the same documentation without logging in
@@ -591,7 +607,7 @@ The service runs `epiframe service` in the foreground and stops cleanly on SIGTE
 
 systemd also watches the service (`Type=notify`, `WatchdogSec=120`): the service tells it every minute that it works, and stops telling it when one of its threads (scheduler, WebUI, bot, statistics, background indexing, connection check) has stopped or a photo change runs past all its time limits (the `slide_interval` plus the display time limits). systemd then restarts it (after 2 minutes at most) and the log says why (`The service is not healthy (...)`). `journalctl -u ePiframe` then shows `Watchdog timeout` and the stack of every thread of the service at that moment (where it hung). A stop of the service that takes longer than 30 seconds ends the same way (`State 'stop-sigterm' timed out. Aborting.` and the stacks), so a hung stop can be reported too.
 
-The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
+The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes, also after `epiframe` and `epiframe redisplay` in a terminal), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
 
 It is possible to run the whole service, or (for test purposes) only the WebUI or the Telegram bot, in a terminal; it shows the log there too and stops with Ctrl+C:
 ```

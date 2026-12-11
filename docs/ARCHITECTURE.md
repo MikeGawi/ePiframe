@@ -81,7 +81,7 @@ sequenceDiagram
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
-    U->>U: auto-orient, preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U->>U: preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
     U-->>S: exit code 0, photo.bmp ready
     S->>D: show photo.bmp
     D->>D: display lock, init, full refresh, sleep
@@ -92,7 +92,7 @@ sequenceDiagram
    starts `python -P -m epiframe prepare` ([`refresh.py`](../src/epiframe/service/refresh.py)). An update
    that runs longer than the slide interval is stopped (SIGINT, then SIGKILL).
 2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
-   show "Busy" while it exists) and verifies the configuration.
+   show "Busy" while its process runs) and verifies the configuration.
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
    incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
    `source_photos` of the plugins. A full scan that is due is left to the background indexing.
@@ -210,7 +210,7 @@ a template and a tutorial.
 | Package (`src/epiframe/`) | Contents |
 |---|---|
 | `cli.py` | The `epiframe` command and its subcommands. |
-| `config/` | The configuration (INI + defaults, types, dependencies, legacy names) and the paths. |
+| `config/` | The configuration (INI + defaults, types, dependencies, legacy names), changes of single settings for the REST API (`changes.py`), which settings are secrets (`secrets.py`) and the paths. |
 | `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
 | `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |

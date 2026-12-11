@@ -54,7 +54,9 @@ from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
 from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
 from epiframe.service.watchdog import ALIVE, READY, STOPPING
+from epiframe.stats.recorder import Recorder
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
+from epiframe.update.times import Step
 from tests.epiframe.service.conftest import WORKING, write_config
 
 TOKEN = "1:abc"  # noqa: S105 (fake)
@@ -72,7 +74,8 @@ def info(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.fixture
 def refresher() -> MagicMock:
     mock: MagicMock = create_autospec(Refresher, instance=True)
-    mock.problem = "broken"  # an instance attribute: not in the spec
+    mock.problem = "broken"  # instance attributes: not in the spec
+    mock.times = {}
     return mock
 
 
@@ -213,6 +216,51 @@ def test_start_update(
     refresher.run.assert_called_once_with(("prepare", "--again"), 600)
     display.change_icons.assert_called_once_with((Icon.BUSY,), ())
     display.show.assert_called_once_with(Path("photo.bmp"))
+
+
+def test_photo_change_times_go_to_the_next_sample(
+    make_service: MakeService,
+    refresher: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = make_service(use_web="1", show_stats="1")
+    refresher.run.return_value = 0
+    refresher.times = {Step.GETTING: 2.1, Step.CONVERSION: 7.3}
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    samples: list[dict[str, float]] = []
+    recorder = create_autospec(Recorder, instance=True)
+    recorder.record.side_effect = samples.append
+
+    service.start_update(("prepare",))
+    service._sample(recorder)
+    service._sample(recorder)
+
+    first, second = samples
+    assert list(first) == [
+        "photo_getting",
+        "photo_conversion",
+        "photo_display",
+        "photo_total",
+    ]
+    assert first["photo_conversion"] == 7.3
+    assert first["photo_total"] >= first["photo_display"] >= 0
+    assert second == {}
+
+
+def test_no_times_of_a_calibration_pattern_or_a_failed_change(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    service.start_update(("prepare", "--calibrate"))  # it logs no times
+    refresher.times = {Step.CONVERSION: 7.3}
+    display.show.side_effect = OSError("SPI")
+    service.start_update(("prepare",))
+
+    assert not service.photo_times
 
 
 def test_busy_until_the_display_shows_the_photo(
