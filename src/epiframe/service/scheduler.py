@@ -9,18 +9,23 @@ come from other threads; they only wake the scheduler, so the photo changes are
 always run by its thread, one at a time (1.x ran them in the caller's thread).
 A request that comes while a photo change runs waits for it and runs right
 after it (1.x stopped the running one; several requests count as one).
+
+Care for an e-Paper panel (:class:`~epiframe.service.frame.Care`) runs in the same
+thread, so it never meets a photo change; it doesn't move the next one.
 """
 
 import threading
+import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
 from epiframe.core.logs import get_logger
-from epiframe.service.frame import Frame, Trigger, timestamp_text
+from epiframe.service.frame import Care, Frame, Trigger, timestamp_text
 from epiframe.service.published import publish
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
 IDLE_CHECK = 60  # seconds between the checks out of the working hours
+POWER_OFF_WAIT = 300  # seconds without photo changes for a frame that powers off
 SLEEP_NOTICE_EVERY = 10  # "Off hours" is logged once every 10 checks
 
 PREFIX = "--------ePiframe Service: "
@@ -34,6 +39,8 @@ NO_NEXT = PREFIX + "No next update scheduled (start_times has no start time)"
 log = get_logger("service")
 
 StartRefresh = Callable[[Sequence[str]], object]
+# cares for the panel; returns whether the frame powers off now
+TakeCare = Callable[[Care], bool]
 
 
 class PhotoScheduler:
@@ -44,23 +51,33 @@ class PhotoScheduler:
     """
 
     def __init__(
-        self, frame: Frame, start_refresh: StartRefresh, *, scheduled: bool = True
+        self,
+        frame: Frame,
+        start_refresh: StartRefresh,
+        take_care: TakeCare,
+        *,
+        scheduled: bool = True,
     ) -> None:
         self.frame = frame
         self.start_refresh = start_refresh
+        self.take_care = take_care
         self.scheduled = scheduled
         self._wake = threading.Condition()
         self._trigger: Trigger | None = None
+        self._care: Care | None = None
         self._stopped = False
         self._sleep_checks = 0
 
     # ----------------------------------------------------- from other threads
 
-    def trigger(self, trigger: Trigger) -> None:
-        """Change the photo now (the frame's ``on_trigger``)."""
+    def trigger(self, trigger: Trigger | Care) -> None:
+        """Change the photo or care for the panel now (the frame's ``on_trigger``)."""
         log.info(TRIGGERED)
         with self._wake:
-            self._trigger = trigger
+            if isinstance(trigger, Trigger):
+                self._trigger = trigger
+            elif self._care is not Care.STORAGE:  # nothing replaces a power off
+                self._care = trigger
             self._wake.notify()
 
     def stop(self) -> None:
@@ -72,13 +89,40 @@ class PhotoScheduler:
 
     def run(self) -> None:
         """Wait for the next photo change or a trigger until :meth:`stop`."""
-        delay: float | None = INITIAL_DELAY
+        due = time.monotonic() + INITIAL_DELAY
         self.announce(INITIAL_DELAY)
         while True:
-            stopped, trigger = self.wait(delay if self.scheduled else None)
+            wait = due - time.monotonic() if self.scheduled else None
+            stopped, trigger = self.wait(wait)
             if stopped:
                 return
-            delay = self.safe_task(trigger)
+            due = self.turn(trigger, due)
+
+    def turn(self, trigger: Trigger | None, due: float) -> float:
+        """Do what the scheduler woke up for; return the time of the next photo
+        change (``due``: the one until now). A photo asked for comes first, the
+        care for the panel then has the next turn."""
+        if trigger is None and self.care():
+            return due
+        delay = self.safe_task(trigger)
+        return time.monotonic() + delay
+
+    def care(self) -> bool:
+        """Care for the panel if it was asked for; return whether it was."""
+        with self._wake:
+            care, self._care = self._care, None
+        if care is None:
+            return False
+        try:
+            powers_off = self.take_care(care)
+        except Exception as error:  # e.g. the configuration got broken
+            log.error(f"Error cleaning the display: {error}")
+            return True
+        if powers_off:  # no photo on the white panel until the power is off
+            with self._wake:
+                self._wake.wait_for(lambda: self._stopped, POWER_OFF_WAIT)
+                self._trigger = self._care = None
+        return True
 
     def announce(self, delay: float, now: datetime | None = None) -> None:
         """Set and publish the first photo change, ``delay`` seconds from ``now``
@@ -94,7 +138,7 @@ class PhotoScheduler:
         """Wait ``timeout`` seconds (``None``: no limit) for a trigger or the stop."""
         with self._wake:
             self._wake.wait_for(
-                lambda: self._stopped or self._trigger is not None, timeout
+                lambda: self._stopped or bool(self._trigger or self._care), timeout
             )
             trigger, self._trigger = self._trigger, None
             return self._stopped, trigger

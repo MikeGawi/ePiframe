@@ -1,13 +1,20 @@
 """PID file of a running ePiframe process (``pid_file`` setting).
 
 The file exists while a frame update runs: the WebUI and the Telegram bot show
-"Busy" and a new update can find (and stop) a previous one that hangs.
+"Busy" and a new update can find (and stop) a previous one that hangs. A process
+killed with SIGKILL (or a power cut) leaves its file: :func:`holder_runs` tells
+whether the file still means something.
 """
 
 import os
 from pathlib import Path
 
 PROC_DIR = Path("/proc")
+# how a command is started: the epiframe console script or python -m epiframe
+COMMAND_NAMES = frozenset({"epiframe"})
+# the commands that never hold the PID file: after a restart of the frame a left
+# file may name their PID (the service's above all: it would look busy for good)
+NOT_HOLDERS = frozenset({"service", "index", "convert"})
 
 
 class PidFile:
@@ -38,6 +45,25 @@ class PidFile:
 
     def remove(self) -> None:
         self.path.unlink(missing_ok=True)
+
+
+def is_epiframe(command: str) -> bool:
+    """Whether the command line ``command`` runs the ``epiframe`` command."""
+    names = {os.path.basename(word) for word in command.split()}
+    return not names.isdisjoint(COMMAND_NAMES)
+
+
+def holder_runs(path: str | os.PathLike[str], proc_dir: Path = PROC_DIR) -> bool:
+    """Whether the process named by the PID file ``path`` runs and is a command
+    that holds it (the PID of a killed one may belong to another program)."""
+    try:
+        pid = int(Path(path).read_text())
+    except (OSError, ValueError):  # no file, or it is being written just now
+        return False
+    command = process_command(pid, proc_dir)
+    if command is None or not is_epiframe(command):
+        return False
+    return NOT_HOLDERS.isdisjoint(command.split())
 
 
 def process_command(pid: int, proc_dir: Path = PROC_DIR) -> str | None:

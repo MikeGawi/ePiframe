@@ -22,6 +22,7 @@ def fake_viewer(frame: Frame) -> Path:
     viewer.write_text(
         "#!/bin/sh\n"
         f'echo "$@" > "{frame.directory}/viewer.args"\n'
+        f'echo "$5" >> "{frame.directory}/viewer.log"\n'
         f'cp "$5" "{frame.directory}/shown.tmp"\n'
         f'mv "{frame.directory}/shown.tmp" "{frame.directory}/shown.bmp"\n'
     )
@@ -51,6 +52,28 @@ def test_photo_is_sent_to_display(frame: Frame) -> None:
         assert image.size == (800, 480)
     arguments = (frame.directory / "viewer.args").read_text().split()
     assert arguments == ["-vt", "3", "-noverbose", "-a", "photo.bmp"]
+
+
+@needs_imagemagick
+def test_busy_icon_of_a_manual_run(frame: Frame) -> None:
+    fake_viewer(frame)
+    log = frame.directory / "viewer.log"
+    frame.configure(busy_icon="1")
+    photo = frame.add_photo("a.jpg", "red", 1_600_000_000)
+
+    def shown_by(*arguments: str, count: int) -> list[str]:
+        log.unlink(missing_ok=True)
+        frame.run(*arguments)
+        deadline = time.monotonic() + WAIT
+        while not log.exists() or len(log.read_text().splitlines()) < count:
+            assert time.monotonic() < deadline, "the display was not changed"
+            time.sleep(0.1)
+        return [Path(line).name for line in log.read_text().splitlines()]
+
+    assert len(shown_by(count=1)) == 1  # no photo yet to draw the icon on
+    assert len(shown_by(count=2)) == 2  # the icon, the photo
+    photo.unlink()
+    assert len(shown_by(count=2)) == 2  # the icon, the photo without it
 
 
 def test_test_display_shows_given_file(frame: Frame) -> None:

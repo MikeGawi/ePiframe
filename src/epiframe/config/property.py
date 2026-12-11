@@ -87,9 +87,9 @@ class ConfigProperty:
     _: KW_ONLY
     not_empty: bool = True
     # active only when the ``dependency`` entry is 1 (BOOLEAN) or, with
-    # ``dependency_value``, equal to that value
+    # ``dependency_value``, equal to that value (to one of them, if it is a tuple)
     dependency: str | None = None
-    dependency_value: str | None = None
+    dependency_value: str | tuple[str, ...] | None = None
     min_value: float | None = None
     max_value: float | None = None
     possible: Sequence[Choice] = ()
@@ -110,13 +110,22 @@ class ConfigProperty:
             return list(BOOLEAN_CHOICES)
         return list(self.possible)
 
+    @property
+    def dependency_values(self) -> tuple[str, ...]:
+        """The values of the ``dependency`` entry that make this one active."""
+        if self.dependency_value is None:
+            return ("1",)
+        if isinstance(self.dependency_value, str):
+            return (self.dependency_value,)
+        return self.dependency_value
+
     def is_active(self, values: ValueSource) -> bool:
         """Return whether the entry is used with the current values."""
         if not self.dependency:
             return True
         if self.dependency_value is None:
             return bool(values.getint(self.dependency))
-        return values.get(self.dependency) == self.dependency_value
+        return values.get(self.dependency) in self.dependency_values
 
     def normalized(self, value: str) -> str:
         """The value as it is stored: ``convert`` applied, switch words as 1/0."""

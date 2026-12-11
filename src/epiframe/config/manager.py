@@ -5,12 +5,20 @@ The option lists and validators come from the modules that use the settings.
 
 from typing import TypedDict
 
+from epiframe.buttons import settings as buttons
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigProperty, CrossCheck, PropertyType
 from epiframe.core import schedule
 from epiframe.core.network import validate_ip
 from epiframe.display import icons
-from epiframe.display.options import Background, ColorMode, DisplayType, EpaperType
+from epiframe.display.options import (
+    Background,
+    Blur,
+    ColorMode,
+    DisplayType,
+    EpaperType,
+)
+from epiframe.mqtt.settings import check_prefix
 from epiframe.photos import selection
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import (
@@ -21,6 +29,7 @@ from epiframe.processing.orientation import (
 from epiframe.sources.local import create_directory
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
+from epiframe.web.extensions import Level
 
 # the checks of the Drive folders and the Telegram token load their client
 # libraries only when they run: the processes that only read the configuration
@@ -112,6 +121,12 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty(
             "full_refresh_every", INTEGER, dependency="fast_refresh", min_value=1
         ),
+        ConfigProperty("nightly_cleaning", BOOLEAN, **spi),
+        ConfigProperty(
+            "nightly_cleaning_time",
+            dependency="nightly_cleaning",
+            check=schedule.parse_clock,
+        ),
         *(ConfigProperty(icon.setting, BOOLEAN) for icon in icons.Icon),
         ConfigProperty(
             "icons_position",
@@ -168,12 +183,19 @@ def _image_settings() -> list[ConfigProperty]:
             possible=imagemagick.CONVERT_OPTIONS,
             **spi,
         ),
+        ConfigProperty("epaper_enhance", BOOLEAN, **spi),
         ConfigProperty("image_width", INTEGER, min_value=1),
         ConfigProperty("image_height", INTEGER, min_value=1),
         ConfigProperty("grayscale", BOOLEAN, **hdmi),
         ConfigProperty("colors_num", INTEGER, min_value=1, not_empty=False, **hdmi),
         ConfigProperty("invert_colors", BOOLEAN),
         ConfigProperty("background_color", possible=Background.values()),
+        ConfigProperty(
+            "background_blur",
+            dependency="background_color",
+            dependency_value=(Background.PHOTO, Background.AUTO),
+            possible=Blur.values(),
+        ),
         ConfigProperty("auto_orientation", BOOLEAN),
         ConfigProperty("horizontal", BOOLEAN),
         ConfigProperty("turned", BOOLEAN, dependency="horizontal"),
@@ -243,7 +265,12 @@ def _weather_settings() -> list[ConfigProperty]:
 def _telegram_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_telebot", BOOLEAN, reset_needed=True),
-        ConfigProperty("token", dependency="use_telebot", check=check_telegram_token),
+        ConfigProperty(
+            "token",
+            dependency="use_telebot",
+            check=check_telegram_token,
+            reset_needed=True,
+        ),
         ConfigProperty(
             "chat_id",
             PropertyType.INT_LIST,
@@ -260,13 +287,69 @@ def _telegram_settings() -> list[ConfigProperty]:
 def _web_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_web", BOOLEAN, reset_needed=True),
-        ConfigProperty("web_host", dependency="use_web", check=validate_ip),
         ConfigProperty(
-            "web_port", INTEGER, dependency="use_web", min_value=1, max_value=65535
+            "web_host", dependency="use_web", check=validate_ip, reset_needed=True
+        ),
+        ConfigProperty(
+            "web_port",
+            INTEGER,
+            dependency="use_web",
+            min_value=1,
+            max_value=65535,
+            reset_needed=True,
         ),
         ConfigProperty("show_stats", BOOLEAN, dependency="use_web"),
         ConfigProperty("dark_theme", BOOLEAN, dependency="use_web"),
     ]
+
+
+def _home_assistant_settings() -> list[ConfigProperty]:
+    return [
+        ConfigProperty("use_mqtt", BOOLEAN),
+        ConfigProperty("mqtt_host", dependency="use_mqtt"),
+        ConfigProperty(
+            "mqtt_port", INTEGER, dependency="use_mqtt", min_value=1, max_value=65535
+        ),
+        ConfigProperty("mqtt_user", dependency="use_mqtt", not_empty=False),
+        ConfigProperty(
+            "mqtt_password",
+            PropertyType.PASSWORD,
+            dependency="use_mqtt",
+            not_empty=False,
+        ),
+        ConfigProperty("mqtt_tls", BOOLEAN, dependency="use_mqtt"),
+        ConfigProperty("mqtt_name", dependency="use_mqtt"),
+        ConfigProperty(
+            "mqtt_level",
+            dependency="use_mqtt",
+            possible=[level.text for level in Level],
+        ),
+        ConfigProperty("mqtt_photo", BOOLEAN, dependency="use_mqtt"),
+        ConfigProperty(
+            "mqtt_discovery_prefix", dependency="use_mqtt", check=check_prefix
+        ),
+    ]
+
+
+def _button_settings() -> list[ConfigProperty]:
+    commands = [
+        ConfigProperty(
+            buttons.command_entry(name), dependency="use_buttons", not_empty=False
+        )
+        for name in buttons.NAMES
+    ]
+    pins = [
+        ConfigProperty(
+            buttons.pin_entry(name),
+            INTEGER,
+            dependency="use_buttons",
+            min_value=buttons.LOWEST_PIN,
+            max_value=buttons.HIGHEST_PIN,
+            cross_check=buttons.pin_check(name),
+        )
+        for name in buttons.NAMES
+    ]
+    return [ConfigProperty("use_buttons", BOOLEAN), *commands, *pins]
 
 
 class ConfigManager(ConfigBase):
@@ -287,4 +370,6 @@ class ConfigManager(ConfigBase):
             *_weather_settings(),
             *_telegram_settings(),
             *_web_settings(),
+            *_home_assistant_settings(),
+            *_button_settings(),
         ]

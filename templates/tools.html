@@ -45,9 +45,12 @@
 	{% endif %}
 	{% if power_off %}
 	<hr class="my-4"/>
-	<div class="d-grid mx-auto">
-		{{ command_button(power_off, "btn-outline-danger") }}
-		<div class="form-text text-center">Turn the frame on again by reconnecting its power.</div>
+	<div class="d-grid gap-2 mx-auto">
+		{% for command in power_off %}
+		{{ command_button(command, "btn-outline-danger") }}
+		{% endfor %}
+		<div class="form-text text-center">Turn the frame on again by reconnecting its power.{% if power_off | length > 1 %}
+			<em>Clear and Power Off</em> leaves the display white: for a frame put away for long.{% endif %}</div>
 	</div>
 	{% endif %}
 </div>

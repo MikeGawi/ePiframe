@@ -12,6 +12,25 @@ Release: `vX.Y.Z` · Date: · Tested by:
       `install.sh` and DEB on a clean runner)
 - [ ] The version in `pyproject.toml` is the release version (`2.0.0a4` for `v2.0.0-alpha.4`, `2.0.0` for
       `v2.0.0`) and `uv.lock` is updated (`uv lock`)
+- [ ] The display libraries checked for changes since the pinned commits (`WAVESHARE_COMMIT` and `INKY_COMMIT` in
+      `install.sh`, also used by the DEB build), before the hardware tests, so that they run with the final pins:
+    - what changed: `https://github.com/waveshareteam/e-Paper/compare/<WAVESHARE_COMMIT>...master` (only
+      `RaspberryPi_JetsonNano/python/lib/waveshare_epd` matters) and
+      `https://github.com/pimoroni/inky/compare/<INKY_COMMIT>...main` (`inky/`, the changelog and the
+      dependencies in its `pyproject.toml`)
+    - impact on `src/epiframe/display/waveshare.py`: new, renamed or removed drivers, method names and arguments,
+      buffer layouts, the partial refresh recipes and the 4-gray mode, `epdconfig` (GPIO and SPI)
+    - impact on `src/epiframe/display/pimoroni.py`: new or removed modules and classes (`CLASSES`,
+      `MULTICOLOR`), `set_image` / `show` / `set_border`, the palettes and the blending formula
+    - new Python or system packages needed by the libraries (`pyproject.toml`, `install.sh`, the DEB `Depends`)
+    - the decision for each library written below: pin moved (then section 2 on a panel of that maker) or kept,
+      and why
+
+| Library | Pinned commit | Newest commit | Changes that matter | Decision |
+|---|---|---|---|---|
+| Waveshare e-Paper | | | | |
+| Pimoroni Inky | | | | |
+
 - [ ] DEB packages of the commit built (`scripts/build_deb.sh --check-tag vX.Y.Z`, or the CI artifact
       `deb-packages`) and copied to the devices
 
@@ -54,6 +73,13 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       good one; a full refresh after `max_partial_refreshes`
 - [ ] 4 grays (`epaper_color=4 grays`, a panel with the 4-gray mode)
 - [ ] A color panel, if available (e.g. 7 colors)
+- [ ] *Clean Display* (Tools): black, white, the same photo again, with its status icons; the photo time doesn't move
+- [ ] `nightly_cleaning=1` with `nightly_cleaning_time` in two minutes, out of the working hours: one cleaning, also when
+      the service restarts right after it
+- [ ] `epiframe panel` and the diagnostics: every photo adds one full refresh (two with `clear_display`), an icon one
+      partial, a cleaning three
+- [ ] *Clear and Power Off* (Tools, the last test): the panel is white before the power goes off, and after it is
+      plugged in again a photo comes
 
 Pimoroni Inky (if available):
 
@@ -78,6 +104,18 @@ HDMI:
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
       *Longer ×2*, *Original* sends the original photo; `/stats`, `/stats week` (picture with 4 charts),
       `/stats` with `show_stats=0` (message); `/log`, `/log 100` (one message, no cut line)
+- [ ] `busy_icon=1`: `epiframe` in a terminal shows the hourglass until the new photo; Ctrl+C while it gets the photo
+      takes it off. `kill -9` of that process: the WebUI is *Idle* at once
+- [ ] Telegram settings: `/weather`, `/filter`, `/interval` and `/sleep` show the current values; `/interval 30m`,
+      `/filter 2019-01-01 2019-12-31`, `/sleep 23 6` and `/weather on` are saved (WebUI, log), `/interval 1m` is refused
+- [ ] Home Assistant (`use_mqtt=1`, a broker with a login): the frame appears by itself within a minute, *Next Photo*
+      changes the photo, *State* shows *Busy* meanwhile; `mqtt_photo=1` shows the new photo after the change;
+      `mqtt_level=admin` adds *Interval* and *Reboot*, a reboot runs once and the frame comes back from *unavailable*;
+      `use_mqtt=0` removes it. The REST package of `docs/API.md` works with a `control` key. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
+- [ ] Buttons (`use_buttons=1`; a wire between GPIO 5 and the ground works too): a press changes the photo and is in
+      the log, also right after a photo change (the display process and the service use the GPIO at the same time); one
+      press = one command; `poweroff` only after 3 seconds; `button_d=next` on a Waveshare display is refused (its pin
+      24). On an Inky Impression: A to D
 - [ ] Telegram notifications (`notify_chat_id`): a failed photo change (e.g. `use_local=1` with an empty folder
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at
@@ -91,6 +129,8 @@ HDMI:
       (with the key when there are users) works; *Try* in `/api-docs` with the key works
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
+- [ ] Settings over the API: `GET /api/settings` hides the Telegram token and the OpenWeather key; `PATCH /api/settings`
+      with a new `slide_interval` shows in the WebUI and in the log, a wrong value is refused with its message
 - [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
       `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
       as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins
@@ -109,6 +149,15 @@ HDMI:
       *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
       `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
+- [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
+      the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
+- [ ] `background_color=photo`: a smooth blurred background around a vertical and a 4:3 photo; `auto`: a 3:2 photo
+      fills the display, a vertical one has the blurred background; the same on a vertical frame (`horizontal=0`);
+      `background_blur=medium` and `strong` blur it more
+- [ ] `epaper_enhance=1` on a black and white panel: more contrast and sharper details, also with `4 grays`; dark photos
+      keep details with `contrast=0`
+- [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
+      display and the whole change; the log has the `Times:` line of each change
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
 - [ ] The service survives a reboot (`sudo reboot`: it starts, the next photo changes on time) and a power cut

@@ -395,9 +395,15 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "next",
         "longer",
         "display",
+        "clean",
         "restart",
         "reboot",
         "poweroff",
+        "storage",
+        "weather",
+        "filter",
+        "interval",
+        "sleep",
     ]
     assert commands[1] == {
         "name": "longer",
