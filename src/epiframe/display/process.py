@@ -6,10 +6,10 @@ import, ``module_exit`` doesn't free them). The service runs for days: if it
 drove the display itself, it would hold the lines after its first refresh and
 every manual command (``epiframe test-display``, ``epiframe redisplay``) would
 fail with "GPIO busy". So the service runs every display change as ``python -P
--m epiframe.display.process show FILE | icons ...`` (1.x also used a process per
-refresh): the lines are free again when it ends. The process takes the display
-lock itself (:class:`~epiframe.display.controller.DisplayController`) and logs
-to stdout only; its output is copied to the service's log, the error it ends
+-m epiframe.display.process show FILE | clean [FILE] | icons ...`` (1.x also used
+a process per refresh): the lines are free again when it ends. The process takes
+the display lock itself (:class:`~epiframe.display.controller.DisplayController`)
+and logs to stdout only; its output is copied to the service's log, the error it ends
 with is raised as :class:`DisplayError`. It loads only what the display needs
 (not the whole ``epiframe`` command): it starts fast on a Pi Zero.
 
@@ -89,6 +89,10 @@ class PhotoDisplay(Protocol):
 
     def show(self, file: Path) -> None: ...
 
+    def clean(self, file: Path | None) -> None: ...
+
+    def clear(self) -> None: ...
+
     def change_icons(
         self, on: Collection[Icon] = (), off: Collection[Icon] = ()
     ) -> None: ...
@@ -143,13 +147,18 @@ class DisplayProcess:
         """Show the image ``file``; raise ``DisplayError`` when it fails (a hung
         refresh is tried :data:`PHOTO_ATTEMPTS` times)."""
         arguments = ["show", str(Path(file).absolute())]
-        for _ in range(PHOTO_ATTEMPTS - 1):
-            try:
-                self._show(arguments)
-                return
-            except DisplayHung:
-                log.warning("Trying the display again...")
-        self._show(arguments)
+        _attempts(lambda: self._show(arguments))
+
+    def clean(self, file: Path | None) -> None:
+        """Clean an e-Paper panel and show ``file`` again (``None``: leave it
+        white); raise ``DisplayError`` when it fails."""
+        arguments = ["clean"] + ([] if file is None else [str(Path(file).absolute())])
+        # three refreshes (a minute and a half on a slow color panel)
+        _attempts(lambda: self._run(arguments, self.timeout))
+
+    def clear(self) -> None:
+        """Leave an e-Paper panel white."""
+        self.clean(None)
 
     def _show(self, arguments: Sequence[str]) -> None:
         timeout = self.photo_timeout()
@@ -211,6 +220,17 @@ class DisplayProcess:
         return code, errors[0]  # the output ends with the process
 
 
+def _attempts(refresh: Callable[[], None]) -> None:
+    """Run ``refresh``; a hung one is tried :data:`PHOTO_ATTEMPTS` times."""
+    for _ in range(PHOTO_ATTEMPTS - 1):
+        try:
+            refresh()
+            return
+        except DisplayHung:
+            log.warning("Trying the display again...")
+    refresh()
+
+
 def stop_hung(process: "subprocess.Popen[str]") -> None:
     """Have the hung ``process`` log its stack, then kill it."""
     log.error("The display process doesn't respond, its stack:")
@@ -247,6 +267,10 @@ def parser() -> argparse.ArgumentParser:
     actions = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     show = actions.add_parser("show", help="show FILE (converted for the display)")
     show.add_argument("file", type=Path, metavar="FILE")
+    clean = actions.add_parser("clean", help="clean an e-Paper panel (black, white)")
+    clean.add_argument(
+        "file", type=Path, nargs="?", metavar="FILE", help="then show FILE"
+    )
     icons = actions.add_parser("icons", help="turn status icons on and off")
     for option, verb in (("--on", "on"), ("--off", "off")):
         icons.add_argument(
@@ -267,6 +291,19 @@ def lower_priority(nice: int = NICE) -> None:
         os.nice(nice)
 
 
+def change(controller: DisplayController, namespace: argparse.Namespace) -> None:
+    """Run the display change of the command line."""
+    match namespace.action:
+        case "show":
+            controller.show(namespace.file)
+        case "clean":
+            controller.clean(namespace.file)
+        case _:
+            controller.change_icons(
+                namespace.on, namespace.off, lock_timeout=ICON_LOCK_TIMEOUT
+            )
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run the display change in ``arguments`` (default: the command line) for
     the configuration of the frame; a failure ends with the error line."""
@@ -280,13 +317,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     try:
         config = ConfigManager(paths.CONFIG_FILE, paths.CONFIG_FILE_DEFAULT)
         setup_logging(config.get("log_files"))
-        controller = DisplayController(lambda: config)
-        if namespace.action == "show":
-            controller.show(namespace.file)
-        else:
-            controller.change_icons(
-                namespace.on, namespace.off, lock_timeout=ICON_LOCK_TIMEOUT
-            )
+        change(DisplayController(lambda: config), namespace)
     except Exception as error:  # a vendor driver may raise anything
         print(error_line(error), flush=True)
         return 1

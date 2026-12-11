@@ -31,14 +31,16 @@ log = get_logger("service")
 
 OK = "OK"
 BUSY = "The frame is changing the photo: try again when it is shown"
+NOT_EPAPER = "Only for an e-Paper display"
 LONGER_OFF = "Interval multiplication is disabled in configuration"
 INVALID_NUMBER = "Invalid number"
 LONGER = "Will be displayed {} time(s) longer ({} is max in configuration)"
 LONGER_SUM = "Multiplication sum up if already set"
 DISPLAY_STATE = "HDMI display: {}"
-DISPLAY_WORD = "Wrong power {!r}, expected on or off"
+DISPLAY_WORD = "Wrong power {!r}, expected on, off or toggle"
 ON = frozenset({"on", "1", "true", "yes"})
 OFF = frozenset({"off", "0", "false", "no"})
+TOGGLE = "toggle"
 # a Telegram command: the plugin actions with other ids stay off the bot
 BOT_NAME = re.compile(r"[a-z0-9_]{1,32}")
 
@@ -89,6 +91,8 @@ class Command:
     # the command stops the service or the frame: answer before running it
     stops: bool = False
     plugin: str = ""  # the plugin that added it
+    # whether the frame can use it now (no button for it otherwise)
+    available: Callable[[], bool] = lambda: True
 
 
 def run_by(command: Command, argument: str, who: str) -> str:
@@ -138,7 +142,7 @@ class Commands:
         return [command for command in self if command.bot]
 
     def buttons(self) -> list[Command]:
-        return [command for command in self if command.button]
+        return [command for command in self if command.button and command.available()]
 
 
 # ------------------------------------------------------------------ the frame's
@@ -174,7 +178,14 @@ class Frame(Protocol):
     @property
     def multiplier(self) -> Multiplier: ...
 
+    @property
+    def epaper(self) -> bool: ...
+
     def next_photo(self) -> None: ...
+
+    def clean(self) -> None: ...
+
+    def store(self) -> None: ...
 
     def reboot(self) -> None: ...
 
@@ -198,6 +209,25 @@ def next_photo(frame: Frame, _argument: str) -> str:
     return OK
 
 
+def clean(frame: Frame, _argument: str) -> str:
+    _check_epaper(frame)
+    if frame.busy:  # the new photo refreshes the panel anyway
+        raise Refused(BUSY)
+    frame.clean()
+    return OK
+
+
+def storage(frame: Frame, _argument: str) -> str:
+    _check_epaper(frame)
+    frame.store()
+    return OK
+
+
+def _check_epaper(frame: Frame) -> None:
+    if not frame.epaper:
+        raise Refused(NOT_EPAPER)
+
+
 def longer(frame: Frame, argument: str) -> str:
     if not frame.interval_enabled:
         raise Refused(LONGER_OFF)
@@ -215,10 +245,17 @@ def display(frame: Frame, argument: str) -> str:
     if not words:
         state = frame.hdmi.state()
         return DISPLAY_STATE.format("on" if state else "off or unknown")
-    if words[0] not in ON | OFF:
-        raise InvalidArgument(DISPLAY_WORD.format(words[0]))
-    frame.hdmi.set(words[0] in ON)
+    frame.hdmi.set(_power(words[0], frame))
     return OK
+
+
+def _power(word: str, frame: Frame) -> bool:
+    """The power ``word`` asks for; a display in an unknown state is on."""
+    if word == TOGGLE:
+        return frame.hdmi.state() is False
+    if word not in ON | OFF:
+        raise InvalidArgument(DISPLAY_WORD.format(word))
+    return word in ON
 
 
 def frame_commands(frame: Frame) -> list[Command]:
@@ -241,11 +278,19 @@ def frame_commands(frame: Frame) -> list[Command]:
         ),
         Command(
             "display",
-            "Turn the HDMI display on or off (# = on/off), show its state",
+            "Turn the HDMI display on or off (# = on/off/toggle), show its state",
             Level.CONTROL,
             partial(display, frame),
-            argument=Argument("power", "On or off?"),
+            argument=Argument("power", "On, off or toggle?"),
             api=False,  # the REST API has display_power
+        ),
+        Command(
+            "clean",
+            "Clean the e-Paper display (black, white, the photo again)",
+            Level.CONTROL,
+            partial(clean, frame),
+            button=Button("Clean Display", "bi bi-stars"),
+            available=lambda: frame.epaper,
         ),
         Command(
             "restart",
@@ -271,6 +316,15 @@ def frame_commands(frame: Frame) -> list[Command]:
             # the Tools page shows it apart from the others
             button=Button("Power Off", "bi bi-power", tools=False),
             stops=True,
+        ),
+        Command(
+            "storage",
+            "Clear the e-Paper display to white and power off (to store the frame)",
+            Level.ADMIN,
+            partial(storage, frame),
+            button=Button("Clear and Power Off", "bi bi-box-seam", tools=False),
+            stops=True,
+            available=lambda: frame.epaper,
         ),
     ]
 

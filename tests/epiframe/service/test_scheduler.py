@@ -9,7 +9,7 @@ import pytest
 
 from epiframe.config import paths
 from epiframe.service import scheduler as scheduler_module
-from epiframe.service.frame import Frame, Trigger, timestamp_text
+from epiframe.service.frame import Care, Frame, Trigger, timestamp_text
 from epiframe.service.published import read_published
 from epiframe.service.scheduler import (
     IDLE_CHECK,
@@ -52,13 +52,21 @@ MakeScheduler = Callable[..., PhotoScheduler]
 
 
 @pytest.fixture
-def make_scheduler(make_frame: MakeFrame, starts: Starts) -> MakeScheduler:
+def cares() -> MagicMock:
+    """``take_care``: the power stays on."""
+    return MagicMock(return_value=False)
+
+
+@pytest.fixture
+def make_scheduler(
+    make_frame: MakeFrame, starts: Starts, cares: MagicMock
+) -> MakeScheduler:
     def make(
         *, working: bool = True, scheduled: bool = True, **entries: str
     ) -> PhotoScheduler:
         frame = make_frame(**(HDMI | entries))
         frame.working = lambda now=None: working  # type: ignore[method-assign]
-        return PhotoScheduler(frame, starts, scheduled=scheduled)
+        return PhotoScheduler(frame, starts, cares, scheduled=scheduled)
 
     return make
 
@@ -331,7 +339,7 @@ def test_trigger_during_an_update_runs_after_it(make_frame: MakeFrame) -> None:
         running.set()
         assert finish.wait(10)  # the update runs (the scheduler waits for it)
 
-    scheduler = PhotoScheduler(frame, update, scheduled=False)
+    scheduler = PhotoScheduler(frame, update, MagicMock(), scheduled=False)
     thread = run_in_thread(scheduler)
     scheduler.trigger(Trigger.NEXT_PHOTO)
     assert running.wait(10)
@@ -346,3 +354,83 @@ def test_trigger_during_an_update_runs_after_it(make_frame: MakeFrame) -> None:
 
     # the queued requests ran right after it, once
     assert calls == [("prepare",), ("prepare", "--again")]
+
+
+# ------------------------------------------------------------ care for the panel
+
+
+def test_care_wakes_the_scheduler_and_keeps_the_photo_time(
+    make_scheduler: MakeScheduler, starts: Starts, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler()
+    scheduler.trigger(Care.CLEAN)
+
+    assert scheduler.wait(None) == (False, None)
+    assert scheduler.turn(None, 123.0) == 123.0
+
+    cares.assert_called_once_with(Care.CLEAN)
+    assert starts == []
+    assert scheduler.care() is False  # taken once
+
+
+def test_photo_before_the_care(
+    make_scheduler: MakeScheduler, starts: Starts, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.trigger(Care.CLEAN)
+    scheduler.trigger(Trigger.NEXT_PHOTO)
+
+    _, trigger = scheduler.wait(None)
+    due = scheduler.turn(trigger, 0)
+
+    assert starts == [("prepare",)]
+    cares.assert_not_called()
+    assert scheduler.turn(scheduler.wait(None)[1], due) == due
+    cares.assert_called_once_with(Care.CLEAN)
+
+
+def test_nothing_replaces_a_power_off(
+    make_scheduler: MakeScheduler, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler()
+    scheduler.trigger(Care.CLEAN)
+    scheduler.trigger(Care.STORAGE)
+    scheduler.trigger(Care.CLEAN)
+
+    scheduler.care()
+
+    cares.assert_called_once_with(Care.STORAGE)
+
+
+def test_no_photo_while_the_power_goes_off(
+    make_scheduler: MakeScheduler,
+    starts: Starts,
+    cares: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler_module, "POWER_OFF_WAIT", 0)
+    scheduler = make_scheduler()
+
+    def power_off(care: Care) -> bool:
+        scheduler.trigger(Trigger.NEXT_PHOTO)  # e.g. a button pressed meanwhile
+        return True
+
+    cares.side_effect = power_off
+    scheduler.trigger(Care.STORAGE)
+
+    assert scheduler.care() is True
+
+    assert scheduler.wait(0) == (False, None)
+    assert starts == []
+
+
+def test_care_error_is_logged(
+    make_scheduler: MakeScheduler, cares: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    cares.side_effect = ValueError("broken")
+    scheduler = make_scheduler()
+    scheduler.trigger(Care.CLEAN)
+
+    assert scheduler.care() is True
+
+    assert "Error cleaning the display: broken" in caplog.text

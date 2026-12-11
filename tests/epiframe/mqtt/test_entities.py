@@ -1,0 +1,150 @@
+import json
+from typing import Any
+
+import pytest
+
+from epiframe.mqtt.entities import announcements, offered
+from epiframe.mqtt.settings import MqttSettings, Topics
+from epiframe.service.commands import Button, Command, Commands
+from epiframe.service.frame import Frame
+from epiframe.version import VERSION
+from epiframe.web.extensions import Level
+from tests.epiframe.service.conftest import MakeFrame
+
+TOPICS = Topics("abc", "homeassistant")
+SENSORS = [
+    "sensor/state",
+    "sensor/next_update",
+    "sensor/photo_changed",
+    "sensor/photos",
+    "sensor/temperature",
+    "sensor/memory",
+]
+PANEL = ["sensor/full_refreshes", "sensor/partial_refreshes"]
+
+
+def entities(frame: Frame) -> dict[str, dict[str, Any]]:
+    """The payloads by ``platform/key``."""
+    settings = MqttSettings.from_config(frame.config)
+    commands = offered(frame.commands, settings, frame.config).values()
+    messages = announcements(commands, settings, TOPICS, frame.config)
+    return {
+        topic.removeprefix("homeassistant/")
+        .removesuffix("/config")
+        .replace("epiframe_abc/", ""): json.loads(payload)
+        for topic, payload in messages.items()
+    }
+
+
+def names(commands: Commands, frame: Frame) -> list[str]:
+    settings = MqttSettings.from_config(frame.config)
+    return list(offered(commands, settings, frame.config))
+
+
+def test_viewer_sees_only_the_sensors(make_mqtt_frame: MakeFrame) -> None:
+    assert list(entities(make_mqtt_frame(mqtt_level="viewer"))) == [
+        *SENSORS,
+        *PANEL,
+    ]
+
+
+def test_control(make_mqtt_frame: MakeFrame) -> None:
+    assert list(entities(make_mqtt_frame())) == [
+        *SENSORS,
+        *PANEL,
+        "button/next",
+        "button/longer",
+        "button/clean",
+    ]
+
+
+def test_admin_with_hdmi_and_the_photo(make_mqtt_frame: MakeFrame) -> None:
+    frame = make_mqtt_frame(mqtt_level="admin", display_type="HDMI", mqtt_photo="1")
+
+    assert list(entities(frame)) == [
+        *SENSORS,
+        "button/next",
+        "button/longer",
+        "switch/display",
+        "button/restart",
+        "button/reboot",
+        "button/poweroff",
+        "number/interval",
+        "image/photo",
+    ]
+
+
+def test_longer_only_when_it_is_on(make_mqtt_frame: MakeFrame) -> None:
+    assert "button/longer" not in entities(make_mqtt_frame(interval_mult="0"))
+
+
+def test_device_and_availability_of_every_entity(make_mqtt_frame: MakeFrame) -> None:
+    payloads = entities(make_mqtt_frame(mqtt_level="admin", mqtt_name="Kitchen"))
+
+    for payload in payloads.values():
+        assert payload["availability_topic"] == "epiframe/abc/availability"
+        assert payload["device"] == {
+            "identifiers": ["epiframe_abc"],
+            "name": "Kitchen",
+            "manufacturer": "ePiframe",
+            "model": "Photo frame (SPI)",
+            "sw_version": VERSION,
+        }
+        assert payload["origin"]["name"] == "ePiframe"
+    ids = [payload["unique_id"] for payload in payloads.values()]
+    assert len(set(ids)) == len(ids)
+
+
+def test_payloads(make_mqtt_frame: MakeFrame) -> None:
+    payloads = entities(
+        make_mqtt_frame(mqtt_level="admin", display_type="HDMI", mqtt_photo="1")
+    )
+
+    def has(key: str, **expected: object) -> None:
+        assert payloads[key].items() >= expected.items()
+
+    has(
+        "sensor/temperature",
+        unique_id="epiframe_abc_temperature",
+        state_topic="epiframe/abc/state",
+        value_template="{{ value_json.temperature }}",
+        unit_of_measurement="°C",
+    )
+    has(
+        "button/longer",
+        name="Show Longer \N{MULTIPLICATION SIGN}2",
+        command_topic="epiframe/abc/command/longer",
+        payload_press="2",
+    )
+    has("button/next", name="Next Photo", payload_press="PRESS")
+    has("button/reboot", device_class="restart")
+    has(
+        "switch/display",
+        payload_on="on",
+        payload_off="off",
+        value_template="{{ value_json.display }}",
+    )
+    has("number/interval", command_template="{{ value | int }}m", min=3)
+    has("image/photo", image_topic="epiframe/abc/photo", content_type="image/jpeg")
+
+
+def test_photo_of_an_e_paper_display(make_mqtt_frame: MakeFrame) -> None:
+    payload = entities(make_mqtt_frame(mqtt_photo="1"))["image/photo"]
+
+    assert payload["content_type"] == "image/png"
+
+
+@pytest.mark.parametrize(
+    ("name", "button", "expected"),
+    [
+        ("lamp", Button("Lamp", "bi bi-lightbulb"), ["lamp"]),
+        ("lamp", None, []),  # nothing to show
+        ("my/lamp +", Button("Lamp", "bi bi-lightbulb"), []),  # not for a topic
+    ],
+)
+def test_commands_of_plugins(
+    name: str, button: Button | None, expected: list[str], make_mqtt_frame: MakeFrame
+) -> None:
+    command = Command(name, "", Level.CONTROL, lambda _: "OK", button=button)
+
+    assert names(Commands([command]), make_mqtt_frame()) == expected

@@ -291,6 +291,33 @@ def test_copy_output_without_pipe(caplog: pytest.LogCaptureFixture) -> None:
     assert caplog.records == []
 
 
+@pytest.mark.parametrize(
+    ("file", "arguments"), [("/data/photo.bmp", "'/data/photo.bmp'"), (None, "")]
+)
+def test_clean(
+    file: str | None, arguments: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    display = make()
+
+    display.clean(None if file is None else Path(file))
+
+    expected = f"['clean', {arguments}]" if arguments else "['clean']"
+    assert f"arguments: {expected}" in messages(caplog)
+    assert not display.durations  # not the time of a photo
+
+
+def test_clear_is_a_cleaning_without_a_photo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("HANG_ONCE", str(tmp_path / "hung"))  # tried again
+    monkeypatch.setattr(process, "STACK_WAIT", 0.1)
+
+    make(timeout=2).clear()
+
+    assert "Trying the display again..." in messages(caplog)
+    assert messages(caplog)[-1] == "arguments: ['clean']"
+
+
 def test_error_line() -> None:
     assert error_line(OSError("GPIO busy")) == ERROR_PREFIX + "GPIO busy"
 
@@ -376,6 +403,18 @@ def test_main_icons(controller: MagicMock) -> None:
     controller.return_value.change_icons.assert_called_once_with(
         [Icon.BUSY], [Icon.ERROR, Icon.OFFLINE], lock_timeout=60
     )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "file"),
+    [([], None), (["/frame/photo.bmp"], Path("/frame/photo.bmp"))],
+)
+def test_main_clean(
+    controller: MagicMock, arguments: list[str], file: Path | None
+) -> None:
+    assert process.main(["clean", *arguments]) == 0
+
+    controller.return_value.clean.assert_called_once_with(file)
 
 
 def test_main_error_is_the_last_line(
