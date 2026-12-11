@@ -4,6 +4,8 @@ from typing import Any
 import pytest
 
 from epiframe.service.commands import (
+    BUSY,
+    NOT_EPAPER,
     OK,
     Button,
     Command,
@@ -15,7 +17,9 @@ from epiframe.service.commands import (
     add_plugin_actions,
     positive,
 )
+from epiframe.service.frame import Care, Request
 from epiframe.web.extensions import Action, Level
+from tests.epiframe.service.conftest import MakeFrame
 
 
 def command(name: str, **fields: Any) -> Command:
@@ -159,3 +163,88 @@ def test_add_plugin_actions(caplog: pytest.LogCaptureFixture) -> None:
     assert good.frames == [frame]
     assert "Plugin Broken failed to add its actions" in caplog.text
     assert "Plugin Taker failed to add its actions" in caplog.text
+
+
+# ------------------------------------------------------------ care for the panel
+
+
+@pytest.mark.parametrize(
+    ("name", "care"), [("clean", Care.CLEAN), ("storage", Care.STORAGE)]
+)
+def test_care(
+    name: str, care: Care, make_frame: MakeFrame, triggers: list[Request]
+) -> None:
+    frame = make_frame()
+    found = frame.commands.get(name)
+    assert found is not None
+
+    assert found.run("") == OK
+
+    assert triggers == [care]
+    assert found in frame.commands.buttons()
+
+
+@pytest.mark.parametrize("name", ["clean", "storage"])
+def test_care_only_for_epaper(
+    name: str, make_frame: MakeFrame, triggers: list[Request]
+) -> None:
+    frame = make_frame(display_type="HDMI")
+    found = frame.commands.get(name)
+    assert found is not None
+
+    with pytest.raises(Refused, match=NOT_EPAPER):
+        found.run("")
+
+    assert triggers == []
+    assert found not in frame.commands.buttons()
+
+
+def test_no_cleaning_during_a_photo_change(make_frame: MakeFrame) -> None:
+    frame = make_frame()
+    found = frame.commands.get("clean")
+    assert found is not None
+
+    with frame.changing(), pytest.raises(Refused, match=BUSY):
+        found.run("")
+
+
+# ------------------------------------------------------------------------ hold
+
+
+def test_hold_and_resume(make_frame: MakeFrame) -> None:
+    frame = make_frame()
+    hold, resume = frame.commands.get("hold"), frame.commands.get("resume")
+    assert hold
+    assert resume
+
+    states = [frame.held]
+    assert hold.run("") == "OK\nThe photo stays until it is resumed"
+    states.append(frame.held)
+    assert resume.run("") == OK
+    states.append(frame.held)
+    assert hold.run("2h").startswith("OK\nThe photo stays until 20")
+    assert [*states, frame.held] == [False, True, False, True]
+
+
+def test_hold_switch(make_frame: MakeFrame) -> None:
+    frame = make_frame()
+    hold = frame.commands.get("hold")
+    assert hold
+
+    for argument, held in (
+        ("on", True),
+        ("off", False),
+        ("toggle", True),
+        ("toggle", False),
+    ):
+        hold.run(argument)
+        assert frame.held is held
+
+
+@pytest.mark.parametrize("argument", ["2", "soon"])
+def test_wrong_hold(make_frame: MakeFrame, argument: str) -> None:
+    hold = make_frame().commands.get("hold")
+    assert hold
+
+    with pytest.raises(InvalidArgument, match=r"Use e\.g\. /hold 2h"):
+        hold.run(argument)

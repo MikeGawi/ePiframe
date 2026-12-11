@@ -20,12 +20,18 @@
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
+   * [Home Assistant](#home-assistant)
+   * [Buttons on the Frame](#buttons-on-the-frame)
+   * [e-Paper Care](#e-paper-care)
    * [Plugins](#plugins)
    * [Update](#update)
       * [New version notice](#new-version-notice)
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
+      * [Times of the photo changes](#times-of-the-photo-changes)
+      * [Hold the photo](#hold-the-photo)
+      * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
    * [Service control](#service-control)
@@ -354,10 +360,19 @@ stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
-display - Turn the HDMI display on or off (# = on/off), show its state
+hold - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
+resume - Change the photos again after a hold
+display - Turn the HDMI display on or off (# = on/off/toggle), show its state
+clean - Clean the e-Paper display (black, white, the photo again)
 restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
+storage - Clear the e-Paper display to white and power off (to store the frame)
+weather - Show or change the weather stamp (# = on/off)
+filter - Show or change the dates of the photos (# = from to, or off)
+interval - Show or change the time between photos (# = 30m, 2h)
+times - Show or change the times of the photo changes (# = 7:00 19:00, or off)
+sleep - Show or change the sleep hours (# = 23 6, or off)
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
@@ -367,6 +382,20 @@ what its command does (also the log line of who did it) and answers with a short
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
+
+The last five change the settings used most often (without an argument they show the current value):
+
+| Command | What it changes |
+|---|---|
+| `/weather on`, `/weather off` | `[Weather]->show_weather` |
+| `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
+| `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
+| `/times 7:00 19:00`, `/times *:00` (every full hour), `/times off` | `[Display]->change_times`, see [Times of the photo changes](#times-of-the-photo-changes) |
+| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; it may start after midnight too (`/sleep 1 7`) |
+
+They are checked and saved as in the WebUI. The interval, the times and the sleep are used within a minute, the weather and the
+filter from the next photo change; send `/next` to see them now. They are
+refused while the WebUI has unsaved changes of the settings.
 
 ### Problem Notifications
 
@@ -402,7 +431,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
-* **Tools** - next photo, show it longer, plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
+* **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
@@ -426,7 +455,7 @@ Every user has a level, the same in the WebUI and for the user's [API key](#api)
 | Level | May |
 |---|---|
 | `viewer` | look: the home page with the photo and the status, the statistics, the API documentation |
-| `control` | also change the photo and the display: next photo, show it longer, upload a photo, display power, plugin actions (the *Tools* page) |
+| `control` | also change the photo and the display: next photo, show it longer, clean the display, upload a photo, display power, plugin actions (the *Tools* page) |
 | `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot and power off |
 
 New users are admins unless you pick another level (`epiframe users` asks; *Change user level* changes it later),
@@ -444,13 +473,105 @@ changes coming from other sites and its forms carry a token of your session ([de
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, settings, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
 * `/api-docs/public` - the same documentation without logging in
 * `/api/openapi.json` - the [OpenAPI](https://www.openapis.org/) document, e.g. for client generators
 
 [ePiframe API](docs/API.md) describes the authentication and has examples.
+
+## Home Assistant
+
+The frame can show itself in [Home Assistant](https://www.home-assistant.io/) through an MQTT broker: its state and
+buttons for its commands, ready for dashboards and automations ("next photo when the door opens"). There is nothing
+to write in YAML.
+
+* Home Assistant needs the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) with a broker, e.g.
+  the *Mosquitto broker* add-on. Create a user for the frame (for the add-on: a Home Assistant user, or a login in
+  the configuration of the add-on)
+* Fill in `[Home Assistant]->mqtt_host`, `mqtt_user` and `mqtt_password` and enable `[Home Assistant]->use_mqtt=1`.
+  Changes of this section are used within a minute, no restart is needed
+* The log of the frame says `Home Assistant: connected to ...` (or what is wrong, e.g. a refused login) and the frame
+  appears in *Settings → Devices & services → MQTT* as a device named `mqtt_name`
+
+| Entity | What it is |
+|---|---|
+| State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
+| CPU temperature, Used memory | Read once a minute |
+| Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
+| Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
+| Clean Display | A button, only for an e-Paper display (`control`) |
+| Display | A switch, only for an HDMI display (`control`) |
+| Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
+| Interval | Minutes between the photos, `[Display]->slide_interval` (`admin`) |
+| Photo | The displayed photo, only with `mqtt_photo=1` |
+
+With `mqtt_level=viewer` there are only the sensors. The frame is *unavailable* in Home Assistant when its service is
+stopped or it is offline. After `use_mqtt=0` it disappears from Home Assistant.
+
+**_❗ IMPORTANT ❗_** - Everybody who may use the broker can do with the frame what `mqtt_level` allows and, with
+`mqtt_photo=1`, see the displayed photo (the broker keeps the last one). Use a broker with logins, and TLS
+(`mqtt_tls=1`, the certificate of the broker must be trusted by the system) outside your home network. The commands
+are logged as `Home Assistant (MQTT)`.
+
+Without an MQTT broker Home Assistant can use the REST API of the frame: a ready configuration to copy, also with
+showing a camera picture on the frame, is in [ePiframe API](docs/API.md#home-assistant).
+
+## Buttons on the Frame
+
+Up to four push buttons can control the frame: the buttons A to D of a Pimoroni Inky Impression, or any button wired
+between a GPIO pin and a ground pin of the Raspberry Pi (no resistor is needed). Enable `[Buttons]->use_buttons=1`
+and choose what each button does. Changes of this section are used within a minute, no restart is needed.
+
+| Entry | Default | What it is |
+|---|---|---|
+| `button_a`, `button_a_pin` | `next`, `5` | Shows the next photo |
+| `button_b`, `button_b_pin` | `longer 2`, `6` | Shows the current photo 2 times longer |
+| `button_c`, `button_c_pin` | empty (not used), `16` | |
+| `button_d`, `button_d_pin` | empty (not used), `24` | |
+
+* A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
+  `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
+  display on and off), `interval 30m`, `weather off`, `restart`,
+  `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
+* `restart`, `reboot`, `poweroff` and `storage` need the button held for 3 seconds, so nobody does it by accident
+* The pins are BCM numbers (GPIO 5 is pin 29 of the header, the ground is next to it on pin 30)
+* The log has a line for every button when they are turned on (also when one can't work, e.g. an unknown command), and
+  for every press: `Button A (GPIO 5): command next`. While the frame changes the photo, `next` is refused
+
+### Which pins
+
+The buttons work with every display, but a button can't use a pin of the display. ePiframe refuses such a pin when the
+settings are saved:
+
+| Display | Pins it uses (BCM) | Default pins of the buttons |
+|---|---|---|
+| Waveshare e-Paper | 7-11, 17, 18, 24, 25 | A, B and C are free; **D (24) collides**: choose another pin, e.g. 23 |
+| Pimoroni Inky | 2, 3, 7-11, 17, 22, 27 | All free; they are the buttons of the Inky Impression 4", 5.7" and 7.3" |
+| Pimoroni Inky Impression 13.3" | 2, 3, 7-11, 16, 17, 22, 26, 27 | **C (16) collides**: its button C is on 25 |
+| HDMI | none | All free |
+
+**Free with every display: 5, 6, 19, 20, 21 and 23.** ePiframe doesn't know about other boards on the Raspberry Pi
+(e.g. a sound card often uses 18-21): check their pins yourself.
+
+## e-Paper Care
+
+An e-Paper panel keeps faint traces of older photos (ghosting), and a photo left on it for months may stay visible.
+ePiframe has three things for it. They don't apply to an HDMI display.
+
+* **Cleaning** - the panel shows black, white and then the same photo again. It takes three refreshes: some seconds on
+  a black and white panel, up to two minutes on a color one. Start it with *Clean Display* on the *Tools* page, `/clean`
+  in the Telegram bot, `clean` on a [button](#buttons-on-the-frame) or in Home Assistant. With
+  `[Display]->nightly_cleaning=1` it runs every night at `nightly_cleaning_time` (default 03:00), also out of the
+  working hours. The frame must be on then: a cleaning missed by more than an hour waits for the next night
+* **Storage** - *Clear and Power Off* (`storage`, the `admin` [level](#webui-users)) leaves the panel white and then powers
+  off the frame. Use it before you put the frame away for long. When the panel can't be cleared, the frame stays on and
+  the log says why
+* **Refresh counter** - the full and partial refreshes of the panel since ePiframe 2.3 was installed (makers give the life
+  of a panel in refreshes) are in the [diagnostics](#diagnostics), in Home Assistant and in `epiframe panel`. After you
+  replace the panel, start from zero with `epiframe panel --new`
 
 ## Plugins
 
@@ -539,6 +660,47 @@ Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but
 * `control_display_power` switches the screen off in the off hours
 * Test it with `epiframe test-display`
 
+### Times of the photo changes
+
+By default the photo changes `slide_interval` seconds after the last change (`[Display]` section). `change_times` changes it at fixed times instead, e.g. one new photo every morning, which suits an e-Paper display:
+
+| `change_times` | The photo changes |
+|---|---|
+| `7:00` | Once a day |
+| `7:00,12:00,19:00` | Three times a day |
+| `*:00` | Every full hour (`*:00,*:30`: every half an hour) |
+| *(empty)* | Every `slide_interval` |
+
+Times out of the [working hours](#working-hours) are skipped; there must be at least 3 minutes between two times. A photo [shown longer](#configuration) stays for that many of the times. A change missed because the frame was off is made after its start, a failed one is tried again after `slide_interval`. *Next Photo* doesn't move the fixed times.
+
+### Hold the photo
+
+*Hold Photo* keeps the current photo on the display: until *Resume*, or for a time. It is on the *Tools* page of the WebUI, in the Telegram bot (`/hold`, `/hold 2h`, `/hold 3d`, `/hold 18:00`, `/hold tomorrow`, `/resume`), in the API, a switch in [Home Assistant](#home-assistant) and can be put on a [button](#buttons-on-the-frame) (`button_c=hold toggle`).
+
+* No scheduled photo change happens meanwhile (also no e-Paper refresh, e.g. during holidays). *Next Photo* still works: the new photo is then on hold instead
+* A restart or a power cut doesn't end the hold. The working hours and the nightly cleaning work as usual
+* After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
+* *Next update* in the status bar says *on hold*
+
+### Working hours
+
+The photo changes only within the working hours of the day: from `start_times` to `stop_times` (`[Display]` section), one value for each day from Monday to Sunday. Out of them an e-Paper display keeps its photo and an HDMI screen goes off (`control_display_power`). `allow_triggers` decides whether *Next Photo* and the other requests work then.
+
+| Value | Example |
+|---|---|
+| `H:MM` | `5:30`; a stop earlier than the start is on the next day: from `18:00` to `1:00` |
+| `sunrise`, `sunset` | Follow the sun, also with a shift: `sunrise+0:30`, `sunset-1:00`. They need the coordinates of the frame: `lat` and `lon` in the `[Weather]` section (the weather stamp may be off). They are calculated on the frame, to a few minutes, for its time zone |
+| `-` | As a start: a day off. As a stop: the frame works until the next start (or until midnight before a day off) |
+
+E.g. from the sunrise until two hours after the sunset, on the weekend from 9:00:
+
+```
+start_times=sunrise,sunrise,sunrise,sunrise,sunrise,9:00,9:00
+stop_times=sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00
+```
+
+When the sun moves the stop before the start (from `7:00` to `sunrise` in the summer), the frame doesn't work that day. *Next update* in the status bar of the WebUI and `epiframe status` show the next change.
+
 ### Safe margins
 
 A frame's mount (passe-partout) often hides a few pixels at the edges of the display. The safe margins (`[Display]->safe_margin_left`, `safe_margin_top`, `safe_margin_right`, `safe_margin_bottom`, in pixels, as you look at the frame, `0` by default) keep the weather stamp, the status icons and the plugins that support them away from the hidden edges. With `safe_margin_image=1` the photos are fitted inside the safe area too (the hidden edges get the background color); by default they fill the whole display.
@@ -560,6 +722,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
+* `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
 * `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
@@ -589,9 +752,11 @@ systemctl status ePiframe          # is it running?
 
 The service runs `epiframe service` in the foreground and stops cleanly on SIGTERM (the last statistics are saved, the WebUI and the bot are stopped). It writes its log and the log of every photo change into the configured `log_files` (one process writes and rotates the file). The service owns the display: every photo change runs `epiframe prepare` as a separate process, which only gets and converts the photo, and the service then shows it (with the fast refresh if `fast_refresh` is enabled and the panel supports it; every `full_refresh_every`-th photo then gets the standard full refresh to clear the ghosting). Photo changes run one at a time: a request (e.g. *Next Photo* in the WebUI or the bot) that comes during a change waits and runs right after it. A photo change that hangs is stopped after the `slide_interval`, and a display refresh that hangs after 5 times its usual time (2 to 8 minutes; a status icon change after 2; its stack is written to the log), a photo is then sent to the display once more; the display is never left in the middle of a refresh. Full scans of big photo libraries are not part of a photo change: the service runs them as `epiframe index` in the background (see [command line](#command-line)); that job has no time limit but is stopped when it logs no progress for 10 minutes, and tried again later.
 
+A restart of the service (or of the frame) keeps the photo on the display until its time: the time of the last photo change is kept in `misc/schedule.json` (DEB package: `/var/lib/epiframe/schedule.json`). A photo whose time passed while the frame was off changes 10 seconds after the start. Use *Next Photo* to see the result of changed settings right away.
+
 systemd also watches the service (`Type=notify`, `WatchdogSec=120`): the service tells it every minute that it works, and stops telling it when one of its threads (scheduler, WebUI, bot, statistics, background indexing, connection check) has stopped or a photo change runs past all its time limits (the `slide_interval` plus the display time limits). systemd then restarts it (after 2 minutes at most) and the log says why (`The service is not healthy (...)`). `journalctl -u ePiframe` then shows `Watchdog timeout` and the stack of every thread of the service at that moment (where it hung). A stop of the service that takes longer than 30 seconds ends the same way (`State 'stop-sigterm' timed out. Aborting.` and the stacks), so a hung stop can be reported too.
 
-The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting. On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
+The service can also show status icons in one corner of the photo (all off by default, `[Display]` section): `busy_icon` (an hourglass while the photo changes, also after `epiframe` and `epiframe redisplay` in a terminal), `offline_icon` (a crossed Wi-Fi while the internet connection check fails; checked every minute) and `error_icon` (an exclamation mark after a failed photo change, until the next one succeeds). They are white discs with a black ring, `icons_size` pixels big, in a row from the corner `icons_position` (use another corner than the weather stamp; the configuration check warns). A change of the icons is shown with a partial refresh, which only redraws the changed pixels: Waveshare panels whose driver supports it (e.g. `epd7in5_V2`, `epd2in13_V4`, `epd4in2_V2`, `epd2in9_V3`) and HDMI. On `epd7in5_V2` only the small area around the changed icons flashes, the rest of the photo stays still. After `max_partial_refreshes` partial refreshes in a row the next icon change uses a full refresh to clear the ghosting (also after a partial refresh that failed). On panels that need it the full refresh prepares the partial one, so the fast refresh is not used there while icons are enabled (a warning is logged). Displays without the partial refresh (Pimoroni, other Waveshare panels) show the offline and error icons with the next photo only.
 
 It is possible to run the whole service, or (for test purposes) only the WebUI or the Telegram bot, in a terminal; it shows the log there too and stops with Ctrl+C:
 ```
@@ -662,6 +827,7 @@ When ePiframe is not refreshing, it's a tragedy indeed. Check the wiring of the 
 * Do a test with `epiframe test` without sending the photo to the display and read the detailed log of what is happening
 * Make sure that the photo filtering doesn't narrow too much, i.e. only one or no photos at all are left (test that in the step above)
 * Check the service: `systemctl status ePiframe`, and [restart](#service-control) it if it is not running
+* A photo that can't be converted (e.g. a damaged file) is replaced with the next one right away and, after two failures, skipped for 30 days or until its file changes. The log names it: `Skipped, it couldn't be converted`. When no photo can be converted, check the `[Image]` settings
 * Sometimes changing the color preset (`convert_option`) fixes a black screen, as some photos react strangely to the image processing
 
 If the problem still occurs, please [report a bug](https://github.com/MikeGawi/ePiframe/issues/new/choose) and attach the [support bundle](#support-bundle). Questions and ideas are welcome in [Discussions](https://github.com/MikeGawi/ePiframe/discussions).

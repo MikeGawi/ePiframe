@@ -29,6 +29,15 @@ class Background(_Option):
     WHITE = "white"
     PHOTO = "photo"
     CROP = "crop"
+    AUTO = "auto"  # crop or photo, by the shape of the photo
+
+
+class Blur(_Option):
+    """Blur of the photo background (``background_blur`` setting)."""
+
+    LIGHT = "light"
+    MEDIUM = "medium"
+    STRONG = "strong"
 
 
 class DisplayType(_Option):

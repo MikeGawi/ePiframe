@@ -5,6 +5,10 @@ background, a blurred copy of the photo or a crop for the empty area), applies
 the enhancements, reduces the colors for e-Paper (dithering presets) and writes
 the thumbnails for the WebUI and Telegram.
 
+Decoding the whole photo is expensive on a Raspberry Pi Zero (seconds, over 100 MB
+for 16 megapixels): its details are read without the pixels (``-ping``), a JPEG
+is decoded at a fraction of its size (``jpeg:size``) and turned upright in memory.
+
 Commands are argument lists (never a shell string), so paths with spaces work.
 Failures (exit code, missing tool, timeout) raise ``ImageMagickError``; 1.x
 didn't read the error output, so a failed conversion went unnoticed.
@@ -17,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from typing import Protocol, Self
 
 from epiframe.core.logs import get_logger
-from epiframe.display.options import Background, ColorMode
+from epiframe.display.options import Background, Blur, ColorMode
 from epiframe.processing.orientation import SafeMargins
 
 log = get_logger("processing")
@@ -25,11 +29,21 @@ log = get_logger("processing")
 # only the first frame of an animated GIF (or a multi-page file) is used
 FIRST_FRAME = "[0]"
 TIMEOUT = 600  # seconds; a big RAW photo takes minutes on a Raspberry Pi Zero
-THUMBNAIL_SIZE = "200x120"
+THUMBNAIL = (200, 120)
+THUMBNAIL_SIZE = f"{THUMBNAIL[0]}x{THUMBNAIL[1]}"
 ROTATIONS = (90, 270)
+# black and white e-Paper (epaper_enhance), chosen on a 7.5" panel: 1 % of the
+# darkest and of the lightest pixels become black and white, then a light sharpening
+STRETCH = ("-contrast-stretch", "1%x1%")
+SHARPEN = ("-unsharp", "0x0.8+0.8+0.02")
+AUTO_CUT = 10  # percent of the photo the automatic background may cut off
+# width (pixels) of the tiny copy that becomes the blurred background: less = blurrier
+BLUR_WIDTHS: dict[str, int] = {Blur.LIGHT: 24, Blur.MEDIUM: 14, Blur.STRONG: 8}
 TURNED = 180  # horizontal frame mounted upside down
 # EXIF orientations that need no turning ("1" = top left, "" = none)
 UPRIGHT = ("", "1", "Undefined")
+# ImageMagick's names of the EXIF orientations 5-8: width and height are swapped
+SIDEWAYS = ("LeftTop", "RightTop", "RightBottom", "LeftBottom")
 
 # e-Paper black & white presets (convert_option): color reduction arguments
 # https://legacy.imagemagick.org/Usage/quantize/
@@ -52,6 +66,11 @@ GRAY4_DITHERING: dict[str, tuple[str, ...]] = {
     "6": ("+dither", "-posterize", "4"),
 }
 DEFAULT_OPTION = "1"
+# Writes the already reduced colors as a 1-bit / palette file. ``-type`` reduces the
+# colors once more: without ``+dither`` it takes the time and the memory (a table of
+# 128 MB) of a second dithering, for the same picture.
+BILEVEL = ("+dither", "-type", "bilevel")
+PALETTE = ("+dither", "-type", "Palette")
 
 
 class ImageMagickError(RuntimeError):
@@ -74,14 +93,17 @@ class ConvertSettings:
     height: int
     option: str = DEFAULT_OPTION  # e-Paper black & white preset
     background: str = Background.WHITE
+    blur: str = Blur.LIGHT  # of the photo background
     invert: bool = False
     rotation: int = 0  # degrees, 0 = none
+    auto_orient: bool = False  # turn the photo upright by its EXIF orientation
     auto_gamma: bool = False
     auto_level: bool = False
     normalize: bool = False
     grayscale: bool = False
     brightness: int = 0
     contrast: int = 0
+    enhance: bool = False  # black & white / 4 grays: more contrast, sharper
     colors: int | None = None  # color limit (HDMI)
     bilevel: bool = True  # black & white e-Paper: dithered to two colors
     grays: bool = False  # 4-gray e-Paper: dithered to four grays
@@ -97,8 +119,10 @@ class ConvertSettings:
             height=flag("image_height"),
             option=_option(config.get("convert_option")),
             background=_background(config.get("background_color")),
+            blur=_blur(config.get("background_blur")),
             invert=bool(flag("invert_colors")),
             rotation=_rotation(config),
+            auto_orient=bool(flag("auto_orientation")),
             auto_gamma=bool(flag("auto_gamma")),
             auto_level=bool(flag("auto_level")),
             normalize=bool(flag("normalize")),
@@ -106,8 +130,9 @@ class ConvertSettings:
             brightness=flag("brightness"),
             contrast=flag("contrast"),
             colors=flag("colors_num") if hdmi and config.get("colors_num") else None,
-            bilevel=not hdmi and _color(config) == ColorMode.BW.lower(),
-            grays=not hdmi and _color(config) == ColorMode.GRAY4.lower(),
+            enhance=_enhance(config, hdmi),
+            bilevel=_shows(config, hdmi, ColorMode.BW),
+            grays=_shows(config, hdmi, ColorMode.GRAY4),
             margins=_image_margins(config),
         )
 
@@ -117,9 +142,9 @@ class ConvertSettings:
 
     @property
     def fill(self) -> str:
-        """Color of the empty area (none is left by a photo background or a crop)."""
-        filled = self.background in (Background.PHOTO, Background.CROP)
-        return Background.WHITE if filled else self.background
+        """Color of the empty area (only a color background leaves one)."""
+        colors = (Background.WHITE, Background.BLACK)
+        return self.background if self.background in colors else Background.WHITE
 
 
 def _image_margins(config: Settings) -> SafeMargins:
@@ -128,8 +153,15 @@ def _image_margins(config: Settings) -> SafeMargins:
     return SafeMargins.from_config(config).stored(_rotation(config))
 
 
-def _color(config: Settings) -> str:
-    return config.get("epaper_color").lower()
+def _shows(config: Settings, hdmi: bool, *modes: ColorMode) -> bool:
+    """Whether the display is an e-Paper in one of the color ``modes``."""
+    color = config.get("epaper_color").lower()
+    return not hdmi and color in [mode.lower() for mode in modes]
+
+
+def _enhance(config: Settings, hdmi: bool) -> bool:
+    gray = _shows(config, hdmi, ColorMode.BW, ColorMode.GRAY4)
+    return gray and bool(config.getint("epaper_enhance"))
 
 
 def _option(value: str) -> str:
@@ -140,6 +172,11 @@ def _option(value: str) -> str:
 def _background(value: str) -> str:
     value = value.strip().lower()
     return value if value in Background.values() else Background.WHITE
+
+
+def _blur(value: str) -> str:
+    value = value.strip().lower()
+    return value if value in BLUR_WIDTHS else Blur.LIGHT
 
 
 def _rotation(config: Settings) -> int:
@@ -167,30 +204,62 @@ class Thumbnails:
 # ----------------------------------------------------------------- arguments
 
 
+def _upright(settings: ConvertSettings) -> list[str]:
+    return ["-auto-orient"] if settings.auto_orient else []
+
+
+def _turned(settings: ConvertSettings) -> list[str]:
+    # one channel instead of three for the more exact scaling and the sharpening
+    gray = ["-colorspace", "Gray"] if settings.enhance else []
+    return gray + (["-rotate", str(settings.rotation)] if settings.rotation else [])
+
+
+def _covering(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
+    """Cut the middle of the photo with the proportions of the display (in percent:
+    a JPEG is decoded smaller than ``original``)."""
+    ratio = _proportions(settings, original)
+    width, height = min(100 / ratio, 100), min(100 * ratio, 100)
+    area = f"{width:.3f}%x{height:.3f}%+0+0"
+    return ["-gravity", "center", "-crop", area, "+repage"]
+
+
+def _proportions(settings: ConvertSettings, original: tuple[int, int]) -> float:
+    """The photo's width / height compared with the display's: 1 = the same, more =
+    the photo is wider."""
+    width, height = original
+    if settings.rotation in ROTATIONS:
+        width, height = height, width
+    return (width * settings.height) / (height * settings.width)
+
+
+def background_for(settings: ConvertSettings, original: tuple[int, int]) -> str:
+    """The background of the photo of the size ``original``: ``auto`` is a crop for
+    a photo that loses little of its picture, else the blurred photo."""
+    if settings.background != Background.AUTO:
+        return settings.background
+    ratio = _proportions(settings, original)
+    cut = 100 - round(100 * min(ratio, 1 / ratio))
+    return Background.CROP if cut <= AUTO_CUT else Background.PHOTO
+
+
 def _scaling(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
     """Scaling to the display size; the empty area depends on the background."""
-    width, height = settings.width, settings.height
-    if settings.background == Background.CROP:
-        return [
-            "-resize",
-            f"{settings.size}^",
-            "-gravity",
-            "Center",
-            "-extent",
-            settings.size,
-        ]
-    if settings.background != Background.PHOTO:
-        return ["-sample", settings.size]
-    # Don't use blur, it kills a Raspberry Pi Zero: sampling down and scaling up
-    # blurs the photo for the background ~10x faster.
-    aspect_ratio = original[0] / original[1]
-    background_height = max(int(width / aspect_ratio), height)
+    background = background_for(settings, original)
+    if background == Background.CROP:
+        # cut first: the parts that aren't shown don't have to be scaled
+        return [*_covering(settings, original), "-resize", f"{settings.size}!"]
+    scaled = ["-resize" if settings.enhance else "-sample", settings.size]
+    if background != Background.PHOTO:
+        return scaled
+    # Don't use blur, it kills a Raspberry Pi Zero: a tiny copy scaled up with a
+    # smooth filter looks the same, whatever the size and the shape of the photo.
+    width = BLUR_WIDTHS[settings.blur]
+    tiny = f"{width}x{max(round(width * settings.height / settings.width), 1)}"
     return [
-        *("(", "-clone", "0", "-gravity", "center", "-sample", f"x{background_height}"),
-        *("-scale", f"{round(aspect_ratio * 10.0, 2)}%"),
-        *("-resize", f"{width}x{background_height}^", "-crop", f"{width}x+0+0"),
-        *("+repage", ")", "(", "-clone", "0", "-sample", settings.size, ")"),
-        *("-delete", "0", "-gravity", "center", "-compose", "over", "-composite"),
+        *(*scaled, "(", "+clone", *_covering(settings, original)),
+        *("-scale", f"{tiny}!", "-filter", "Spline", "-resize", f"{settings.size}!"),
+        *("+filter", ")", "+swap", "-gravity", "center"),
+        *("-compose", "over", "-composite"),
     ]
 
 
@@ -202,21 +271,19 @@ def _enhancements(settings: ConvertSettings) -> list[str]:
         (settings.grayscale, ("-colorspace", "Gray")),
     )
     arguments = [argument for wanted, flag in flags if wanted for argument in flag]
-    return [
-        *arguments,
-        "-brightness-contrast",
-        f"{settings.brightness},{settings.contrast}",
-    ]
+    stretch, sharpen = (STRETCH, SHARPEN) if settings.enhance else ((), ())
+    change = f"{settings.brightness},{settings.contrast}"
+    return [*arguments, *stretch, "-brightness-contrast", change, *sharpen]
 
 
 def _colors(settings: ConvertSettings) -> tuple[list[str], list[str]]:
     """Color reduction before and after the background/extent arguments."""
     negate = ["-negate"] if settings.invert else []
     if settings.bilevel:
-        return [*DITHERING[settings.option], *negate], ["-type", "bilevel"]
+        return [*DITHERING[settings.option], *negate], [*BILEVEL]
     if settings.grays:
         reduce = ["-colorspace", "Gray", *GRAY4_DITHERING[settings.option]]
-        return [*reduce, *negate], ["-type", "Palette"]
+        return [*reduce, *negate], [*PALETTE]
     colors = ["-colors", str(settings.colors)] if settings.colors else []
     return negate, colors
 
@@ -243,6 +310,21 @@ def _thumbnails(
     return original, converted
 
 
+def decoding_arguments(settings: ConvertSettings, sideways: bool = False) -> list[str]:
+    """``convert`` arguments before the source file: decode a JPEG at the smallest
+    scale (1/2, 1/4, 1/8) that still covers the display and the thumbnail.
+
+    Other formats ignore them. The size is the one of the stored photo:
+    ``sideways`` = the EXIF orientation turns it by 90 degrees, a vertical frame
+    turns it once more.
+    """
+    width, height = settings.width, settings.height
+    if (settings.rotation in ROTATIONS) != sideways:
+        width, height = height, width
+    least = max(THUMBNAIL)  # whichever way the thumbnail is turned
+    return ["-define", f"jpeg:size={max(width, least)}x{max(height, least)}"]
+
+
 def convert_arguments(
     source: str,
     target: str,
@@ -250,8 +332,10 @@ def convert_arguments(
     original_size: tuple[int, int],
     thumbnails: Thumbnails | None = None,
 ) -> list[str]:
-    """``convert`` arguments that turn ``source`` into ``target`` (and thumbnails)."""
-    rotation = ["-rotate", str(settings.rotation)] if settings.rotation else []
+    """``convert`` arguments that turn ``source`` into ``target`` (and thumbnails).
+
+    ``original_size`` is the size of the upright photo.
+    """
     before, after = _colors(settings)
     original_thumbnail, converted_thumbnail = _thumbnails(settings, thumbnails)
     left, top, right, bottom = settings.margins.bounds(
@@ -266,8 +350,9 @@ def convert_arguments(
         else []
     )
     return [
-        *(source, "-limit", "thread", "1", *original_thumbnail, "(", "+clone"),
-        *rotation,
+        *(source, "-limit", "thread", "1", *_upright(settings)),
+        *(*original_thumbnail, "(", "+clone"),
+        *_turned(settings),
         *_scaling(visible, original_size),
         *_enhancements(settings),
         *before,
@@ -311,15 +396,22 @@ class ImageMagick:
         return result.stdout
 
     def _info(self, file: str, pattern: str, *options: str) -> str:
-        return self.run([file, *options, "-format", pattern, "info:"]).strip()
+        """Details of ``file``, read without decoding the photo (``-ping``)."""
+        arguments = ["-ping", file, *options, "-format", pattern, "info:"]
+        return self.run(arguments).strip()
+
+    def _details(self, file: str) -> tuple[int, int, str]:
+        """Width, height and the orientation's name (of the first frame)."""
+        text = self._info(file + FIRST_FRAME, "%w,%h,%[orientation]")
+        try:
+            width, height, orientation = text.split(",")
+            return int(width), int(height), orientation
+        except ValueError:
+            raise ImageMagickError(f"Unknown size of {file}: {text!r}") from None
 
     def size(self, file: str) -> tuple[int, int]:
         """Width and height (of the first frame)."""
-        text = self._info(file + FIRST_FRAME, "%w,%h")
-        try:
-            width, height = (int(value) for value in text.split(","))
-        except ValueError:
-            raise ImageMagickError(f"Unknown size of {file}: {text!r}") from None
+        width, height, _ = self._details(file)
         return width, height
 
     def image_format(self, file: str) -> str:
@@ -328,7 +420,13 @@ class ImageMagick:
 
     def comment(self, file: str) -> str:
         """Image comment (holds the interval hot word)."""
-        return self._info(file, "%c")
+        image_format, _, comment = self._info(file + FIRST_FRAME, "%m,%c").partition(
+            ","
+        )
+        if comment or image_format == "JPEG":
+            return comment
+        # a PNG comment can be stored after the pixels, which -ping doesn't reach
+        return self.run([file + FIRST_FRAME, "-format", "%c", "info:"]).strip()
 
     def orientation(self, file: str) -> str:
         """EXIF orientation (``""`` when there is none)."""
@@ -352,7 +450,10 @@ class ImageMagick:
         thumbnails: Thumbnails | None = None,
     ) -> None:
         """Convert ``source`` (first frame) to ``target`` for the display."""
+        width, height, orientation = self._details(source)
+        sideways = settings.auto_orient and orientation in SIDEWAYS
+        size = (height, width) if sideways else (width, height)
         arguments = convert_arguments(
-            source + FIRST_FRAME, target, settings, self.size(source), thumbnails
+            source + FIRST_FRAME, target, settings, size, thumbnails
         )
-        self.run(arguments)
+        self.run([*decoding_arguments(settings, sideways), *arguments])

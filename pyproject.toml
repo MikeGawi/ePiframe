@@ -21,6 +21,8 @@ dependencies = [
     "flask-wtf>=1.2",
     # Google Drive source: service account authentication (AuthorizedSession on requests).
     "google-auth[requests]>=2.40",
+    # Home Assistant: MQTT client.
+    "paho-mqtt>=2.1",
     "pillow>=11",
     "pytelegrambotapi>=4.30",
     "requests>=2.32",
@@ -56,6 +58,7 @@ Issues = "https://github.com/MikeGawi/ePiframe/issues"
 [dependency-groups]
 test = [
     "fastjsonschema>=2.22.3",
+    "gpiozero>=2.0.1", # buttons with simulated pins
     "pytest>=9",
     "pytest-cov>=7",
     "pytest-mock>=3.14",
@@ -142,7 +145,7 @@ mypy_path = "src"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["genbadge.*", "radon.*", "flask_login.*", "flask_wtf.*", "wtforms.*", "fastjsonschema.*"]
+module = ["genbadge.*", "radon.*", "flask_login.*", "flask_wtf.*", "wtforms.*", "fastjsonschema.*", "gpiozero.*"]
 ignore_missing_imports = true
 
 # ------------------------------------------------------------------------ pytest
