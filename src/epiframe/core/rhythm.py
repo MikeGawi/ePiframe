@@ -26,6 +26,9 @@ class Rhythm(Protocol):
         """When the photo shown at ``changed`` has its time (maybe out of the
         working hours)."""
 
+    def after_hold(self, end: datetime) -> datetime | None:
+        """The first photo change when the photo was on hold until ``end``."""
+
     def next(self, now: datetime) -> datetime | None:
         """The next photo change when ``now`` is out of the working hours.
         ``None``: never."""
@@ -38,6 +41,9 @@ class ByInterval:
 
     def after_photo(self, changed: datetime) -> datetime:
         return changed + self.interval
+
+    def after_hold(self, end: datetime) -> datetime:
+        return end
 
     def next(self, now: datetime) -> datetime | None:
         try:
@@ -54,6 +60,9 @@ class AtTimes:
 
     def after_photo(self, changed: datetime) -> datetime | None:
         return self._nth(changed, self.multiplier)
+
+    def after_hold(self, end: datetime) -> datetime | None:
+        return self._nth(end - timedelta(microseconds=1), 1)  # also at the end
 
     def next(self, now: datetime) -> datetime | None:
         return self._nth(now, 1)

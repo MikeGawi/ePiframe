@@ -27,6 +27,8 @@ Commands:
 /log # - Show the last lines of the log (# = how many)
 /next - Show the next photo
 /longer # - Show the current photo # times longer
+/hold # - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
+/resume - Change the photos again after a hold
 /display # - Turn the HDMI display on or off (# = on/off/toggle), show its state
 /clean - Clean the e-Paper display (black, white, the photo again)
 /restart - Restart the ePiframe service
@@ -63,6 +65,8 @@ def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
     assert names[len(COMMANDS) :] == [
         "next",
         "longer",
+        "hold",
+        "resume",
         "display",
         "clean",
         "restart",

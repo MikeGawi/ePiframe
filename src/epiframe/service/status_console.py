@@ -38,7 +38,8 @@ def published_update(now: datetime | None = None) -> str:
     published = read_published()
     if published is None:
         return UNKNOWN
-    return next_update_text(published.next_update, now or datetime.now().astimezone())
+    now = now or datetime.now().astimezone()
+    return next_update_text(published.next_update, now, held=published.held)
 
 
 def status_lines(status: Status) -> list[str]:

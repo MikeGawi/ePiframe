@@ -11,12 +11,16 @@ from epiframe.config.property import ConfigError
 from epiframe.core import pidfile, system
 from epiframe.display.hdmi import HdmiPower
 from epiframe.service.frame import (
+    HELD,
     NEVER,
     Frame,
+    Request,
     Trigger,
+    Wake,
     next_update_text,
     timestamp_text,
 )
+from epiframe.service.hold import FOREVER
 from tests.epiframe.service.conftest import MakeFrame, write_config
 
 # a Wednesday
@@ -67,6 +71,13 @@ def test_next_update_text(delta: timedelta, expected: str) -> None:
 
 def test_next_update_text_never() -> None:
     assert next_update_text(None, NOON) == NEVER
+
+
+def test_next_update_text_on_hold() -> None:
+    assert next_update_text(None, NOON, held=True) == HELD
+    assert next_update_text(NOON + timedelta(hours=2), NOON, held=True) == (
+        "at 14:00:00 (on hold)\nin 2 hours 0 mins 0 secs"
+    )
 
 
 # ------------------------------------------------------------- configuration
@@ -265,30 +276,46 @@ def test_schedule_next_never(make_frame: MakeFrame) -> None:
     assert frame.next_update_text(NOON) == NEVER
 
 
-def test_resume(frame: Frame, tmp_path: Path) -> None:
+def test_restore(frame: Frame, tmp_path: Path) -> None:
     frame.timetable.photo_changed(NOON)
     (tmp_path / "time").write_text("3")
     (tmp_path / "photo.bmp").write_bytes(b"BM")
     frame.timetable.changed = None
 
-    assert frame.resume() is True
+    assert frame.restore() is True
 
     assert frame.timetable.changed == NOON
     assert frame.multiplier.read() == 3  # the photo stays as long as it should
 
 
 @pytest.mark.parametrize("changed", [True, False])
-def test_resume_without_a_photo(frame: Frame, tmp_path: Path, changed: bool) -> None:
+def test_restore_without_a_photo(frame: Frame, tmp_path: Path, changed: bool) -> None:
     if changed:  # but the converted photo is gone
         frame.timetable.photo_changed(NOON)
     else:
         (tmp_path / "photo.bmp").write_bytes(b"BM")
     (tmp_path / "time").write_text("3")
 
-    assert frame.resume() is False
+    assert frame.restore() is False
 
     assert frame.timetable.changed is None
     assert frame.multiplier.read() == 0
+
+
+def test_hold_and_release(frame: Frame, triggers: list[Request]) -> None:
+    frame.timetable.photo_changed(NOON)
+    states = [frame.held]
+
+    frame.hold(FOREVER)
+    frame.schedule_next(NOON)
+
+    states.append(frame.held)
+    assert frame.next_update_text(NOON) == HELD
+    frame.release()
+    frame.schedule_next()
+    assert [*states, frame.held] == [False, True, False]
+    assert frame.next_update is not None  # the photo's time has passed
+    assert triggers == [Wake.CHECK] * 2  # at once, not within a minute
 
 
 def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:

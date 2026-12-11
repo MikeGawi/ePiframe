@@ -30,6 +30,7 @@
    * [Configuration](#configuration)
       * [Display](#display)
       * [Times of the photo changes](#times-of-the-photo-changes)
+      * [Hold the photo](#hold-the-photo)
       * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
@@ -359,6 +360,8 @@ stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
+hold - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
+resume - Change the photos again after a hold
 display - Turn the HDMI display on or off (# = on/off/toggle), show its state
 clean - Clean the e-Paper display (black, white, the photo again)
 restart - Restart the ePiframe service
@@ -498,6 +501,7 @@ to write in YAML.
 | CPU temperature, Used memory | Read once a minute |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
 | Clean Display | A button, only for an e-Paper display (`control`) |
 | Display | A switch, only for an HDMI display (`control`) |
 | Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
@@ -529,7 +533,8 @@ and choose what each button does. Changes of this section are used within a minu
 | `button_d`, `button_d_pin` | empty (not used), `24` | |
 
 * A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
-  `longer 2`, `display toggle` (turns an HDMI display on and off), `interval 30m`, `weather off`, `restart`,
+  `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
+  display on and off), `interval 30m`, `weather off`, `restart`,
   `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
 * `restart`, `reboot`, `poweroff` and `storage` need the button held for 3 seconds, so nobody does it by accident
 * The pins are BCM numbers (GPIO 5 is pin 29 of the header, the ground is next to it on pin 30)
@@ -667,6 +672,15 @@ By default the photo changes `slide_interval` seconds after the last change (`[D
 | *(empty)* | Every `slide_interval` |
 
 Times out of the [working hours](#working-hours) are skipped; there must be at least 3 minutes between two times. A photo [shown longer](#configuration) stays for that many of the times. A change missed because the frame was off is made after its start, a failed one is tried again after `slide_interval`. *Next Photo* doesn't move the fixed times.
+
+### Hold the photo
+
+*Hold Photo* keeps the current photo on the display: until *Resume*, or for a time. It is on the *Tools* page of the WebUI, in the Telegram bot (`/hold`, `/hold 2h`, `/hold 3d`, `/hold 18:00`, `/hold tomorrow`, `/resume`), in the API, a switch in [Home Assistant](#home-assistant) and can be put on a [button](#buttons-on-the-frame) (`button_c=hold toggle`).
+
+* No scheduled photo change happens meanwhile (also no e-Paper refresh, e.g. during holidays). *Next Photo* still works: the new photo is then on hold instead
+* A restart or a power cut doesn't end the hold. The working hours and the nightly cleaning work as usual
+* After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
+* *Next update* in the status bar says *on hold*
 
 ### Working hours
 

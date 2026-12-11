@@ -352,7 +352,7 @@ def test_busy_until_the_display_shows_the_photo(
     seen: list[tuple[str, bool]] = []
     published: list[bool] = []
     monkeypatch.setattr(
-        daemon, "publish", lambda when, busy=False: published.append(busy)
+        daemon, "publish", lambda when, busy=False, held=False: published.append(busy)
     )
 
     def run(*args: object) -> int:
@@ -377,7 +377,7 @@ def test_not_busy_after_a_failed_update(
     service = make_service()
     published: list[bool] = []
     monkeypatch.setattr(
-        daemon, "publish", lambda when, busy=False: published.append(busy)
+        daemon, "publish", lambda when, busy=False, held=False: published.append(busy)
     )
     refresher.run.side_effect = OSError("can't start")
 

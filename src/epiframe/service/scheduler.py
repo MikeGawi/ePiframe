@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
 from epiframe.core.logs import get_logger
-from epiframe.service.frame import Care, Frame, Trigger, timestamp_text
+from epiframe.service.frame import Care, Frame, Request, Trigger, Wake, timestamp_text
 from epiframe.service.published import publish
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
@@ -38,6 +38,7 @@ STARTING = PREFIX + "Starting ePiframe script"
 SLEEPING = PREFIX + "Off hours - sleeping"
 RESUMED = PREFIX + "The photo on the display stays until its time"
 NEXT = PREFIX + "Next update scheduled at {}"
+ON_HOLD = PREFIX + "The photo is on hold until it is resumed"
 NO_NEXT = PREFIX + "No next update scheduled (check start_times and change_times)"
 
 log = get_logger("service")
@@ -74,6 +75,7 @@ class PhotoScheduler:
         self._wake = threading.Condition()
         self._trigger: Trigger | None = None
         self._care: Care | None = None
+        self._check = False  # the timetable changed
         self._stopped = False
         self._sleep_checks = 0
         # the photo of the previous run may be missing on the (HDMI) screen
@@ -83,11 +85,15 @@ class PhotoScheduler:
 
     # ----------------------------------------------------- from other threads
 
-    def trigger(self, trigger: Trigger | Care) -> None:
-        """Change the photo or care for the panel now (the frame's ``on_trigger``)."""
-        log.info(TRIGGERED)
+    def trigger(self, trigger: Request) -> None:
+        """Change the photo, care for the display or check the timetable now (the
+        frame's ``on_trigger``)."""
+        if trigger is not Wake.CHECK:
+            log.info(TRIGGERED)
         with self._wake:
-            if isinstance(trigger, Trigger):
+            if isinstance(trigger, Wake):
+                self._check = True
+            elif isinstance(trigger, Trigger):
                 self._trigger = trigger
             elif self._care is not Care.STORAGE:  # nothing replaces a power off
                 self._care = trigger
@@ -113,7 +119,7 @@ class PhotoScheduler:
         """Go on with the photo of the previous run, or plan the first change."""
         now = now or _now()
         if self.scheduled:
-            self._show_again = self.frame.resume()
+            self._show_again = self.frame.restore()
             self.frame.timetable.wait(now, timedelta(seconds=INITIAL_DELAY))
         self.announce(now)
         if self._show_again:
@@ -160,16 +166,18 @@ class PhotoScheduler:
         the WebUI and ``epiframe status``."""
         if self.scheduled:
             self.frame.schedule_next(now)
-        publish(self.frame.next_update)
+        publish(self.frame.next_update, held=self.frame.held)
 
     def wait(self, timeout: float | None) -> tuple[bool, Trigger | None]:
         """Wait ``timeout`` seconds (``None``: no limit) for a trigger or the stop."""
         with self._wake:
-            self._wake.wait_for(
-                lambda: self._stopped or bool(self._trigger or self._care), timeout
-            )
+            self._wake.wait_for(lambda: self._stopped or self._asked(), timeout)
             trigger, self._trigger = self._trigger, None
+            self._check = False
             return self._stopped, trigger
+
+    def _asked(self) -> bool:
+        return self._check or bool(self._trigger or self._care)
 
     def safe_task(self, trigger: Trigger | None = None) -> None:
         try:
@@ -250,4 +258,5 @@ class PhotoScheduler:
 
     def log_next(self) -> None:
         when = self.frame.next_update
-        log.info(NEXT.format(timestamp_text(when)) if when else NO_NEXT)
+        never = ON_HOLD if self.frame.held else NO_NEXT
+        log.info(NEXT.format(timestamp_text(when)) if when else never)

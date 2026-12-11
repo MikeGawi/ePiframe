@@ -4,8 +4,14 @@
 {% macro command_form(command) -%}
 <form class="input-group" id="{{ command.name }}" hx-get="{{ url_for('action', action=command.name) }}" hx-swap="none"
 	data-done="{{ command.button.label }}: requested.">
+	{% if command.argument.choices %}
+	<select class="form-select" name="argument" aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}">
+		{% for value, label in command.argument.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+	</select>
+	{% else %}
 	<input class="form-control" type="number" min="1" step="1" value="2" required name="argument"
 		aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}"/>
+	{% endif %}
 	<button class="btn btn-primary d-flex align-items-center justify-content-center" type="submit">
 		<i class="{{ command.button.icon }} me-2"></i>{{ command.button.label }}
 	</button>

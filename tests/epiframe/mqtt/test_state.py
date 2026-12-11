@@ -51,6 +51,7 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
     assert following.utcoffset() is not None  # Home Assistant needs the zone
     assert state == {
         "state": "Idle",
+        "hold": "off",
         "photos": 0,
         "temperature": 48.3,
         "memory": 37,
@@ -70,6 +71,7 @@ def test_nothing_known(
 
     assert FrameState(frame).read() == {
         "state": "Idle",
+        "hold": "off",
         "next_update": None,
         "photo_changed": None,
         "photos": None,

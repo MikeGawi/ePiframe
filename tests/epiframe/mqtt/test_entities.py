@@ -54,6 +54,7 @@ def test_control(make_mqtt_frame: MakeFrame) -> None:
         *PANEL,
         "button/next",
         "button/longer",
+        "switch/hold",
         "button/clean",
     ]
 
@@ -65,6 +66,7 @@ def test_admin_with_hdmi_and_the_photo(make_mqtt_frame: MakeFrame) -> None:
         *SENSORS,
         "button/next",
         "button/longer",
+        "switch/hold",
         "switch/display",
         "button/restart",
         "button/reboot",
@@ -124,6 +126,7 @@ def test_payloads(make_mqtt_frame: MakeFrame) -> None:
         payload_off="off",
         value_template="{{ value_json.display }}",
     )
+    has("switch/hold", name="Hold Photo", command_topic="epiframe/abc/command/hold")
     has("number/interval", command_template="{{ value | int }}m", min=3)
     has("image/photo", image_topic="epiframe/abc/photo", content_type="image/jpeg")
 

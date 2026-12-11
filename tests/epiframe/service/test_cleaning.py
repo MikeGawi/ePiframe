@@ -5,7 +5,7 @@ import pytest
 from epiframe.config import paths
 from epiframe.display.controller import DisplayState, StateFile
 from epiframe.service.cleaning import NightlyCleaning
-from epiframe.service.frame import Care, Trigger
+from epiframe.service.frame import Care, Request
 from tests.epiframe.service.conftest import MakeFrame
 
 ON = {"nightly_cleaning": "1", "nightly_cleaning_time": "03:00"}
@@ -15,7 +15,7 @@ def at(clock: str, day: int = 11) -> datetime:
     return datetime.strptime(f"2026-12-{day} {clock}", "%Y-%m-%d %H:%M")
 
 
-def test_once_a_day(make_frame: MakeFrame, triggers: list[Trigger | Care]) -> None:
+def test_once_a_day(make_frame: MakeFrame, triggers: list[Request]) -> None:
     cleaning = NightlyCleaning(make_frame(**ON))
 
     for moment in (at("02:59"), at("03:00"), at("03:01"), at("12:00")):
@@ -30,7 +30,7 @@ def test_once_a_day(make_frame: MakeFrame, triggers: list[Trigger | Care]) -> No
     ("clock", "asked"), [("03:59", True), ("04:00", False), ("14:00", False)]
 )
 def test_not_long_after_its_time(
-    clock: str, asked: bool, make_frame: MakeFrame, triggers: list[Trigger | Care]
+    clock: str, asked: bool, make_frame: MakeFrame, triggers: list[Request]
 ) -> None:
     # the frame was turned on later, or its clock was wrong until now
     NightlyCleaning(make_frame(**ON)).check(at(clock))
@@ -40,7 +40,7 @@ def test_not_long_after_its_time(
 
 @pytest.mark.parametrize(("cleaned", "asked"), [("02:30", True), ("03:01", False)])
 def test_cleaned_before_a_restart_of_the_service(
-    cleaned: str, asked: bool, make_frame: MakeFrame, triggers: list[Trigger | Care]
+    cleaned: str, asked: bool, make_frame: MakeFrame, triggers: list[Request]
 ) -> None:
     state = DisplayState(cleaned=int(at(cleaned).timestamp()))
     StateFile(paths.DISPLAY_STATE_FILE).save(state)
@@ -52,7 +52,7 @@ def test_cleaned_before_a_restart_of_the_service(
 
 @pytest.mark.parametrize("entries", [{}, ON | {"display_type": "HDMI"}])
 def test_off(
-    entries: dict[str, str], make_frame: MakeFrame, triggers: list[Trigger | Care]
+    entries: dict[str, str], make_frame: MakeFrame, triggers: list[Request]
 ) -> None:
     NightlyCleaning(make_frame(**entries)).check(at("03:00"))
 

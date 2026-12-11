@@ -9,11 +9,13 @@ import pytest
 
 from epiframe.config import paths
 from epiframe.service import scheduler as scheduler_module
-from epiframe.service.frame import Care, Frame, Trigger, timestamp_text
+from epiframe.service.frame import Care, Frame, Trigger, Wake, timestamp_text
+from epiframe.service.hold import FOREVER
 from epiframe.service.published import read_published
 from epiframe.service.scheduler import (
     CHECK,
     NO_NEXT,
+    ON_HOLD,
     RESUMED,
     SLEEP_NOTICE_EVERY,
     SLEEPING,
@@ -570,3 +572,43 @@ def test_care_error_is_logged(
     assert scheduler.care() is True
 
     assert "Error cleaning the display: broken" in caplog.text
+
+
+# ------------------------------------------------------------------------ hold
+
+
+def test_hold_stops_the_changes_until_it_is_resumed(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    frame = scheduler.frame
+    frame.on_trigger = scheduler.trigger
+    frame.timetable.changed = datetime.now().astimezone() - timedelta(hours=1)
+
+    frame.hold(FOREVER)
+    assert scheduler.wait(None) == (False, None)
+    scheduler.turn(None)
+
+    assert starts == []
+    assert frame.next_update is None
+    assert scheduler.wait(0) == (False, None)
+    scheduler.task(Trigger.NEXT_PHOTO)  # asked for: shown, on hold too
+    assert starts == [("prepare",)]
+    assert frame.held is True
+    assert messages(caplog)[-1] == ON_HOLD
+
+    frame.timetable.changed = datetime.now().astimezone() - timedelta(hours=1)
+    frame.release()
+    scheduler.turn(scheduler.wait(None)[1])
+    assert starts == [("prepare",)] * 2
+    assert TRIGGERED not in messages(caplog)  # nobody asked for a photo change
+
+
+def test_check_wakes_the_scheduler_once(make_scheduler: MakeScheduler) -> None:
+    scheduler = make_scheduler()
+
+    scheduler.trigger(Wake.CHECK)
+
+    assert scheduler._asked() is True
+    scheduler.wait(None)
+    assert scheduler._asked() is False

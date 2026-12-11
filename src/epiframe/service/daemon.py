@@ -86,7 +86,7 @@ from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
-from epiframe.service.frame import Care, Frame, Trigger
+from epiframe.service.frame import Care, Frame, Request
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -205,10 +205,14 @@ class Service:
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
-    def trigger(self, trigger: Trigger | Care) -> None:
+    def trigger(self, trigger: Request) -> None:
         self.scheduler.trigger(trigger)
 
     # ------------------------------------------------------------ photo change
+
+    def publish(self, *, busy: bool = False) -> None:
+        """Tell ``epiframe status`` the state of the frame."""
+        publish(self.frame.next_update, busy=busy, held=self.frame.held)
 
     def start_update(self, arguments: Sequence[str]) -> bool:
         """Run the update (``epiframe prepare``) with ``arguments`` and show the
@@ -219,13 +223,13 @@ class Service:
         self.update_deadline = self.update_started + interval + UPDATE_EXTRA
         # busy for the WebUI, the bot and epiframe status until the display shows it
         with self.frame.changing():
-            publish(self.frame.next_update, busy=True)
+            self.publish(busy=True)
             try:
                 self.icons(on=(Icon.BUSY,))
                 return self.updated(self.refresher.run(arguments, interval))
             finally:
                 self.update_deadline = None
-                publish(self.frame.next_update)
+                self.publish()
 
     def take_care(self, care: Care) -> bool:
         """Show the photo again, clean the e-Paper panel, or leave it white and
@@ -233,7 +237,7 @@ class Service:
         panel it stays on."""
         self.update_deadline = time.monotonic() + CARE_LIMIT
         with self.frame.changing():
-            publish(self.frame.next_update, busy=True)
+            self.publish(busy=True)
             try:
                 self.care(care)
             except Exception as error:  # a vendor driver must not end the service
@@ -242,7 +246,7 @@ class Service:
                 return False
             finally:
                 self.update_deadline = None
-                publish(self.frame.next_update)
+                self.publish()
         if care is not Care.STORAGE:
             return False
         log.info(STORED)

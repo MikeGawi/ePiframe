@@ -154,6 +154,9 @@ HDMI:
       photo comes within a minute or two
 - [ ] `change_times` with a time in a few minutes: the photo changes then, also after a restart in between; switched off
       over the time: it changes after the start; `/times off` goes back to the interval
+- [ ] Hold Photo on the Tools page for 1 hour and *until resumed*: the status bar says *on hold*, the photo stays, also
+      after a restart; *Next Photo* works; *Resume* changes an overdue photo at once. The switch in Home Assistant,
+      `/hold 2h` and a button with `hold toggle` do the same
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then;
       a stop after midnight (`/sleep 1 7`) works until 1:00;
       `start_times` with `sunrise` and a set `lat` / `lon`: the next start in `epiframe status` is the local sunrise

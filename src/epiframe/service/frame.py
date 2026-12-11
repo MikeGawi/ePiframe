@@ -39,6 +39,8 @@ BUSY = "Busy"
 IDLE = "Idle"
 NEVER = "never (check start_times, stop_times and change_times)"
 CHANGING = "now (changing the photo)"
+HELD = "on hold (until it is resumed)"
+ON_HOLD = " (on hold)"
 
 
 class Trigger(Enum):
@@ -62,7 +64,14 @@ class Care(Enum):
     STORAGE = "storage"  # leave the panel white and power off
 
 
-TriggerHandler = Callable[[Trigger | Care], None]
+class Wake(Enum):
+    """The scheduler looks at the timetable now (not only once a minute)."""
+
+    CHECK = "check"
+
+
+Request = Trigger | Care | Wake
+TriggerHandler = Callable[[Request], None]
 
 
 def _now() -> datetime:
@@ -82,16 +91,19 @@ def _period_text(delta: timedelta) -> str:
     return " ".join(["in", *parts, f"{minutes} mins {seconds} secs"])
 
 
-def next_update_text(when: datetime | None, now: datetime) -> str:
+def next_update_text(
+    when: datetime | None, now: datetime, *, held: bool = False
+) -> str:
     """``at 12:00:00`` (another day: ``2026-11-25 at 12:00:00``) and, on a second
     line, ``in 1 hours 5 mins 0 secs`` (as 1.x); :data:`CHANGING` once the time
     has come (the next time is set when the photo change has ended, which takes
-    about a minute on a Pi Zero)."""
+    about a minute on a Pi Zero). ``held``: the photo is on hold."""
     if when is None:
-        return NEVER
+        return HELD if held else NEVER
     same_day = local(when).date() == local(now).date()
     time = when.strftime("at %H:%M:%S") if same_day else timestamp_text(when)
-    return f"{time}\n{_period_text(when - now) if when > now else CHANGING}"
+    period = _period_text(when - now) if when > now else CHANGING
+    return f"{time}{ON_HOLD * held}\n{period}"
 
 
 class Frame:
@@ -276,7 +288,7 @@ class Frame:
         """Whether ``now`` is within the working hours."""
         return self.schedule.is_active(local(now or _now()))
 
-    def resume(self) -> bool:
+    def restore(self) -> bool:
         """Go on with the photo of the previous run of the service; return whether
         there is one (otherwise the photo changes right away)."""
         self.timetable.load()
@@ -304,7 +316,25 @@ class Frame:
         )
 
     def next_update_text(self, now: datetime | None = None) -> str:
-        return next_update_text(self.next_update, now or _now())
+        now = now or _now()
+        held = self.timetable.held(now)
+        return next_update_text(self.next_update, now, held=held)
+
+    @property
+    def held(self) -> bool:
+        """Whether the photo is on hold (no scheduled photo changes)."""
+        return self.timetable.held(_now())
+
+    def hold(self, until: datetime) -> None:
+        """Keep the photo ``until`` then (``hold.FOREVER``: until :meth:`release`);
+        a photo asked for is shown and is on hold instead."""
+        self.timetable.hold(until)
+        self.on_trigger(Wake.CHECK)
+
+    def release(self) -> None:
+        """End the hold: a photo whose time has passed changes right away."""
+        self.timetable.release(_now())
+        self.on_trigger(Wake.CHECK)
 
     def next_photo(self) -> None:
         self._trigger(Trigger.NEXT_PHOTO)

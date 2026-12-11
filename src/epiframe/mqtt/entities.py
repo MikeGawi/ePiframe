@@ -2,8 +2,8 @@
 
 :func:`announcements` makes one retained message per entity: sensors that read
 the state message (:mod:`epiframe.mqtt.state`), a button for every command with
-a WebUI button that ``mqtt_level`` allows (also those of plugins), a switch for
-an HDMI display, the interval and the displayed photo (``mqtt_photo``).
+a WebUI button that ``mqtt_level`` allows (also those of plugins), switches for
+the hold and an HDMI display, the interval and the displayed photo (``mqtt_photo``).
 """
 
 import json
@@ -24,6 +24,8 @@ ON, OFF = "on", "off"
 # commands that aren't buttons; also the names of their state values
 DISPLAY = "display"
 INTERVAL = "interval"
+HOLD = "hold"
+RESUME = "resume"  # the hold switch does it
 LONGEST_INTERVAL = 7 * 24 * 60  # minutes; the shortest one is SHORTEST_INTERVAL
 SHORTEST_INTERVAL = 3
 SITE = "https://github.com/MikeGawi/ePiframe"
@@ -36,6 +38,10 @@ ICONS = {
     "poweroff": "mdi:power",
     "clean": "mdi:broom",
     "storage": "mdi:package-variant",
+}
+SWITCHES = {
+    DISPLAY: ("Display", "mdi:monitor"),
+    HOLD: ("Hold Photo", "mdi:pause-circle"),
 }
 RESTARTS = ("restart", "reboot")
 # allowed in a discovery topic (the id of a plugin's action may be anything)
@@ -131,8 +137,8 @@ def _wanted(command: Command, config: ValueSource) -> bool:
         return is_hdmi(config)
     if command.name == "longer":  # refused when it is off
         return bool(config.getint("interval_mult"))
-    if command.name == INTERVAL:
-        return True
+    if command.name in {INTERVAL, RESUME}:
+        return command.name == INTERVAL
     return command.button is not None and KEY.fullmatch(command.name) is not None
 
 
@@ -158,15 +164,16 @@ def _button(command: Command, topics: Topics) -> Payload:
     return payload
 
 
-def _switch(topics: Topics) -> Payload:
+def _switch(command: str, topics: Topics) -> Payload:
+    name, icon = SWITCHES[command]
     return {
-        "name": "Display",
-        "icon": "mdi:monitor",
-        "command_topic": topics.command(DISPLAY),
+        "name": name,
+        "icon": icon,
+        "command_topic": topics.command(command),
         "payload_on": ON,
         "payload_off": OFF,
         "state_topic": topics.state,
-        "value_template": f"{{{{ value_json.{DISPLAY} }}}}",
+        "value_template": f"{{{{ value_json.{command} }}}}",
     }
 
 
@@ -194,8 +201,8 @@ def sensors(config: ValueSource) -> tuple[Sensor, ...]:
 
 def _control(command: Command, topics: Topics) -> tuple[str, Payload]:
     """The platform and the payload of the entity that runs ``command``."""
-    if command.name == DISPLAY:
-        return "switch", _switch(topics)
+    if command.name in SWITCHES:
+        return "switch", _switch(command.name, topics)
     if command.name == INTERVAL:
         return "number", _number(topics)
     return "button", _button(command, topics)

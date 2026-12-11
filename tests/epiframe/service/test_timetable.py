@@ -5,6 +5,7 @@ import pytest
 
 from epiframe.core.rhythm import AtTimes, ByInterval, parse_times
 from epiframe.core.schedule import WeeklySchedule
+from epiframe.service.hold import FOREVER
 from epiframe.service.timetable import Timetable
 
 # Wednesday
@@ -41,7 +42,16 @@ def test_forget(timetable: Timetable) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", [None, "", "[]", "{}", '{"changed": "x"}', '{"changed": 1e99}']
+    "text",
+    [
+        None,
+        "",
+        "[]",
+        "{}",
+        '{"changed": "x"}',
+        '{"changed": 1e99}',
+        '{"changed": 1, "held_until": "x"}',
+    ],
 )
 def test_no_or_damaged_file(timetable: Timetable, text: str | None) -> None:
     if text is not None:
@@ -143,3 +153,61 @@ def test_no_time_within_the_working_hours(timetable: Timetable) -> None:
     timetable.changed = NOON
 
     assert timetable.following(NOON, AtTimes(parse_times("5:00"), DAILY), DAILY) is None
+
+
+# ------------------------------------------------------------------------ hold
+
+
+@pytest.mark.parametrize("until", [NOON + 2 * HOUR, FOREVER])
+def test_hold_is_kept(timetable: Timetable, until: datetime) -> None:
+    timetable.photo_changed(NOON)
+    timetable.hold(until)
+
+    another = Timetable(timetable.path)
+    another.load()
+
+    assert (another.changed, another.held_until) == (NOON, until)
+    assert another.held(NOON + HOUR) is True
+
+
+def test_hold_for_a_time(timetable: Timetable) -> None:
+    timetable.photo_changed(NOON)
+    timetable.hold(NOON + 2 * HOUR)
+
+    following = timetable.following(NOON + HOUR, RHYTHM, DAILY)
+    assert following == NOON + 2 * HOUR
+    assert timetable.held(NOON + 2 * HOUR) is False
+    # a photo asked for meanwhile is on hold too, then it has its own time
+    timetable.photo_changed(NOON + 1.9 * HOUR)
+    following = timetable.following(NOON + 1.9 * HOUR, RHYTHM, DAILY)
+    assert following == NOON + 1.9 * HOUR + INTERVAL
+
+
+def test_hold_until_it_is_resumed(timetable: Timetable) -> None:
+    timetable.photo_changed(NOON)
+    timetable.hold(FOREVER)
+    assert timetable.following(NOON + 5 * HOUR, RHYTHM, DAILY) is None
+
+    timetable.release(NOON + 5 * HOUR)
+
+    assert timetable.held(NOON + 5 * HOUR) is False
+    following = timetable.following(NOON + 5 * HOUR, RHYTHM, DAILY)
+    assert following == NOON + 5 * HOUR  # now
+    timetable.release(NOON + 6 * HOUR)  # nothing to end
+    assert timetable.held_until == NOON + 5 * HOUR
+
+
+def test_hold_with_fixed_times(timetable: Timetable) -> None:
+    rhythm = AtTimes(parse_times("9:00,14:00,18:00"), DAILY)
+    timetable.photo_changed(NOON)
+
+    timetable.hold(NOON + 3 * HOUR)  # the change of 14:00 is dropped, not late
+    assert timetable.following(NOON, rhythm, DAILY) == NOON + 6 * HOUR
+    timetable.hold(NOON + 6 * HOUR)
+    assert timetable.following(NOON, rhythm, DAILY) == NOON + 6 * HOUR
+
+
+def test_first_photo_is_shown_on_hold_too(timetable: Timetable) -> None:
+    timetable.hold(FOREVER)
+
+    assert timetable.following(NOON, RHYTHM, DAILY) == NOON
