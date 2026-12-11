@@ -259,6 +259,7 @@ def test_auto_orientation(frame: Frame) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     with Image.open(frame.directory / "origphoto.jpg") as original:
         assert original.size == (64, 48)  # the original file stays as it is
+    assert "Times: getting " in result.stdout
     with Image.open(frame.directory / "photo.bmp") as photo:
         black = photo.convert("L").point(lambda value: 255 - value)
         left, top, right, bottom = black.getbbox() or (0, 0, 0, 0)

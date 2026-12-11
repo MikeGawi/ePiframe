@@ -135,7 +135,10 @@ The ePiframe service gathers statistics when `[Web interface]->show_stats` is en
 seconds and kept for a day; averages are kept for 10 minutes (a week), hours (a month) and days (a year).
 
 Metrics: `load1`, `load5`, `load15` (system load), `cpu` (%), `memory_total`, `memory_used`, `swap_total`,
-`swap_used` (MiB), `temperature` (configured units), `disk` (usage of the disk with the statistics database, %).
+`swap_used` (MiB), `temperature` (configured units), `disk` (usage of the disk with the statistics database, %) and the times of a photo
+change (s): `photo_getting` (reading the photo sources and getting the photo), `photo_conversion`, `photo_display` and
+`photo_total` (from the start of the change to the end of the display refresh). A sample has these times only after a
+photo change (`null` in the others).
 
 The answer has the `period`, `step` (seconds between the points), `time` (Unix times of the points) and `metrics`
 (`name`, `label`, `unit` and `values`: one value per point, `null` where nothing was measured).

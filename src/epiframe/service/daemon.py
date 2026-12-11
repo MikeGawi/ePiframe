@@ -55,6 +55,7 @@ import signal
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -93,7 +94,7 @@ from epiframe.service.watchdog import (
     notify,
     watchdog_interval,
 )
-from epiframe.stats.metrics import SAMPLE_INTERVAL, Sampler
+from epiframe.stats.metrics import SAMPLE_INTERVAL, Sample, Sampler, photo_sample
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, Sources, drive_source
@@ -177,6 +178,9 @@ class Service:
         self.recovery = NetworkRecovery(self.stopping.wait)
         self.releases = ReleaseCheck()
         self.notifier = Notifier(self.frame)
+        # the times of the last photo change, until the next statistics sample
+        self.photo_times: deque[Sample] = deque(maxlen=1)
+        self.update_started = time.monotonic()
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
@@ -189,7 +193,8 @@ class Service:
         """Run the update (``epiframe prepare``) with ``arguments`` and show the
         photo; an update that hangs is stopped after the slide interval."""
         interval = self.frame.slide_interval
-        self.update_deadline = time.monotonic() + interval + UPDATE_EXTRA
+        self.update_started = time.monotonic()
+        self.update_deadline = self.update_started + interval + UPDATE_EXTRA
         # busy for the WebUI, the bot and epiframe status until the display shows it
         with self.frame.changing():
             publish(self.frame.next_update, busy=True)
@@ -212,13 +217,23 @@ class Service:
             log.error("Error sending photo to display: no converted photo!")
             self.failed("no converted photo")
             return
+        started = time.monotonic()
         try:
             self.display.show(photo)  # ends the busy icon and the error
         except Exception as error:  # a vendor driver must not end the service
             log.error(f"Error sending photo to display: {error}")
             self.failed(f"the display: {error}")
             return
+        self.measured(time.monotonic() - started)
         self.notifier.resolved(Kind.PHOTO)
+
+    def measured(self, display: float) -> None:
+        """Keep the times of the finished photo change, with the seconds of the
+        ``display``, for the statistics (not for a calibration pattern)."""
+        times = self.refresher.times
+        if times:
+            total = time.monotonic() - self.update_started
+            self.photo_times.append(photo_sample(times, display, total))
 
     def failed(self, problem: str) -> None:
         self.icons(on=(Icon.ERROR,), off=(Icon.BUSY,))
@@ -479,7 +494,7 @@ class Service:
     def _sample(self, recorder: Recorder) -> None:
         self.frame.refresh()
         if self.frame.web_enabled and self.frame.stats_enabled:
-            recorder.record()
+            recorder.record(self.photo_times.pop() if self.photo_times else {})
 
     @staticmethod
     def _safe_stats(action: Callable[[], None]) -> None:
