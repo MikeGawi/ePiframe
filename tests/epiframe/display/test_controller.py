@@ -615,6 +615,13 @@ def test_failed_partial_refresh(
     assert not state_file.with_name("display_next.png").exists()
     assert StateFile(state_file).read().shown == set()
 
+    # the panel may differ from the kept image now: the next change is a full one
+    partial_display.reset_mock(side_effect=True)
+    controller.change_icons(on=[Icon.BUSY])
+    partial_display.show.assert_called_once()
+    partial_display.show_partial.assert_not_called()
+    assert StateFile(state_file).read().partial_refreshes == 0
+
 
 # ---------------------------------------------------- cleaning and the counters
 

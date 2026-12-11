@@ -70,7 +70,8 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
 - [ ] Status icons with the partial refresh (`busy_icon`, `offline_icon`, `error_icon` = 1): the hourglass
       during a change; the crossed Wi-Fi with the network down (e.g. `sudo ip link set wlan0 down` for a few
       minutes); the exclamation mark after a failed change (e.g. an empty photo folder) and gone after the next
-      good one; a full refresh after `max_partial_refreshes`
+      good one; a full refresh after `max_partial_refreshes`. On `epd7in5_V2` only the corner of the icons flashes;
+      no gray traces stay where an icon was; also on a vertical frame and in another corner (`icons_position`)
 - [ ] 4 grays (`epaper_color=4 grays`, a panel with the 4-gray mode)
 - [ ] A color panel, if available (e.g. 7 colors)
 - [ ] *Clean Display* (Tools): black, white, the same photo again, with its status icons; the photo time doesn't move
