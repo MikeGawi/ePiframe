@@ -8,6 +8,8 @@ Without them the 1.x layout is used: ``config.cfg`` in the ePiframe directory,
 ``misc/users.db`` and ``misc/secret.key`` (the WebUI session key),
 ``misc/display.lock`` (taken by whoever drives the display) and
 ``misc/display.json`` (refresh counter), see :mod:`epiframe.display.controller`,
+``misc/schedule.json`` (the last photo change), see
+:mod:`epiframe.service.timetable`,
 ``misc/service.running`` (there while the service runs) and ``misc/unclean.json``
 (its last unclean stop), see :mod:`epiframe.service.unclean`, and
 ``misc/release.json`` (the newest release found), see
@@ -58,6 +60,7 @@ USERS_DB_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "users.db")
 SECRET_KEY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "secret.key")
 DISPLAY_LOCK_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.lock")
 DISPLAY_STATE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.json")
+SCHEDULE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "schedule.json")
 SERVICE_MARKER_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "service.running")
 UNCLEAN_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "unclean.json")
 RELEASE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "release.json")

@@ -31,6 +31,11 @@
 	let plot = null;
 	let request = 0; // only the answer to the last request is drawn
 
+	// the times of the photo changes: single points (one per change), not samples
+	function single(data) {
+		return data.metrics.every(function (metric) { return metric.name.startsWith("photo_"); });
+	}
+
 	function css(name) {
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	}
@@ -90,7 +95,7 @@
 					label: metric.label,
 					stroke: css("--epf-chart-" + (index + 1)),
 					width: 2,
-					points: {show: false},
+					points: {show: single(data), size: 6, fill: css("--epf-chart-" + (index + 1))},
 					value: function (self, value) { return withUnit(value, metric.unit); },
 				};
 			})),
@@ -107,7 +112,7 @@
 	// (the service was not running) gets a point without values, so no line
 	// is drawn over it
 	function rows(data) {
-		const gap = 3 * data.step;
+		const gap = single(data) ? Infinity : 3 * data.step;
 		const result = [[]].concat(data.metrics.map(function () { return []; }));
 		data.time.forEach(function (time, point) {
 			if (point && time - data.time[point - 1] > gap) {

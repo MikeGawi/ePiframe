@@ -38,6 +38,8 @@ for SIGTERM (or Ctrl+C):
 flowchart LR
     web["web thread<br/>WebUI + REST API"] -->|next photo| scheduler["scheduler thread"]
     telegram["telegram thread<br/>bot"] -->|next photo| scheduler
+    mqtt["mqtt thread<br/>Home Assistant"] -->|next photo| scheduler
+    buttons["buttons thread<br/>GPIO"] -->|next photo| scheduler
     scheduler -->|epiframe prepare| update(["photo update"])
     scheduler -->|photo, icons| display(["display process"])
     network["network thread<br/>internet check"] -->|offline icon| display
@@ -48,18 +50,21 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 
 | Thread | What it does |
 |---|---|
-| `scheduler` | Changes the photo every slide interval within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
+| `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
 | `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
+| `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
+| `buttons` | The push buttons on the frame when `use_buttons` is on: `gpiozero` watches the pins, this thread runs the commands one after another. ([`buttons/watcher.py`](../src/epiframe/buttons/watcher.py)) |
+| `cleaning` | Asks the scheduler for the nightly cleaning of an e-Paper panel (`nightly_cleaning`). ([`cleaning.py`](../src/epiframe/service/cleaning.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
 | `releases` | Looks for a new ePiframe release once a day (`check_new_version`). ([`core/releases.py`](../src/epiframe/core/releases.py)) |
 | `plugin <folder>` | The `service_thread` of each plugin that has one. |
 | `watchdog` | Only under systemd: tells systemd the service is alive while the other threads run and no photo change hangs past its time limit, so systemd restarts a stuck service. ([`watchdog.py`](../src/epiframe/service/watchdog.py)) |
 
-The WebUI and the bot threads read the configuration every minute: they start once enabled, and a failed start
-(e.g. the port is taken) is tried again a minute later. `epiframe service web` / `epiframe service telegram`
+The WebUI, the bot, the MQTT and the buttons threads read the configuration every minute: they start once enabled, and a failed
+start (e.g. the port is taken) is tried again a minute later. `epiframe service web` / `epiframe service telegram`
 runs only that part. At the start the service also finds an unclean stop of its last run and checks its
 databases ([`unclean.py`](../src/epiframe/service/unclean.py), [Unclean stops](../INSTALL.md#unclean-stops)).
 It publishes its state for `epiframe status` in `/run/epiframe/status.json` (RAM).
@@ -81,7 +86,7 @@ sequenceDiagram
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
-    U->>U: auto-orient, preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U->>U: preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
     U-->>S: exit code 0, photo.bmp ready
     S->>D: show photo.bmp
     D->>D: display lock, init, full refresh, sleep
@@ -92,7 +97,7 @@ sequenceDiagram
    starts `python -P -m epiframe prepare` ([`refresh.py`](../src/epiframe/service/refresh.py)). An update
    that runs longer than the slide interval is stopped (SIGINT, then SIGKILL).
 2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
-   show "Busy" while it exists) and verifies the configuration.
+   show "Busy" while its process runs) and verifies the configuration.
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
    incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
    `source_photos` of the plugins. A full scan that is due is left to the background indexing.
@@ -145,9 +150,13 @@ both processes write it in short transactions, so neither blocks the other for l
   pause (Waveshare `ReadBusy`), which would take all the CPU of a Raspberry Pi Zero, and the network
   connections of the service would time out.
 * **Status icons:** busy, error and offline are drawn on the last photo and shown with a partial refresh where the
-  panel supports it (every Nth change is a full refresh against ghosting), otherwise with the next full refresh
+  panel supports it (every Nth change is a full refresh against ghosting), otherwise with the next full refresh. `epd7in5_V2`
+  flashes the whole refreshed window, so it gets only the area of the changed pixels
   ([`display/icons.py`](../src/epiframe/display/icons.py)). The refresh counters and the shown icons are kept
   in `display.json`, shared by all processes.
+* **Care for an e-Paper panel:** the `clean` and `storage` commands and the nightly cleaning are requests to the
+  scheduler thread (`Care`), so they never meet a photo change. The display process shows black, white and the photo
+  again (`storage`: stays white, then the frame powers off). `display.json` also counts all refreshes of the panel.
 * **Drivers:** [`display/waveshare.py`](../src/epiframe/display/waveshare.py) (SPI e-Paper),
   [`display/pimoroni.py`](../src/epiframe/display/pimoroni.py) (Inky) and
   [`display/hdmi.py`](../src/epiframe/display/hdmi.py) (`fbi` on the framebuffer). The vendor libraries are
@@ -210,7 +219,7 @@ a template and a tutorial.
 | Package (`src/epiframe/`) | Contents |
 |---|---|
 | `cli.py` | The `epiframe` command and its subcommands. |
-| `config/` | The configuration (INI + defaults, types, dependencies, legacy names) and the paths. |
+| `config/` | The configuration (INI + defaults, types, dependencies, legacy names), changes of single settings for the REST API (`changes.py`), which settings are secrets (`secrets.py`) and the paths. |
 | `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
 | `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
@@ -219,6 +228,8 @@ a template and a tutorial.
 | `display/` | Drivers, the display controller and process, status icons. |
 | `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
 | `bot/` | The Telegram bot and the problem notifications. |
+| `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
+| `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
 | `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |

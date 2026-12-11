@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,8 @@ class FakeFrame:
         self.token = "123456:SECRET-token"  # noqa: S105 (fake)
         self.chat_id = "1,-2"
         self.busy = False
+        self.epaper = True
+        self.held = False
         self.metric = True
         self.interval_enabled = True
         self.max_interval = 5
@@ -72,6 +75,18 @@ class FakeFrame:
 
     def redisplay(self) -> None:
         self.calls.append(("redisplay",))
+
+    def hold(self, until: datetime) -> None:
+        self.calls.append(("hold", until))
+
+    def release(self) -> None:
+        self.calls.append(("release",))
+
+    def clean(self) -> None:
+        self.calls.append(("clean",))
+
+    def store(self) -> None:
+        self.calls.append(("store",))
 
     def download_file(self, extension: str) -> Path:
         return Path(f"{self.download}.{extension}")

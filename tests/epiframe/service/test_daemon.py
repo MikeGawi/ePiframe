@@ -19,6 +19,7 @@ import requests
 
 from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
+from epiframe.buttons.watcher import FrameButtons
 from epiframe.config import paths
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.core.releases import ReleaseCheck
@@ -27,14 +28,17 @@ from epiframe.display.hdmi import HdmiPower
 from epiframe.display.icons import Icon
 from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
+from epiframe.mqtt.client import HomeAssistant
 from epiframe.plugins.base import Plugin
 from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
     BOT_START,
+    BUTTONS_START,
     INDEX_CHECK,
     INDEX_IDLE,
     INDEX_NICE,
     INDEX_RETRY,
+    MQTT_START,
     NETWORK_URL,
     OFFLINE,
     ONLINE,
@@ -49,12 +53,14 @@ from epiframe.service.daemon import (
     handle_signals,
     run,
 )
-from epiframe.service.frame import Frame, Trigger
+from epiframe.service.frame import Care, Frame, Trigger
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
 from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
 from epiframe.service.watchdog import ALIVE, READY, STOPPING
+from epiframe.stats.recorder import Recorder
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
+from epiframe.update.times import Step
 from tests.epiframe.service.conftest import WORKING, write_config
 
 TOKEN = "1:abc"  # noqa: S105 (fake)
@@ -72,7 +78,8 @@ def info(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.fixture
 def refresher() -> MagicMock:
     mock: MagicMock = create_autospec(Refresher, instance=True)
-    mock.problem = "broken"  # an instance attribute: not in the spec
+    mock.problem = "broken"  # instance attributes: not in the spec
+    mock.times = {}
     return mock
 
 
@@ -158,9 +165,15 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def test_parts() -> None:
-    assert PARTS[None] == Parts(schedule=True, web=True, telegram=True)
-    assert PARTS["web"] == Parts(schedule=False, web=True, telegram=False)
-    assert PARTS["telegram"] == Parts(schedule=False, web=False, telegram=True)
+    assert PARTS[None] == Parts(
+        schedule=True, web=True, telegram=True, home_assistant=True, buttons=True
+    )
+    assert PARTS["web"] == Parts(
+        schedule=False, web=True, telegram=False, home_assistant=False, buttons=False
+    )
+    assert PARTS["telegram"] == Parts(
+        schedule=False, web=False, telegram=True, home_assistant=False, buttons=False
+    )
 
 
 def test_init(make_service: MakeService, tmp_path: Path) -> None:
@@ -207,12 +220,123 @@ def test_start_update(
     refresher.run.return_value = 0
     (tmp_path / "photo.bmp").write_bytes(b"BM")
 
-    service.start_update(("prepare", "--again"))
+    assert service.start_update(("prepare", "--again")) is True
 
     # a hanging update is stopped after the slide interval
     refresher.run.assert_called_once_with(("prepare", "--again"), 600)
     display.change_icons.assert_called_once_with((Icon.BUSY,), ())
     display.show.assert_called_once_with(Path("photo.bmp"))
+
+
+def test_clean_the_display(
+    make_service: MakeService, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    display.clean.side_effect = lambda path: busy.append(service.frame.busy)
+    busy: list[bool] = []
+
+    assert service.take_care(Care.CLEAN) is False
+
+    display.clean.assert_called_once_with(Path("photo.bmp"))
+    assert busy == [True]
+    assert service.frame.busy is False
+    assert service.update_deadline is None
+
+
+@pytest.mark.parametrize("photo", [True, False])
+def test_show_the_photo_again(
+    make_service: MakeService, display: MagicMock, tmp_path: Path, photo: bool
+) -> None:
+    service = make_service()
+    if photo:
+        (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.take_care(Care.SHOW) is False
+
+    shown = [call(Path("photo.bmp"))] if photo else []
+    assert display.show.call_args_list == shown
+
+
+def test_storage_powers_off_after_the_clearing(
+    make_service: MakeService, display: MagicMock
+) -> None:
+    service = make_service()
+    steps = MagicMock()
+    service.frame.power_off = steps.power_off  # type: ignore[method-assign]
+    display.clear.side_effect = steps.clear
+
+    assert service.take_care(Care.STORAGE) is True
+
+    assert [call[0] for call in steps.method_calls] == ["clear", "power_off"]
+
+
+def test_storage_stays_on_when_the_clearing_fails(
+    make_service: MakeService, display: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+    service.frame.power_off = MagicMock()  # type: ignore[method-assign]
+    display.clear.side_effect = OSError("SPI")
+
+    assert service.take_care(Care.STORAGE) is False
+
+    service.frame.power_off.assert_not_called()
+    display.change_icons.assert_called_once_with((Icon.ERROR,), (Icon.BUSY,))
+    assert "Error cleaning the display: SPI" in messages(caplog)
+
+
+def test_cleaning_only_with_the_schedule(make_service: MakeService) -> None:
+    service = make_service(PARTS["telegram"])
+
+    service.start()
+    service.shutdown()
+
+    assert "cleaning" not in [thread.name for thread in service.threads]
+
+
+def test_photo_change_times_go_to_the_next_sample(
+    make_service: MakeService,
+    refresher: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = make_service(use_web="1", show_stats="1")
+    refresher.run.return_value = 0
+    refresher.times = {Step.GETTING: 2.1, Step.CONVERSION: 7.3}
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    samples: list[dict[str, float]] = []
+    recorder = create_autospec(Recorder, instance=True)
+    recorder.record.side_effect = samples.append
+
+    service.start_update(("prepare",))
+    service._sample(recorder)
+    service._sample(recorder)
+
+    first, second = samples
+    assert list(first) == [
+        "photo_getting",
+        "photo_conversion",
+        "photo_display",
+        "photo_total",
+    ]
+    assert first["photo_conversion"] == 7.3
+    assert first["photo_total"] >= first["photo_display"] >= 0
+    assert second == {}
+
+
+def test_no_times_of_a_calibration_pattern_or_a_failed_change(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    service.start_update(("prepare", "--calibrate"))  # it logs no times
+    refresher.times = {Step.CONVERSION: 7.3}
+    display.show.side_effect = OSError("SPI")
+    service.start_update(("prepare",))
+
+    assert not service.photo_times
 
 
 def test_busy_until_the_display_shows_the_photo(
@@ -228,7 +352,7 @@ def test_busy_until_the_display_shows_the_photo(
     seen: list[tuple[str, bool]] = []
     published: list[bool] = []
     monkeypatch.setattr(
-        daemon, "publish", lambda when, busy=False: published.append(busy)
+        daemon, "publish", lambda when, busy=False, held=False: published.append(busy)
     )
 
     def run(*args: object) -> int:
@@ -253,7 +377,7 @@ def test_not_busy_after_a_failed_update(
     service = make_service()
     published: list[bool] = []
     monkeypatch.setattr(
-        daemon, "publish", lambda when, busy=False: published.append(busy)
+        daemon, "publish", lambda when, busy=False, held=False: published.append(busy)
     )
     refresher.run.side_effect = OSError("can't start")
 
@@ -281,8 +405,8 @@ def test_failed_update_shows_nothing(
     service = make_service()
     (tmp_path / "photo.bmp").write_bytes(b"BM")  # the previous photo
 
-    service.updated(1)
-    service.updated(None)  # not started
+    assert service.updated(1) is False
+    assert service.updated(None) is False  # not started
 
     display.show.assert_not_called()
     # the busy icon becomes the error icon
@@ -295,7 +419,7 @@ def test_failed_update_shows_nothing(
 def test_no_prepared_photo(
     make_service: MakeService, display: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    make_service().updated(0)
+    assert make_service().updated(0) is False
 
     display.show.assert_not_called()
     display.change_icons.assert_called_once_with((Icon.ERROR,), (Icon.BUSY,))
@@ -593,6 +717,9 @@ def test_run_serves_the_webui_until_stopped(
         "stats",
         "web",
         "telegram",
+        "mqtt",
+        "buttons",
+        "cleaning",
         "network",
         "releases",
     ]
@@ -734,6 +861,60 @@ def test_bot(
     bot.assert_called_once_with(service.frame)
     bot.return_value.stop.assert_called_once_with()
     assert BOT_START in messages(caplog)
+
+
+def test_home_assistant(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = create_autospec(HomeAssistant)
+    monkeypatch.setattr("epiframe.mqtt.client.HomeAssistant", client)
+    service = make_service(use_mqtt="1", mqtt_host="broker")
+
+    service.serve_mqtt()
+
+    client.assert_called_once_with(service.frame, service.stopping)
+    client.return_value.run.assert_called_once_with()
+    assert MQTT_START in messages(caplog)
+
+
+def test_home_assistant_disabled(
+    make_service: MakeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = create_autospec(HomeAssistant)
+    monkeypatch.setattr("epiframe.mqtt.client.HomeAssistant", client)
+
+    make_service().serve_mqtt()  # returns at once
+
+    client.assert_not_called()
+
+
+def test_buttons(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    buttons = create_autospec(FrameButtons)
+    monkeypatch.setattr("epiframe.buttons.watcher.FrameButtons", buttons)
+    service = make_service(use_buttons="1")
+
+    service.run_buttons()
+
+    buttons.assert_called_once_with(service.frame, service.stopping)
+    buttons.return_value.run.assert_called_once_with()
+    assert BUTTONS_START in messages(caplog)
+
+
+def test_buttons_disabled(
+    make_service: MakeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buttons = create_autospec(FrameButtons)
+    monkeypatch.setattr("epiframe.buttons.watcher.FrameButtons", buttons)
+
+    make_service().run_buttons()  # returns at once
+
+    buttons.assert_not_called()
 
 
 def test_bot_not_started_after_the_stop(

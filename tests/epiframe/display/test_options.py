@@ -16,7 +16,7 @@ def test_color_mode_values_in_webui_order() -> None:
 
 
 def test_background_values() -> None:
-    assert Background.values() == ["black", "white", "photo", "crop"]
+    assert Background.values() == ["black", "white", "photo", "crop", "auto"]
 
 
 def test_options_compare_as_strings() -> None:

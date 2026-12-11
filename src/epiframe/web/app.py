@@ -20,7 +20,7 @@ from epiframe.config.base import ConfigBase
 from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
-from epiframe.service.frame import Frame, Trigger
+from epiframe.service.frame import Frame, Request
 from epiframe.users.store import Users
 from epiframe.version import VERSION
 from epiframe.web import auth, csrf, fragments, pages
@@ -253,7 +253,7 @@ class WebUI:
 def serve_test(host: str, port: int) -> None:
     """The WebUI of ``epiframe test-web``: the frame of the config, no service."""
 
-    def on_trigger(trigger: Trigger) -> None:
+    def on_trigger(trigger: Request) -> None:
         log.warning("%s requested: only the ePiframe service changes photos", trigger)
 
     WebUI(Frame(on_trigger, paths.CONFIG_FILE)).start(host, port)
