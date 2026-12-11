@@ -14,6 +14,7 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   display shows the photo;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
+- the buttons on the frame (:mod:`epiframe.buttons.watcher`);
 - the MQTT client for Home Assistant (:mod:`epiframe.mqtt.client`);
 - the internet connection check (every minute): it logs the changes, shows the
   offline status icon (if enabled) and restarts the Wi-Fi of a frame that lost
@@ -125,6 +126,7 @@ ESSENTIAL_THREADS = (
     "web",
     "telegram",
     "mqtt",
+    "buttons",
     "network",
 )
 
@@ -132,6 +134,7 @@ STARTED = PREFIX + "STARTED"
 STOPPED = PREFIX + "STOPPED"
 WEB_START = PREFIX + "Starting ePiframe WebUI server"
 BOT_START = PREFIX + "Starting Telegram Bot"
+BUTTONS_START = PREFIX + "Watching the buttons"
 MQTT_START = PREFIX + "Starting the MQTT client for Home Assistant"
 OFFLINE = "No internet connection!"
 ONLINE = "The internet connection is back"
@@ -149,12 +152,13 @@ class Parts:
     web: bool = True  # WebUI, REST API and statistics
     telegram: bool = True
     home_assistant: bool = True
+    buttons: bool = True
 
 
 PARTS = {
     None: Parts(),
-    "web": Parts(schedule=False, telegram=False, home_assistant=False),
-    "telegram": Parts(schedule=False, web=False, home_assistant=False),
+    "web": Parts(schedule=False, telegram=False, home_assistant=False, buttons=False),
+    "telegram": Parts(schedule=False, web=False, home_assistant=False, buttons=False),
 }
 
 
@@ -291,6 +295,8 @@ class Service:
             self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
         if self.parts.home_assistant:
             self._spawn("mqtt", lambda: self._repeat(self.serve_mqtt, "Home Assistant"))
+        if self.parts.buttons:
+            self._spawn("buttons", lambda: self._repeat(self.run_buttons, "buttons"))
 
     def health(self, now: float | None = None) -> str | None:
         """``None`` if the service works, otherwise what is wrong."""
@@ -413,6 +419,17 @@ class Service:
 
         log.info(MQTT_START)
         HomeAssistant(self.frame, self.stopping).run()
+
+    def run_buttons(self) -> None:
+        """Run the commands of the buttons on the frame (if enabled) until the
+        stop or a change of their settings."""
+        self.frame.refresh()
+        if not self.frame.buttons_enabled:
+            return
+        from epiframe.buttons.watcher import FrameButtons  # noqa: PLC0415 - if used
+
+        log.info(BUTTONS_START)
+        FrameButtons(self.frame, self.stopping).run()
 
     def watch_network(self) -> None:
         """Check the internet connection every :data:`NETWORK_CHECK` seconds

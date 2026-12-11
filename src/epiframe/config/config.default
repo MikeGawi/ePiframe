@@ -554,3 +554,49 @@ mqtt_photo=0
 # Prefix of the MQTT discovery topics, as set in Home Assistant.
 # Default: homeassistant
 mqtt_discovery_prefix=homeassistant
+
+[Buttons]
+
+# Push buttons on the frame, e.g. A to D of a Pimoroni Inky Impression, or any button
+# between a GPIO pin and the ground (no resistor is needed).
+# They work with every display, but not on the pins the display uses (BCM numbers):
+# Waveshare 7-11, 17, 18, 24, 25; Pimoroni 2, 3, 7-11, 17, 22, 27 (Impression 13.3" also 16, 26);
+# HDMI none. Free with every display: 5, 6, 19, 20, 21, 23.
+; Changes of this section are used within a minute, no restart is needed.
+# Default: 0 (off)
+use_buttons=0
+
+# What button A does: a command as for the Telegram bot, e.g. next, longer 2, display toggle
+# (HDMI), interval 30m, weather off, restart, reboot, poweroff or the id of a plugin's action.
+# restart, reboot and poweroff need the button held for 3 seconds.
+# Empty: not used.
+# Default: next
+button_a=next
+
+# GPIO pin (BCM number) of button A.
+# Default: 5 (Inky Impression)
+button_a_pin=5
+
+# What button B does.
+# Default: longer 2
+button_b=longer 2
+
+# GPIO pin (BCM number) of button B.
+# Default: 6 (Inky Impression)
+button_b_pin=6
+
+# What button C does.
+# Default: empty (not used)
+button_c=
+
+# GPIO pin (BCM number) of button C.
+# Default: 16 (Inky Impression, the 13.3" one: 25)
+button_c_pin=16
+
+# What button D does.
+# Default: empty (not used)
+button_d=
+
+# GPIO pin (BCM number) of button D.
+# Default: 24 (Inky Impression). A Waveshare display uses GPIO 24: choose another pin, e.g. 23.
+button_d_pin=24

@@ -21,6 +21,7 @@
       * [WebUI Users](#webui-users)
       * [API](#api)
    * [Home Assistant](#home-assistant)
+   * [Buttons on the Frame](#buttons-on-the-frame)
    * [Plugins](#plugins)
    * [Update](#update)
       * [New version notice](#new-version-notice)
@@ -355,7 +356,7 @@ stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
-display - Turn the HDMI display on or off (# = on/off), show its state
+display - Turn the HDMI display on or off (# = on/off/toggle), show its state
 restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
@@ -503,6 +504,42 @@ are logged as `Home Assistant (MQTT)`.
 
 Without an MQTT broker Home Assistant can use the REST API of the frame: a ready configuration to copy, also with
 showing a camera picture on the frame, is in [ePiframe API](docs/API.md#home-assistant).
+
+## Buttons on the Frame
+
+Up to four push buttons can control the frame: the buttons A to D of a Pimoroni Inky Impression, or any button wired
+between a GPIO pin and a ground pin of the Raspberry Pi (no resistor is needed). Enable `[Buttons]->use_buttons=1`
+and choose what each button does. Changes of this section are used within a minute, no restart is needed.
+
+| Entry | Default | What it is |
+|---|---|---|
+| `button_a`, `button_a_pin` | `next`, `5` | Shows the next photo |
+| `button_b`, `button_b_pin` | `longer 2`, `6` | Shows the current photo 2 times longer |
+| `button_c`, `button_c_pin` | empty (not used), `16` | |
+| `button_d`, `button_d_pin` | empty (not used), `24` | |
+
+* A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
+  `longer 2`, `display toggle` (turns an HDMI display on and off), `interval 30m`, `weather off`, `restart`,
+  `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
+* `restart`, `reboot` and `poweroff` need the button held for 3 seconds, so nobody does it by accident
+* The pins are BCM numbers (GPIO 5 is pin 29 of the header, the ground is next to it on pin 30)
+* The log has a line for every button when they are turned on (also when one can't work, e.g. an unknown command), and
+  for every press: `Button A (GPIO 5): command next`. While the frame changes the photo, `next` is refused
+
+### Which pins
+
+The buttons work with every display, but a button can't use a pin of the display. ePiframe refuses such a pin when the
+settings are saved:
+
+| Display | Pins it uses (BCM) | Default pins of the buttons |
+|---|---|---|
+| Waveshare e-Paper | 7-11, 17, 18, 24, 25 | A, B and C are free; **D (24) collides**: choose another pin, e.g. 23 |
+| Pimoroni Inky | 2, 3, 7-11, 17, 22, 27 | All free; they are the buttons of the Inky Impression 4", 5.7" and 7.3" |
+| Pimoroni Inky Impression 13.3" | 2, 3, 7-11, 16, 17, 22, 26, 27 | **C (16) collides**: its button C is on 25 |
+| HDMI | none | All free |
+
+**Free with every display: 5, 6, 19, 20, 21 and 23.** ePiframe doesn't know about other boards on the Raspberry Pi
+(e.g. a sound card often uses 18-21): check their pins yourself.
 
 ## Plugins
 

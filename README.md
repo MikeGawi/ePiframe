@@ -36,6 +36,7 @@ from a web interface, a Telegram bot or a REST API.
   * a Telegram bot (next photo, current photo, send a photo to show it, and more), limited to your chats;
   * [Home Assistant](INSTALL.md#home-assistant): the frame appears by itself through an MQTT broker, with its state
     and buttons;
+  * push buttons on the frame, with any display ([which pins](INSTALL.md#which-pins));
   * a REST API with API keys and a generated [OpenAPI](https://www.openapis.org/) document, browsable in the web
     interface;
   * the `epiframe` command line.
