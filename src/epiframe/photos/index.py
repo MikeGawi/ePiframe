@@ -194,7 +194,11 @@ class PhotoIndex:
         self._connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT)
         self._in_batch = False
         self._connection.executescript(SCHEMA)
-        self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        # setting it writes the file even when it is the same (the SD card: the
+        # service opens the index every minute)
+        (version,) = self._connection.execute("PRAGMA user_version").fetchone()
+        if version != SCHEMA_VERSION:
+            self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:
         self._connection.close()
