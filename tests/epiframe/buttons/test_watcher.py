@@ -143,13 +143,13 @@ def test_command_problems(
 
 def test_run_until_the_stop(make_frame: MakeFrame, lines: Lines) -> None:
     buttons = FrameButtons(make_frame(use_buttons="1"), threading.Event(), lines)
-    runner = threading.Thread(target=buttons.run)
+    run = MagicMock(side_effect=lambda *_: buttons.stopping.set())
+    command = Command("next", "", Level.CONTROL, run)
+    buttons._presses.put((buttons.buttons[0], command))
 
-    runner.start()
-    buttons.stopping.set()
-    runner.join(timeout=5)
+    buttons.run()  # returns
 
-    assert not runner.is_alive()
+    run.assert_called_once()
     assert lines.closed == 2
 
 
