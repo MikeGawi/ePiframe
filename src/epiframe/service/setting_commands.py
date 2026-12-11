@@ -41,14 +41,13 @@ SLEEP_USAGE = (
     "Use e.g. /sleep 23 6 (sleep from 23:00 to 6:00, every day), /sleep 22:30 6:15 or"
     " /sleep off"
 )
-SLEEP_ORDER = "The sleep must start before midnight and end after it"
+SLEEP_SAME = "The sleep must start and end at different times"
 NO_SLEEP = "Working all the time"
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 DAY_START, DAY_END = " 00:00:00", " 23:59:59"  # of photos_from and photos_to
 FILTER_DATES = 2  # from and to
 MIDNIGHT = time(0)
-BEFORE_MIDNIGHT = time(23, 59)  # a day can't stop at its own midnight
 # limited digits: the waiting time of a thread has a limit on a 32-bit system
 DURATION = re.compile(r"(?:(\d{1,3})h)?(?:(\d{1,5})m(?:in)?)?(?:(\d{1,6})s)?")
 CLOCK = re.compile(r"(\d{1,2})(?::(\d{2}))?")
@@ -178,9 +177,8 @@ def parse_sleep(argument: str) -> Values:
     except ValueError:
         raise InvalidArgument(SLEEP_USAGE) from None
     sleep, wake = _clock(stop_text), _clock(start_text)
-    sleep = BEFORE_MIDNIGHT if sleep == MIDNIGHT else sleep
-    if sleep <= wake:
-        raise InvalidArgument(SLEEP_ORDER)
+    if sleep == wake:
+        raise InvalidArgument(SLEEP_SAME)
     return {
         "start_times": _every_day(wake.strftime(TIME_FORMAT)),
         "stop_times": _every_day(sleep.strftime(TIME_FORMAT)),

@@ -11,7 +11,7 @@ from epiframe.service.setting_commands import (
     INTERVAL_USAGE,
     NEXT_PHOTO,
     NO_SLEEP,
-    SLEEP_ORDER,
+    SLEEP_SAME,
     SLEEP_USAGE,
     WEATHER_USAGE,
 )
@@ -141,8 +141,9 @@ def test_interval(frame: Frame, argument: str, seconds: int, text: str) -> None:
     [
         ("23 6", "06:00", "23:00"),
         ("22:30 6:15", "06:15", "22:30"),
-        ("0 6", "06:00", "23:59"),
-        ("24 6", "06:00", "23:59"),
+        ("0 6", "06:00", "00:00"),
+        ("24 6", "06:00", "00:00"),
+        ("1 7", "07:00", "01:00"),
         ("22 24", "00:00", "22:00"),
     ],
 )
@@ -205,7 +206,7 @@ def test_show_different_days(make_frame: MakeFrame) -> None:
         ("sleep late early", SLEEP_USAGE),
         ("sleep 25 6", SLEEP_USAGE),
         ("sleep 23 6:75", SLEEP_USAGE),
-        ("sleep 1 7", SLEEP_ORDER),
+        ("sleep 7 7:00", SLEEP_SAME),
     ],
 )
 def test_wrong_arguments(frame: Frame, text: str, message: str) -> None:

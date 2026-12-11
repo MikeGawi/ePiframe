@@ -384,7 +384,7 @@ The last four change the settings used most often (without an argument they show
 | `/weather on`, `/weather off` | `[Weather]->show_weather` |
 | `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
 | `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
-| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; the sleep has to start before midnight |
+| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; it may start after midnight too (`/sleep 1 7`) |
 
 They are checked and saved as in the WebUI and used from the next photo change; send `/next` to see them now. They are
 refused while the WebUI has unsaved changes of the settings.

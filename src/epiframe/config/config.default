@@ -279,8 +279,9 @@ interval_max_mult=6
 start_times=5:30,5:30,5:30,5:30,5:30,5:30,5:30
 
 # Time to stop changing photos, for each day of the week from Monday to Sunday
-# (H:MM, comma separated). - for a day without a stop (the frame works until the
-# next stop). To work all the time: 0:00 for every day in start_times, - for every day here.
+# (H:MM, comma separated). A stop earlier than the start of that day is on the next
+# day, e.g. from 18:00 to 1:00. - for a day without a stop (the frame works until the
+# next start). To work all the time: 0:00 for every day in start_times, - for every day here.
 # Default: 23:30,23:30,23:30,23:30,23:30,23:30,23:30
 stop_times=23:30,23:30,23:30,23:30,23:30,23:30,23:30
 

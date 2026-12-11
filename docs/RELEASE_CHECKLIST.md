@@ -152,7 +152,8 @@ HDMI:
 - [ ] `sudo systemctl restart ePiframe` keeps the photo: no refresh, `epiframe status` shows the same next change as
       before; HDMI shows the photo again. The same after a reboot; after a power cut longer than `slide_interval` a new
       photo comes within a minute or two
-- [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
+- [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then;
+      a stop after midnight (`/sleep 1 7`) works until 1:00
 - [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
       the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
 - [ ] `background_color=photo`: a smooth blurred background around a vertical and a 4:3 photo; `auto`: a 3:2 photo

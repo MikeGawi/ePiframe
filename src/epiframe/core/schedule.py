@@ -2,7 +2,8 @@
 
 Both settings have one ``HH:MM`` value per day, Monday first. ``-`` as a start
 time means the frame does not start that day; ``-`` as a stop time means it keeps
-working until the next start (overnight).
+working until midnight and, if it starts the next day too, until that start. A
+stop before the start is on the next day (from 18:00 to 1:00).
 """
 
 from collections.abc import Sequence
@@ -13,6 +14,7 @@ NO_TIME = "-"
 TIME_FORMAT = "%H:%M"
 DELIMITER = ","
 DAYS = 7
+DAY = timedelta(days=1)
 
 
 def parse_clock(value: str) -> time:
@@ -44,26 +46,14 @@ class WeeklySchedule:
     ) -> "WeeklySchedule":
         return cls(_parse_week(starts), _parse_week(stops))
 
-    def validate(self) -> None:
-        """Raise ``ValueError`` if a day stops before it starts."""
-        for start, stop in zip(self.starts, self.stops, strict=True):
-            if start and stop and start > stop:
-                raise ValueError(
-                    "Configuration start_times times are older than stop_times!"
-                )
-
     def is_active(self, now: datetime | None = None) -> bool:
         """Return whether the frame should work at ``now`` (local time)."""
         now = now or datetime.now()
-        day = now.weekday()
-        start = self.starts[day]
-        if start is None:
-            return False
-        if now.time() < start:
-            # still working since yesterday when it had no stop time
-            return self.stops[day - 1] is None
-        stop = self.stops[day]
-        return stop is None or now.time() < stop
+        today = now.date()
+        return any(
+            start <= now < stop
+            for start, stop in map(self._hours, (today - DAY, today))
+        )
 
     def next_start(self, now: datetime | None = None) -> datetime:
         """Return the first start after ``now`` as an aware local time.
@@ -72,18 +62,29 @@ class WeeklySchedule:
         """
         now = now or datetime.now()
         for offset in range(DAYS + 1):
-            candidate = self._start_on(now.date() + timedelta(days=offset))
-            if candidate and candidate > now:
-                return candidate.astimezone()
+            start, stop = self._hours(now.date() + offset * DAY)
+            if now < start < stop:
+                return start.astimezone()
         raise ValueError("No start time is set for any day!")
 
-    def _start_on(self, day: date) -> datetime | None:
+    def _hours(self, day: date) -> tuple[datetime, datetime]:
+        """When the work of ``day`` starts and stops (maybe on the next day);
+        without work that day the two are the same."""
+        midnight = datetime.combine(day, time())
         start = self.starts[day.weekday()]
-        return datetime.combine(day, start) if start else None
+        if start is None:
+            return midnight, midnight
+        begin = datetime.combine(day, start)
+        stop = self.stops[day.weekday()]
+        if stop is None:
+            return begin, self._next_start_or_midnight(day + DAY)
+        end = datetime.combine(day, stop)
+        return begin, end + DAY if stop < start else end
+
+    def _next_start_or_midnight(self, day: date) -> datetime:
+        return datetime.combine(day, self.starts[day.weekday()] or time())
 
 
 def verify(values: list[str]) -> None:
     """Config check of the ``[start_times, stop_times]`` values."""
-    WeeklySchedule.from_strings(
-        values[0].split(DELIMITER), values[1].split(DELIMITER)
-    ).validate()
+    WeeklySchedule.from_strings(values[0].split(DELIMITER), values[1].split(DELIMITER))

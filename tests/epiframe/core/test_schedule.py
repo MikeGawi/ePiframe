@@ -36,17 +36,9 @@ def test_from_strings_needs_seven_days() -> None:
         schedule(["5:30"] * 6, ["23:30"] * 7)
 
 
-def test_validate() -> None:
-    schedule(week("5:30", "-"), week("23:30", "-")).validate()
-    schedule(week("5:30"), week("-")).validate()
-    with pytest.raises(ValueError, match="start_times times are older than stop_times"):
-        schedule(week("23:30"), week("5:30")).validate()
-
-
 def test_verify_config_values() -> None:
-    verify(["5:30,5:30,5:30,5:30,5:30,5:30,5:30", "23:30," * 6 + "23:30"])
-    with pytest.raises(ValueError, match="older than stop_times"):
-        verify(["23:30," * 6 + "23:30", "5:30,5:30,5:30,5:30,5:30,5:30,5:30"])
+    verify([",".join(["5:30"] * 7), ",".join(["23:30"] * 7)])
+    verify([",".join(["18:00"] * 7), ",".join(["1:00"] * 7)])  # past midnight
     with pytest.raises(ValueError, match="7 values"):
         verify(["5:30", "23:30"])
 
@@ -73,6 +65,47 @@ def test_is_active_day_off() -> None:
 
     assert days_off.is_active(at(0, 12)) is True
     assert days_off.is_active(at(1, 12)) is False
+    # 1.x worked after midnight of a day off without a stop
+    assert days_off.is_active(at(7, 3)) is False
+
+
+@pytest.mark.parametrize(
+    ("now", "active"),
+    [
+        (at(1, 17, 59), False),
+        (at(1, 18), True),
+        (at(1, 23, 59), True),
+        (at(2, 0, 59), True),  # still the work of the day before
+        (at(2, 1), False),
+        (at(0, 0, 30), False),  # Sunday is a day off
+        (at(6, 0, 30), True),  # since Saturday
+        (at(6, 20), False),
+    ],
+)
+def test_is_active_past_midnight(now: datetime, active: bool) -> None:
+    evenings = schedule(["18:00"] * 6 + ["-"], week("1:00"))
+
+    assert evenings.is_active(now) is active
+
+
+def test_stop_at_midnight() -> None:
+    until_midnight = schedule(week("8:00"), week("0:00"))
+
+    assert until_midnight.is_active(at(0, 23, 59)) is True
+    assert until_midnight.is_active(at(1, 0)) is False
+
+
+def test_the_same_start_and_stop_is_a_day_off() -> None:
+    empty = schedule(["8:00"] * 7, ["8:00"] + ["20:00"] * 6)
+
+    assert empty.is_active(at(0, 12)) is False
+    assert empty.next_start(at(0, 1)).replace(tzinfo=None) == at(1, 8)
+
+
+def test_next_start_after_midnight() -> None:
+    evenings = schedule(week("18:00"), week("1:00"))
+
+    assert evenings.next_start(at(1, 3)).replace(tzinfo=None) == at(1, 18)
 
 
 def test_is_active_overnight() -> None:
