@@ -29,6 +29,7 @@ from epiframe.service.daemon import PARTS
 from epiframe.service.status_console import StatusConsole
 from epiframe.sources.drive_setup_console import ConsoleSetup
 from epiframe.update import UpdateError
+from epiframe.update.busy import busy_icon
 from epiframe.update.commands import FileCommands
 from epiframe.update.flow import Mode, PhotoUpdate
 from epiframe.update.lock import update_lock
@@ -177,7 +178,12 @@ def update(
     mode = Mode.SHOW
     if arguments.command == "test":
         mode = Mode.NO_SKIP if arguments.no_skip else Mode.PREPARE
-    PhotoUpdate(config, plugins, pipeline(config, plugins), mode).run()
+    photo_update = PhotoUpdate(config, plugins, pipeline(config, plugins), mode)
+    if mode is not Mode.SHOW:
+        photo_update.run()
+        return
+    with busy_icon(config):
+        photo_update.run()
 
 
 def prepare(
@@ -232,7 +238,8 @@ def file_command(
         case "test-display":
             commands.test_display(arguments.file)
         case "redisplay":
-            commands.redisplay()
+            with busy_icon(config):
+                commands.redisplay()
         case _:
             target = commands.convert(arguments.source, arguments.target)
             log.info(f"Converted to {target}")

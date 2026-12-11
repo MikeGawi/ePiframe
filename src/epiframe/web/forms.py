@@ -4,12 +4,13 @@ Changes stay in the configuration object in memory until they are saved: a page
 posts the values of its section together with the pressed button, ``action``
 (``save``, ``cancel`` or ``defaults``) or ``reset`` (the name of one entry to
 reset to its default value). The fields carry what the page needs as HTML
-attributes: Bootstrap classes, ``data-depends-on``/``data-depends-value`` of an
+attributes: Bootstrap classes, ``data-depends-on``/``data-depends-values`` of an
 entry used only with a value of another one (disabled while it isn't),
 ``data-restart`` of an entry used only after a service restart and the id of
 the help text.
 """
 
+import json
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -63,7 +64,7 @@ def _render(config: ConfigBase, prop: ConfigProperty) -> dict[str, str]:
     if prop.dependency:
         render |= {
             "data-depends-on": prop.dependency,
-            "data-depends-value": prop.dependency_value or "1",
+            "data-depends-values": json.dumps(prop.dependency_values),
         }
         if not prop.is_active(config):
             render["disabled"] = "disabled"

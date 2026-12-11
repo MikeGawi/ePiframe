@@ -296,6 +296,22 @@ def test_update(
     assert " : Done in 00:00:0" in output(capsys)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "shown"),
+    [([], True), (["redisplay"], True), (["test"], False), (["prepare"], False)],
+)
+@pytest.mark.usefixtures("plugins", "update", "commands")
+def test_busy_icon(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], shown: bool
+) -> None:
+    icon = MagicMock()
+    monkeypatch.setattr(cli, "busy_icon", icon)
+
+    assert cli.main(arguments) == 0
+
+    assert icon.called is shown
+
+
 @pytest.mark.usefixtures("plugins")
 def test_prepare_of_the_service_defers_full_scans(
     update: MagicMock, monkeypatch: pytest.MonkeyPatch
