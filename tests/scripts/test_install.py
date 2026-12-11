@@ -322,6 +322,32 @@ def test_apt_install_is_tried_again(
     assert result.stdout.count("slept 30") == attempts - 1
 
 
+# prints its calls; no package is found, apt-get update ends with UPDATE_CODE
+BROKEN_APT = (
+    'function apt-get { echo "apt $3"; [[ $3 == install ]] && return 100;'
+    ' return "$UPDATE_CODE"; }; function sleep { :; };'
+)
+
+
+@pytest.mark.parametrize("update_code", [0, 100])
+def test_package_lists_are_updated_before_another_attempt(
+    bash: Bash, update_code: int
+) -> None:
+    result = bash(
+        f"UPDATE_CODE={update_code}; {BROKEN_APT} apt_install_retry git || echo failed"
+    )
+
+    calls = [line for line in result.stdout.splitlines() if "Attempt" not in line]
+    assert calls == [
+        "apt install",
+        "apt update",
+        "apt install",
+        "apt update",
+        "apt install",
+        "failed",
+    ]
+
+
 def test_failed_packages_show_the_mirror_hint(bash: Bash, tmp_path: Path) -> None:
     count, log = tmp_path / "count", tmp_path / "install.log"
     count.touch()

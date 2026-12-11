@@ -148,11 +148,12 @@ class Schemas:
             return {"type": "array", "items": self.of(arguments[0])}
         if origin is dict:
             return {"type": "object", "additionalProperties": self.of(arguments[1])}
-        return self._nullable(arguments)  # X | None
+        return self._union(arguments)  # X | None, X | Y
 
-    def _nullable(self, arguments: tuple[Any, ...]) -> dict[str, Any]:
+    def _union(self, arguments: tuple[Any, ...]) -> dict[str, Any]:
         inner = [self.of(item) for item in arguments if item is not types.NoneType]
-        return {"anyOf": [*inner, {"type": "null"}]}
+        null = [{"type": "null"}] if types.NoneType in arguments else []
+        return {"anyOf": inner + null}
 
     def _plain(self, hint: Any) -> dict[str, Any]:
         if is_dataclass(hint):
@@ -239,9 +240,15 @@ class Schemas:
         return parameter | _described(item) | extra
 
     def _body(self, endpoint: Endpoint) -> dict[str, Any]:
-        if endpoint.form is None:
+        kinds = {
+            "multipart/form-data": endpoint.form,
+            "application/json": endpoint.body,
+        }
+        content = {
+            kind: {"schema": self.of(hint)} for kind, hint in kinds.items() if hint
+        }
+        if not content:
             return {}
-        content = {"multipart/form-data": {"schema": self.of(endpoint.form)}}
         return {"requestBody": {"required": True, "content": content}}
 
     def responses(self, endpoint: Endpoint) -> dict[str, Any]:

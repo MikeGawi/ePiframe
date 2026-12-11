@@ -16,12 +16,14 @@ Each surface runs a command with :func:`run_by`, which logs who ran it.
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
+from epiframe.service.hold import FOREVER, TOMORROW, hold_end
 from epiframe.web.extensions import Action, Level
 
 if TYPE_CHECKING:
@@ -31,14 +33,28 @@ log = get_logger("service")
 
 OK = "OK"
 BUSY = "The frame is changing the photo: try again when it is shown"
+NOT_EPAPER = "Only for an e-Paper display"
 LONGER_OFF = "Interval multiplication is disabled in configuration"
 INVALID_NUMBER = "Invalid number"
 LONGER = "Will be displayed {} time(s) longer ({} is max in configuration)"
 LONGER_SUM = "Multiplication sum up if already set"
 DISPLAY_STATE = "HDMI display: {}"
-DISPLAY_WORD = "Wrong power {!r}, expected on or off"
+DISPLAY_WORD = "Wrong power {!r}, expected on, off or toggle"
 ON = frozenset({"on", "1", "true", "yes"})
 OFF = frozenset({"off", "0", "false", "no"})
+TOGGLE = "toggle"
+HELD = "The photo stays until {}"
+HOLD_USAGE = (
+    "Use e.g. /hold 2h, /hold 3d, /hold 18:00, /hold tomorrow or /hold (until /resume)"
+)
+HOLD_CHOICES = (
+    ("", "until resumed"),
+    ("1h", "1 hour"),
+    ("3h", "3 hours"),
+    (TOMORROW, "until tomorrow"),
+    ("3d", "3 days"),
+    ("7d", "a week"),
+)
 # a Telegram command: the plugin actions with other ids stay off the bot
 BOT_NAME = re.compile(r"[a-z0-9_]{1,32}")
 
@@ -63,6 +79,8 @@ class InvalidArgument(Refused):
 class Argument:
     name: str  # e.g. "times"
     question: str  # asked when it is missing, e.g. "How many times longer?"
+    # (value, label) pairs to choose from in the WebUI (none: a number)
+    choices: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -89,6 +107,8 @@ class Command:
     # the command stops the service or the frame: answer before running it
     stops: bool = False
     plugin: str = ""  # the plugin that added it
+    # whether the frame can use it now (no button for it otherwise)
+    available: Callable[[], bool] = lambda: True
 
 
 def run_by(command: Command, argument: str, who: str) -> str:
@@ -138,7 +158,7 @@ class Commands:
         return [command for command in self if command.bot]
 
     def buttons(self) -> list[Command]:
-        return [command for command in self if command.button]
+        return [command for command in self if command.button and command.available()]
 
 
 # ------------------------------------------------------------------ the frame's
@@ -174,7 +194,21 @@ class Frame(Protocol):
     @property
     def multiplier(self) -> Multiplier: ...
 
+    @property
+    def epaper(self) -> bool: ...
+
+    @property
+    def held(self) -> bool: ...
+
     def next_photo(self) -> None: ...
+
+    def hold(self, until: datetime) -> None: ...
+
+    def release(self) -> None: ...
+
+    def clean(self) -> None: ...
+
+    def store(self) -> None: ...
 
     def reboot(self) -> None: ...
 
@@ -198,6 +232,25 @@ def next_photo(frame: Frame, _argument: str) -> str:
     return OK
 
 
+def clean(frame: Frame, _argument: str) -> str:
+    _check_epaper(frame)
+    if frame.busy:  # the new photo refreshes the panel anyway
+        raise Refused(BUSY)
+    frame.clean()
+    return OK
+
+
+def storage(frame: Frame, _argument: str) -> str:
+    _check_epaper(frame)
+    frame.store()
+    return OK
+
+
+def _check_epaper(frame: Frame) -> None:
+    if not frame.epaper:
+        raise Refused(NOT_EPAPER)
+
+
 def longer(frame: Frame, argument: str) -> str:
     if not frame.interval_enabled:
         raise Refused(LONGER_OFF)
@@ -210,15 +263,49 @@ def longer(frame: Frame, argument: str) -> str:
     return f"{OK}\n{LONGER.format(total, maximum)}{summed}"
 
 
+def hold(frame: Frame, argument: str) -> str:
+    """Keep the photo (``on``, ``off`` and ``toggle``: for a switch or a button)."""
+    word = argument.strip().lower()
+    if word in _ends_hold(frame):
+        return resume(frame, "")
+    end = _hold_end("" if word in ON | {TOGGLE} else word)
+    frame.hold(end)
+    text = "it is resumed" if end == FOREVER else end.strftime("%Y-%m-%d %H:%M")
+    return f"{OK}\n{HELD.format(text)}"
+
+
+def _ends_hold(frame: Frame) -> frozenset[str]:
+    return OFF | {TOGGLE} if frame.held else OFF
+
+
+def _hold_end(text: str) -> datetime:
+    try:
+        return hold_end(text, datetime.now().astimezone())
+    except (ValueError, OverflowError) as error:
+        raise InvalidArgument(HOLD_USAGE) from error
+
+
+def resume(frame: Frame, _argument: str) -> str:
+    frame.release()
+    return OK
+
+
 def display(frame: Frame, argument: str) -> str:
     words = argument.lower().split(maxsplit=1)
     if not words:
         state = frame.hdmi.state()
         return DISPLAY_STATE.format("on" if state else "off or unknown")
-    if words[0] not in ON | OFF:
-        raise InvalidArgument(DISPLAY_WORD.format(words[0]))
-    frame.hdmi.set(words[0] in ON)
+    frame.hdmi.set(_power(words[0], frame))
     return OK
+
+
+def _power(word: str, frame: Frame) -> bool:
+    """The power ``word`` asks for; a display in an unknown state is on."""
+    if word == TOGGLE:
+        return frame.hdmi.state() is False
+    if word not in ON | OFF:
+        raise InvalidArgument(DISPLAY_WORD.format(word))
+    return word in ON
 
 
 def frame_commands(frame: Frame) -> list[Command]:
@@ -240,12 +327,35 @@ def frame_commands(frame: Frame) -> list[Command]:
             button=Button("Show Longer", "bi bi-hourglass-split"),
         ),
         Command(
+            "hold",
+            "Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)",
+            Level.CONTROL,
+            partial(hold, frame),
+            argument=Argument("time", "Keep the photo for how long?", HOLD_CHOICES),
+            button=Button("Hold Photo", "bi bi-pause-circle"),
+        ),
+        Command(
+            "resume",
+            "Change the photos again after a hold",
+            Level.CONTROL,
+            partial(resume, frame),
+            button=Button("Resume", "bi bi-play-circle"),
+        ),
+        Command(
             "display",
-            "Turn the HDMI display on or off (# = on/off), show its state",
+            "Turn the HDMI display on or off (# = on/off/toggle), show its state",
             Level.CONTROL,
             partial(display, frame),
-            argument=Argument("power", "On or off?"),
+            argument=Argument("power", "On, off or toggle?"),
             api=False,  # the REST API has display_power
+        ),
+        Command(
+            "clean",
+            "Clean the e-Paper display (black, white, the photo again)",
+            Level.CONTROL,
+            partial(clean, frame),
+            button=Button("Clean Display", "bi bi-stars"),
+            available=lambda: frame.epaper,
         ),
         Command(
             "restart",
@@ -271,6 +381,15 @@ def frame_commands(frame: Frame) -> list[Command]:
             # the Tools page shows it apart from the others
             button=Button("Power Off", "bi bi-power", tools=False),
             stops=True,
+        ),
+        Command(
+            "storage",
+            "Clear the e-Paper display to white and power off (to store the frame)",
+            Level.ADMIN,
+            partial(storage, frame),
+            button=Button("Clear and Power Off", "bi bi-box-seam", tools=False),
+            stops=True,
+            available=lambda: frame.epaper,
         ),
     ]
 

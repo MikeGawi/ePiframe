@@ -52,14 +52,12 @@ def test_convert(
     pipeline.convert(original, pipeline.target, PHOTO)
 
     assert pipeline.target.read_bytes() == original.read_bytes()
-    work = str(original.with_name(f"{WORK_PREFIX}origphoto.jpg"))
     magick.convert.assert_called_once_with(
-        work,
+        str(original),  # no plugin edits it: no copy
         "photo.bmp",
         ConvertSettings.from_config(pipeline.config, hdmi=False),
         Thumbnails.from_config(pipeline.config),
     )
-    assert not Path(work).exists()  # 1.x left the pre_ files
     magick.auto_orient.assert_not_called()
     assert caplog.messages == ["Processing the photo...", "Success!"]
 
@@ -77,9 +75,11 @@ def test_convert_without_thumbnails(
 def test_conversion_error(
     make_pipeline: MakePipeline,
     magick: MagicMock,
+    plugins: MagicMock,
     original: Path,
 ) -> None:
     magick.convert.side_effect = ImageMagickError("convert: broken")
+    plugins.with_hook.return_value = [make_plugin()]
     pipeline = make_pipeline()
 
     with pytest.raises(UpdateError, match=r"^Fail! convert: broken$"):
@@ -88,10 +88,17 @@ def test_conversion_error(
     assert list(original.parent.glob(f"{WORK_PREFIX}*")) == []
 
 
+@pytest.fixture
+def preprocessing(plugins: MagicMock) -> None:
+    """A plugin that edits the photo before the conversion."""
+    plugins.with_hook.return_value = [make_plugin()]
+
+
+@pytest.mark.usefixtures("preprocessing")
 @pytest.mark.parametrize(
     "turned_message", [(True, "Success!"), (False, "Success! Already upright")]
 )
-def test_auto_orientation(
+def test_auto_orientation_for_plugins(
     make_pipeline: MakePipeline,
     magick: MagicMock,
     original: Path,
@@ -104,18 +111,33 @@ def test_auto_orientation(
 
     pipeline.convert(original, pipeline.target, PHOTO)
 
-    # the original itself is turned (the WebUI and the bot offer it)
-    magick.auto_orient.assert_called_once_with(str(original))
+    # the plugins' copy is turned, not the original
+    work = original.with_name(f"{WORK_PREFIX}origphoto.jpg")
+    magick.auto_orient.assert_called_once_with(str(work))
+    assert not work.exists()  # 1.x left the pre_ files
     assert caplog.messages[:2] == ["Auto-orientate the photo...", message]
+
+
+def test_auto_orientation_without_plugins(
+    make_pipeline: MakePipeline, magick: MagicMock, original: Path
+) -> None:
+    pipeline = make_pipeline(auto_orientation="1")
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    magick.auto_orient.assert_not_called()  # the conversion turns it in memory
+    assert magick.convert.call_args.args[2].auto_orient
 
 
 def test_auto_orientation_error(
     make_pipeline: MakePipeline,
     magick: MagicMock,
+    plugins: MagicMock,
     original: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     magick.auto_orient.side_effect = ImageMagickError("convert: broken")
+    plugins.with_hook.return_value = [make_plugin()]
     pipeline = make_pipeline(auto_orientation="1")
 
     pipeline.convert(original, pipeline.target, PHOTO)
