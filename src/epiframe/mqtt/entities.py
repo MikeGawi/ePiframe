@@ -34,6 +34,8 @@ ICONS = {
     "next": "mdi:skip-next",
     "longer": "mdi:timer-sand",
     "poweroff": "mdi:power",
+    "clean": "mdi:broom",
+    "storage": "mdi:package-variant",
 }
 RESTARTS = ("restart", "reboot")
 # allowed in a discovery topic (the id of a plugin's action may be anything)
@@ -88,6 +90,28 @@ SENSORS = (
 )
 
 
+PANEL_SENSORS = (
+    Sensor(
+        "full_refreshes",
+        "Full panel refreshes",
+        {
+            "state_class": "total_increasing",
+            "icon": "mdi:counter",
+            "entity_category": "diagnostic",
+        },
+    ),
+    Sensor(
+        "partial_refreshes",
+        "Partial panel refreshes",
+        {
+            "state_class": "total_increasing",
+            "icon": "mdi:counter",
+            "entity_category": "diagnostic",
+        },
+    ),
+)
+
+
 def is_hdmi(config: ValueSource) -> bool:
     return DisplayType.is_hdmi(config.get("display_type"))
 
@@ -99,6 +123,10 @@ def photo_format(config: ValueSource) -> str:
 
 
 def _usable(command: Command, config: ValueSource) -> bool:
+    return command.available() and _wanted(command, config)
+
+
+def _wanted(command: Command, config: ValueSource) -> bool:
     if command.name == DISPLAY:
         return is_hdmi(config)
     if command.name == "longer":  # refused when it is off
@@ -159,6 +187,11 @@ def _number(topics: Topics) -> Payload:
     }
 
 
+def sensors(config: ValueSource) -> tuple[Sensor, ...]:
+    """The sensors of this frame (the panel ones: e-Paper only)."""
+    return SENSORS if is_hdmi(config) else SENSORS + PANEL_SENSORS
+
+
 def _control(command: Command, topics: Topics) -> tuple[str, Payload]:
     """The platform and the payload of the entity that runs ``command``."""
     if command.name == DISPLAY:
@@ -192,7 +225,7 @@ def _entities(
     config: ValueSource,
 ) -> Iterator[tuple[str, str, Payload]]:
     """The ``(platform, key, payload)`` of every entity."""
-    for sensor in SENSORS:
+    for sensor in sensors(config):
         yield "sensor", sensor.key, _sensor(sensor, topics)
     for command in commands:
         platform, payload = _control(command, topics)

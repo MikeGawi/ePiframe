@@ -9,7 +9,9 @@ from unittest.mock import MagicMock
 import pytest
 from PIL import Image
 
+from epiframe.config import paths
 from epiframe.core import system
+from epiframe.display.controller import DisplayState, StateFile
 from epiframe.mqtt import state as state_module
 from epiframe.mqtt.state import FrameState, photo_count, photo_message
 from epiframe.photos.index import PhotoIndex
@@ -37,6 +39,8 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
     save_photo(frame)
     frame.next_update = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
     PhotoIndex(frame.config.get("photo_db_file")).close()
+    panel = DisplayState(full_total=120, partial_total=7)
+    StateFile(paths.DISPLAY_STATE_FILE).save(panel)
 
     state = FrameState(frame).read()
 
@@ -51,6 +55,8 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
         "temperature": 48.3,
         "memory": 37,
         "interval": 90,
+        "full_refreshes": 120,
+        "partial_refreshes": 7,
     }
 
 
@@ -70,6 +76,8 @@ def test_nothing_known(
         "temperature": None,
         "memory": None,
         "interval": 10,
+        "full_refreshes": 0,
+        "partial_refreshes": 0,
     }
 
 

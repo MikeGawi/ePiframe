@@ -14,6 +14,7 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   display shows the photo;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
+- the nightly cleaning of an e-Paper display (:mod:`epiframe.service.cleaning`);
 - the buttons on the frame (:mod:`epiframe.buttons.watcher`);
 - the MQTT client for Home Assistant (:mod:`epiframe.mqtt.client`);
 - the internet connection check (every minute): it logs the changes, shows the
@@ -84,7 +85,8 @@ from epiframe.display.process import (
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
-from epiframe.service.frame import Frame, Trigger
+from epiframe.service.cleaning import NightlyCleaning
+from epiframe.service.frame import Care, Frame, Trigger
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -118,6 +120,8 @@ INDEX_NICE = 19  # its priority: the lowest
 # then the display processes (busy icon, the photo with its second attempt, error
 # icon), each stopped after its own time limit, and a margin
 UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 2 * ICON_TIMEOUT + PHOTO_TIME_LIMIT + 300
+# seconds the care for the panel may take: its attempts, the error icon, a margin
+CARE_LIMIT = PHOTO_TIME_LIMIT + ICON_TIMEOUT + 300
 # the threads that run until the stop: one that ends is a bug (plugin threads may end)
 ESSENTIAL_THREADS = (
     "scheduler",
@@ -127,6 +131,7 @@ ESSENTIAL_THREADS = (
     "telegram",
     "mqtt",
     "buttons",
+    "cleaning",
     "network",
 )
 
@@ -136,6 +141,7 @@ WEB_START = PREFIX + "Starting ePiframe WebUI server"
 BOT_START = PREFIX + "Starting Telegram Bot"
 BUTTONS_START = PREFIX + "Watching the buttons"
 MQTT_START = PREFIX + "Starting the MQTT client for Home Assistant"
+STORED = PREFIX + "The display is clear, powering off"
 OFFLINE = "No internet connection!"
 ONLINE = "The internet connection is back"
 
@@ -184,7 +190,7 @@ class Service:
         self.indexer = Refresher(name="Background photo indexing")
         self.display = display or DisplayProcess(lambda: self.frame.config)
         self.scheduler = PhotoScheduler(
-            self.frame, self.start_update, scheduled=parts.schedule
+            self.frame, self.start_update, self.take_care, scheduled=parts.schedule
         )
         self.threads: list[threading.Thread] = []
         self.bot: TelegramBot | None = None
@@ -199,7 +205,7 @@ class Service:
         # monotonic time by which the running photo change should end
         self.update_deadline: float | None = None
 
-    def trigger(self, trigger: Trigger) -> None:
+    def trigger(self, trigger: Trigger | Care) -> None:
         self.scheduler.trigger(trigger)
 
     # ------------------------------------------------------------ photo change
@@ -219,6 +225,28 @@ class Service:
             finally:
                 self.update_deadline = None
                 publish(self.frame.next_update)
+
+    def take_care(self, care: Care) -> bool:
+        """Clean the e-Paper panel, or leave it white and power off the frame;
+        return whether the power goes off. Without a clean panel it stays on."""
+        self.update_deadline = time.monotonic() + CARE_LIMIT
+        with self.frame.changing():
+            publish(self.frame.next_update, busy=True)
+            try:
+                if care is Care.CLEAN:
+                    self.display.clean(self.frame.current_file())
+                    return False
+                self.display.clear()
+            except Exception as error:  # a vendor driver must not end the service
+                log.error(f"Error cleaning the display: {error}")
+                self.failed(f"cleaning the display: {error}")
+                return False
+            finally:
+                self.update_deadline = None
+                publish(self.frame.next_update)
+        log.info(STORED)
+        self.frame.power_off()
+        return True
 
     def updated(self, code: int | None) -> None:
         """Show the photo prepared by the update that ended with exit ``code``."""
@@ -276,6 +304,11 @@ class Service:
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
         self._start_surfaces()
+        if self.parts.schedule:
+            cleaning = NightlyCleaning(self.frame)
+            self._spawn(
+                "cleaning", lambda: self._repeat(cleaning.check, "nightly cleaning")
+            )
         self._spawn("network", self.watch_network)
         self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):

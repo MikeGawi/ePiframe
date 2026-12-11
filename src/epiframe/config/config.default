@@ -177,6 +177,17 @@ fast_refresh=0
 # Default: 10
 full_refresh_every=10
 
+# Clean the e-Paper display every night: black, white and then the same photo again.
+# It clears the traces that older photos leave (ghosting).
+; Once at any time: the clean command (Tools page, Telegram bot, a button on the frame).
+# Default: 0 (off)
+nightly_cleaning=0
+
+# When to clean it (HH:MM), best when nobody looks at the frame: the display flashes for
+# some seconds (color displays up to two minutes). Works out of the working hours too.
+# Default: 03:00
+nightly_cleaning_time=03:00
+
 # Show a busy icon (hourglass) while the photo changes.
 # The icons are drawn on the photo with a partial refresh: Waveshare panels whose
 # driver has it (e.g. epd7in5_V2, epd2in13_V4, epd4in2_V2) and HDMI.

@@ -15,12 +15,14 @@ DELIMITER = ","
 DAYS = 7
 
 
+def parse_clock(value: str) -> time:
+    """Parse ``HH:MM``; raise ``ValueError`` otherwise."""
+    return datetime.strptime(value.strip(), TIME_FORMAT).time()
+
+
 def parse_time(value: str) -> time | None:
     """Parse ``HH:MM`` (``None`` for ``-``); raise ``ValueError`` otherwise."""
-    value = value.strip()
-    if value == NO_TIME:
-        return None
-    return datetime.strptime(value, TIME_FORMAT).time()
+    return None if value.strip() == NO_TIME else parse_clock(value)
 
 
 def _parse_week(values: Sequence[str]) -> tuple[time | None, ...]:

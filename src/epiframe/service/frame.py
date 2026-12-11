@@ -52,7 +52,14 @@ class Trigger(Enum):
         return tuple(self.value)
 
 
-TriggerHandler = Callable[[Trigger], None]
+class Care(Enum):
+    """Care for an e-Paper panel (the photo doesn't change)."""
+
+    CLEAN = "clean"  # clear the ghosting, then the same photo again
+    STORAGE = "storage"  # leave the panel white and power off
+
+
+TriggerHandler = Callable[[Trigger | Care], None]
 
 
 def _now() -> datetime:
@@ -298,6 +305,19 @@ class Frame:
         """Show the pattern of the safe area (safe_margin_* settings) until the
         next photo change."""
         self._trigger(Trigger.CALIBRATE)
+
+    @property
+    def epaper(self) -> bool:
+        """Whether the display is an e-Paper one."""
+        return not DisplayType.is_hdmi(self.config.get("display_type"))
+
+    def clean(self) -> None:
+        """Clear the ghosting of the e-Paper panel and show the photo again."""
+        self.on_trigger(Care.CLEAN)
+
+    def store(self) -> None:
+        """Leave the e-Paper panel white and power off the frame."""
+        self.on_trigger(Care.STORAGE)
 
     def _trigger(self, trigger: Trigger) -> None:
         self.multiplier.remove()

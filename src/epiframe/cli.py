@@ -21,7 +21,9 @@ from epiframe.config.property import ConfigError
 from epiframe.core.logs import format_duration, get_logger, setup_logging
 from epiframe.diagnostics import bundle, doctor
 from epiframe.diagnostics.doctor import Doctor
+from epiframe.diagnostics.frame import panel_text
 from epiframe.display.base import DisplayError
+from epiframe.display.controller import DisplayController, StateFile
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.service import daemon
@@ -156,6 +158,15 @@ def support_bundle(arguments: argparse.Namespace) -> int:
     target = bundle.save(data, arguments.file or caller_path(bundle.file_name()))
     log.info(f"Support bundle saved to {target}")
     log.info("Look through it, then attach it to the GitHub issue.")
+    return 0
+
+
+def panel(arguments: argparse.Namespace) -> int:
+    """Show the refreshes of the e-Paper panel, or count them from zero."""
+    config = load_config()
+    if arguments.new:
+        DisplayController(lambda: config).reset_counters()
+    log.info(panel_text(StateFile(paths.DISPLAY_STATE_FILE).read()))
     return 0
 
 
@@ -360,6 +371,13 @@ def build_parser() -> argparse.ArgumentParser:
         " current folder)",
     )
     support.set_defaults(handler=support_bundle)
+    refreshes = commands.add_parser(
+        "panel", help="show how many times the e-Paper panel was refreshed"
+    )
+    refreshes.add_argument(
+        "--new", action="store_true", help="a new panel: count from zero"
+    )
+    refreshes.set_defaults(handler=panel)
     for name, (tool, help_text) in TOOLS.items():
         commands.add_parser(name, help=help_text).set_defaults(
             handler=partial(run_tool, tool)

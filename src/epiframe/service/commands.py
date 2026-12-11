@@ -31,6 +31,7 @@ log = get_logger("service")
 
 OK = "OK"
 BUSY = "The frame is changing the photo: try again when it is shown"
+NOT_EPAPER = "Only for an e-Paper display"
 LONGER_OFF = "Interval multiplication is disabled in configuration"
 INVALID_NUMBER = "Invalid number"
 LONGER = "Will be displayed {} time(s) longer ({} is max in configuration)"
@@ -90,6 +91,8 @@ class Command:
     # the command stops the service or the frame: answer before running it
     stops: bool = False
     plugin: str = ""  # the plugin that added it
+    # whether the frame can use it now (no button for it otherwise)
+    available: Callable[[], bool] = lambda: True
 
 
 def run_by(command: Command, argument: str, who: str) -> str:
@@ -139,7 +142,7 @@ class Commands:
         return [command for command in self if command.bot]
 
     def buttons(self) -> list[Command]:
-        return [command for command in self if command.button]
+        return [command for command in self if command.button and command.available()]
 
 
 # ------------------------------------------------------------------ the frame's
@@ -175,7 +178,14 @@ class Frame(Protocol):
     @property
     def multiplier(self) -> Multiplier: ...
 
+    @property
+    def epaper(self) -> bool: ...
+
     def next_photo(self) -> None: ...
+
+    def clean(self) -> None: ...
+
+    def store(self) -> None: ...
 
     def reboot(self) -> None: ...
 
@@ -197,6 +207,25 @@ def next_photo(frame: Frame, _argument: str) -> str:
         raise Refused(BUSY)
     frame.next_photo()
     return OK
+
+
+def clean(frame: Frame, _argument: str) -> str:
+    _check_epaper(frame)
+    if frame.busy:  # the new photo refreshes the panel anyway
+        raise Refused(BUSY)
+    frame.clean()
+    return OK
+
+
+def storage(frame: Frame, _argument: str) -> str:
+    _check_epaper(frame)
+    frame.store()
+    return OK
+
+
+def _check_epaper(frame: Frame) -> None:
+    if not frame.epaper:
+        raise Refused(NOT_EPAPER)
 
 
 def longer(frame: Frame, argument: str) -> str:
@@ -256,6 +285,14 @@ def frame_commands(frame: Frame) -> list[Command]:
             api=False,  # the REST API has display_power
         ),
         Command(
+            "clean",
+            "Clean the e-Paper display (black, white, the photo again)",
+            Level.CONTROL,
+            partial(clean, frame),
+            button=Button("Clean Display", "bi bi-stars"),
+            available=lambda: frame.epaper,
+        ),
+        Command(
             "restart",
             "Restart the ePiframe service",
             Level.ADMIN,
@@ -279,6 +316,15 @@ def frame_commands(frame: Frame) -> list[Command]:
             # the Tools page shows it apart from the others
             button=Button("Power Off", "bi bi-power", tools=False),
             stops=True,
+        ),
+        Command(
+            "storage",
+            "Clear the e-Paper display to white and power off (to store the frame)",
+            Level.ADMIN,
+            partial(storage, frame),
+            button=Button("Clear and Power Off", "bi bi-box-seam", tools=False),
+            stops=True,
+            available=lambda: frame.epaper,
         ),
     ]
 

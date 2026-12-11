@@ -428,6 +428,10 @@ class WaveshareDisplay:
             return self._driver.capabilities - {Capability.PARTIAL}
         return self._driver.capabilities
 
+    @property
+    def refreshes(self) -> int:
+        return 2 if self._clear else 1  # the vendor clear is a refresh too
+
     def show(self, path: Path | str) -> None:
         self._safely(self._refresh, _load_image(path))
 

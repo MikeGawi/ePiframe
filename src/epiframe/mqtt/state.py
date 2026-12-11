@@ -9,7 +9,9 @@ from typing import Any
 
 from PIL import Image
 
+from epiframe.config import paths
 from epiframe.core import system
+from epiframe.display.controller import StateFile
 from epiframe.mqtt.entities import DISPLAY, INTERVAL, OFF, ON, is_hdmi, photo_format
 from epiframe.photos.index import PhotoIndex
 from epiframe.service.frame import Frame
@@ -81,7 +83,11 @@ class FrameState:
 
     def _display(self) -> State:
         if not is_hdmi(self.frame.config):
-            return {}
+            panel = StateFile(paths.DISPLAY_STATE_FILE).read()
+            return {
+                "full_refreshes": panel.full_total,
+                "partial_refreshes": panel.partial_total,
+            }
         on = self.frame.hdmi.state()
         return {DISPLAY: None if on is None else ON if on else OFF}
 
