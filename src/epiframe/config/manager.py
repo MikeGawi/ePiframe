@@ -168,6 +168,7 @@ def _image_settings() -> list[ConfigProperty]:
             possible=imagemagick.CONVERT_OPTIONS,
             **spi,
         ),
+        ConfigProperty("epaper_enhance", BOOLEAN, **spi),
         ConfigProperty("image_width", INTEGER, min_value=1),
         ConfigProperty("image_height", INTEGER, min_value=1),
         ConfigProperty("grayscale", BOOLEAN, **hdmi),

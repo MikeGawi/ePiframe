@@ -81,7 +81,7 @@ sequenceDiagram
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
-    U->>U: auto-orient, preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U->>U: preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
     U-->>S: exit code 0, photo.bmp ready
     S->>D: show photo.bmp
     D->>D: display lock, init, full refresh, sleep

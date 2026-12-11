@@ -12,6 +12,25 @@ Release: `vX.Y.Z` · Date: · Tested by:
       `install.sh` and DEB on a clean runner)
 - [ ] The version in `pyproject.toml` is the release version (`2.0.0a4` for `v2.0.0-alpha.4`, `2.0.0` for
       `v2.0.0`) and `uv.lock` is updated (`uv lock`)
+- [ ] The display libraries checked for changes since the pinned commits (`WAVESHARE_COMMIT` and `INKY_COMMIT` in
+      `install.sh`, also used by the DEB build), before the hardware tests, so that they run with the final pins:
+    - what changed: `https://github.com/waveshareteam/e-Paper/compare/<WAVESHARE_COMMIT>...master` (only
+      `RaspberryPi_JetsonNano/python/lib/waveshare_epd` matters) and
+      `https://github.com/pimoroni/inky/compare/<INKY_COMMIT>...main` (`inky/`, the changelog and the
+      dependencies in its `pyproject.toml`)
+    - impact on `src/epiframe/display/waveshare.py`: new, renamed or removed drivers, method names and arguments,
+      buffer layouts, the partial refresh recipes and the 4-gray mode, `epdconfig` (GPIO and SPI)
+    - impact on `src/epiframe/display/pimoroni.py`: new or removed modules and classes (`CLASSES`,
+      `MULTICOLOR`), `set_image` / `show` / `set_border`, the palettes and the blending formula
+    - new Python or system packages needed by the libraries (`pyproject.toml`, `install.sh`, the DEB `Depends`)
+    - the decision for each library written below: pin moved (then section 2 on a panel of that maker) or kept,
+      and why
+
+| Library | Pinned commit | Newest commit | Changes that matter | Decision |
+|---|---|---|---|---|
+| Waveshare e-Paper | | | | |
+| Pimoroni Inky | | | | |
+
 - [ ] DEB packages of the commit built (`scripts/build_deb.sh --check-tag vX.Y.Z`, or the CI artifact
       `deb-packages`) and copied to the devices
 
@@ -109,6 +128,14 @@ HDMI:
       *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
       `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
+- [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
+      the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
+- [ ] `background_color=photo`: a smooth blurred background around a vertical and a 4:3 photo; `auto`: a 3:2 photo
+      fills the display, a vertical one has the blurred background; the same on a vertical frame (`horizontal=0`)
+- [ ] `epaper_enhance=1` on a black and white panel: more contrast and sharper details, also with `4 grays`; dark photos
+      keep details with `contrast=0`
+- [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
+      display and the whole change; the log has the `Times:` line of each change
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
 - [ ] The service survives a reboot (`sudo reboot`: it starts, the next photo changes on time) and a power cut
