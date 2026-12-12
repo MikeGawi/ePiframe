@@ -104,7 +104,7 @@ HDMI:
 - [ ] Home Assistant (`use_mqtt=1`, a broker with a login): the frame appears by itself within a minute, *Next Photo*
       changes the photo, *State* shows *Busy* meanwhile; `mqtt_photo=1` shows the new photo after the change;
       `mqtt_level=admin` adds *Interval* and *Reboot*, a reboot runs once and the frame comes back from *unavailable*;
-      `use_mqtt=0` removes it. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
+      `use_mqtt=0` removes it. The REST package of `docs/API.md` works with a `control` key. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
 - [ ] Telegram notifications (`notify_chat_id`): a failed photo change (e.g. `use_local=1` with an empty folder
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at

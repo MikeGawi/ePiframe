@@ -501,6 +501,9 @@ stopped or it is offline. After `use_mqtt=0` it disappears from Home Assistant.
 (`mqtt_tls=1`, the certificate of the broker must be trusted by the system) outside your home network. The commands
 are logged as `Home Assistant (MQTT)`.
 
+Without an MQTT broker Home Assistant can use the REST API of the frame: a ready configuration to copy, also with
+showing a camera picture on the frame, is in [ePiframe API](docs/API.md#home-assistant).
+
 ## Plugins
 
 ePiframe supports plugins that anybody can write: new photo sources, photo processing, API endpoints, buttons and pages in the WebUI, background threads. See [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for the documentation, a tutorial, examples and the list of available plugins.
