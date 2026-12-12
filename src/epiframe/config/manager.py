@@ -5,6 +5,7 @@ The option lists and validators come from the modules that use the settings.
 
 from typing import TypedDict
 
+from epiframe.buttons import settings as buttons
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigProperty, CrossCheck, PropertyType
 from epiframe.core import schedule
@@ -324,6 +325,27 @@ def _home_assistant_settings() -> list[ConfigProperty]:
     ]
 
 
+def _button_settings() -> list[ConfigProperty]:
+    commands = [
+        ConfigProperty(
+            buttons.command_entry(name), dependency="use_buttons", not_empty=False
+        )
+        for name in buttons.NAMES
+    ]
+    pins = [
+        ConfigProperty(
+            buttons.pin_entry(name),
+            INTEGER,
+            dependency="use_buttons",
+            min_value=buttons.LOWEST_PIN,
+            max_value=buttons.HIGHEST_PIN,
+            cross_check=buttons.pin_check(name),
+        )
+        for name in buttons.NAMES
+    ]
+    return [ConfigProperty("use_buttons", BOOLEAN), *commands, *pins]
+
+
 class ConfigManager(ConfigBase):
     """``config.cfg`` of the frame."""
 
@@ -343,4 +365,5 @@ class ConfigManager(ConfigBase):
             *_telegram_settings(),
             *_web_settings(),
             *_home_assistant_settings(),
+            *_button_settings(),
         ]

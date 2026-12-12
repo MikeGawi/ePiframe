@@ -39,6 +39,7 @@ flowchart LR
     web["web thread<br/>WebUI + REST API"] -->|next photo| scheduler["scheduler thread"]
     telegram["telegram thread<br/>bot"] -->|next photo| scheduler
     mqtt["mqtt thread<br/>Home Assistant"] -->|next photo| scheduler
+    buttons["buttons thread<br/>GPIO"] -->|next photo| scheduler
     scheduler -->|epiframe prepare| update(["photo update"])
     scheduler -->|photo, icons| display(["display process"])
     network["network thread<br/>internet check"] -->|offline icon| display
@@ -54,13 +55,14 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
 | `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
+| `buttons` | The push buttons on the frame when `use_buttons` is on: `gpiozero` watches the pins, this thread runs the commands one after another. ([`buttons/watcher.py`](../src/epiframe/buttons/watcher.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
 | `releases` | Looks for a new ePiframe release once a day (`check_new_version`). ([`core/releases.py`](../src/epiframe/core/releases.py)) |
 | `plugin <folder>` | The `service_thread` of each plugin that has one. |
 | `watchdog` | Only under systemd: tells systemd the service is alive while the other threads run and no photo change hangs past its time limit, so systemd restarts a stuck service. ([`watchdog.py`](../src/epiframe/service/watchdog.py)) |
 
-The WebUI, the bot and the MQTT threads read the configuration every minute: they start once enabled, and a failed
+The WebUI, the bot, the MQTT and the buttons threads read the configuration every minute: they start once enabled, and a failed
 start (e.g. the port is taken) is tried again a minute later. `epiframe service web` / `epiframe service telegram`
 runs only that part. At the start the service also finds an unclean stop of its last run and checks its
 databases ([`unclean.py`](../src/epiframe/service/unclean.py), [Unclean stops](../INSTALL.md#unclean-stops)).
@@ -221,6 +223,7 @@ a template and a tutorial.
 | `display/` | Drivers, the display controller and process, status icons. |
 | `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
 | `bot/` | The Telegram bot and the problem notifications. |
+| `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
 | `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
 | `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |

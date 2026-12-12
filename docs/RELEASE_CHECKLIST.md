@@ -105,6 +105,10 @@ HDMI:
       changes the photo, *State* shows *Busy* meanwhile; `mqtt_photo=1` shows the new photo after the change;
       `mqtt_level=admin` adds *Interval* and *Reboot*, a reboot runs once and the frame comes back from *unavailable*;
       `use_mqtt=0` removes it. The REST package of `docs/API.md` works with a `control` key. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
+- [ ] Buttons (`use_buttons=1`; a wire between GPIO 5 and the ground works too): a press changes the photo and is in
+      the log, also right after a photo change (the display process and the service use the GPIO at the same time); one
+      press = one command; `poweroff` only after 3 seconds; `button_d=next` on a Waveshare display is refused (its pin
+      24). On an Inky Impression: A to D
 - [ ] Telegram notifications (`notify_chat_id`): a failed photo change (e.g. `use_local=1` with an empty folder
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at

@@ -602,7 +602,7 @@ name = "colorzero"
 version = "2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "setuptools", marker = "platform_machine == 'aarch64' or platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
+    { name = "setuptools" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b3/ca/688824a06e8c4d04c7d2fd2af2d8da27bed51af20ee5f094154e1d680334/colorzero-2.0.tar.gz", hash = "sha256:e7d5a5c26cd0dc37b164ebefc609f388de24f8593b659191e12d85f8f9d5eb58", size = 25382, upload-time = "2021-03-15T23:42:23.261Z" }
 wheels = [
@@ -894,6 +894,7 @@ dependencies = [
 dev = [
     { name = "fastjsonschema" },
     { name = "genbadge", extra = ["coverage", "tests"] },
+    { name = "gpiozero" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -910,6 +911,7 @@ docs = [
 ]
 test = [
     { name = "fastjsonschema" },
+    { name = "gpiozero" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mock" },
@@ -950,6 +952,7 @@ requires-dist = [
 dev = [
     { name = "fastjsonschema", specifier = ">=2.22.3" },
     { name = "genbadge", extras = ["coverage", "tests"], specifier = ">=1.1.3" },
+    { name = "gpiozero", specifier = ">=2.0.1" },
     { name = "mypy", specifier = ">=2" },
     { name = "pre-commit", specifier = ">=4" },
     { name = "pytest", specifier = ">=9" },
@@ -964,6 +967,7 @@ dev = [
 docs = [{ name = "zensical", specifier = ">=0.1.5" }]
 test = [
     { name = "fastjsonschema", specifier = ">=2.22.3" },
+    { name = "gpiozero", specifier = ">=2.0.1" },
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-cov", specifier = ">=7" },
     { name = "pytest-mock", specifier = ">=3.14" },
@@ -1245,7 +1249,7 @@ name = "gpiozero"
 version = "2.0.1.post3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorzero", marker = "platform_machine == 'aarch64' or platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
+    { name = "colorzero" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/67/63/864a3c36842cf7b05808aadf906763a024a1b13f2a4c8144e3163de91255/gpiozero-2.0.1.post3.tar.gz", hash = "sha256:745feab6df463ac2e9de10c67e2dd9f396e668ba4e281e92381d6c460100a8f7", size = 168403, upload-time = "2026-07-27T10:03:32.628Z" }
 wheels = [

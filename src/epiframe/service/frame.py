@@ -217,6 +217,10 @@ class Frame:
         return self._enabled("use_mqtt")
 
     @property
+    def buttons_enabled(self) -> bool:
+        return self._enabled("use_buttons")
+
+    @property
     def stats_enabled(self) -> bool:
         return self._enabled("show_stats")
 

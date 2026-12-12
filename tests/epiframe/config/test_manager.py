@@ -56,6 +56,7 @@ def test_new_config_is_the_default(config_file: Path) -> None:
         "Telegram bot",
         "Web interface",
         "Home Assistant",
+        "Buttons",
     ]
     assert config.get_section_properties("Weather") == [
         "show_weather",

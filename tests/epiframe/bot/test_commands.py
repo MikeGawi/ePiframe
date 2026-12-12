@@ -27,7 +27,7 @@ Commands:
 /log # - Show the last lines of the log (# = how many)
 /next - Show the next photo
 /longer # - Show the current photo # times longer
-/display # - Turn the HDMI display on or off (# = on/off), show its state
+/display # - Turn the HDMI display on or off (# = on/off/toggle), show its state
 /restart - Restart the ePiframe service
 /reboot - Reboot the frame
 /poweroff - Power off the frame
@@ -117,7 +117,7 @@ def test_display_state(
 
 def test_display_wrong_word(commands: Commands, frame: FakeFrame) -> None:
     assert run(commands, "/display dim") == [
-        ("text", "Wrong power 'dim', expected on or off")
+        ("text", "Wrong power 'dim', expected on, off or toggle")
     ]
     assert frame.calls == []
 

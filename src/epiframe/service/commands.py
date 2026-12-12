@@ -36,9 +36,10 @@ INVALID_NUMBER = "Invalid number"
 LONGER = "Will be displayed {} time(s) longer ({} is max in configuration)"
 LONGER_SUM = "Multiplication sum up if already set"
 DISPLAY_STATE = "HDMI display: {}"
-DISPLAY_WORD = "Wrong power {!r}, expected on or off"
+DISPLAY_WORD = "Wrong power {!r}, expected on, off or toggle"
 ON = frozenset({"on", "1", "true", "yes"})
 OFF = frozenset({"off", "0", "false", "no"})
+TOGGLE = "toggle"
 # a Telegram command: the plugin actions with other ids stay off the bot
 BOT_NAME = re.compile(r"[a-z0-9_]{1,32}")
 
@@ -215,10 +216,17 @@ def display(frame: Frame, argument: str) -> str:
     if not words:
         state = frame.hdmi.state()
         return DISPLAY_STATE.format("on" if state else "off or unknown")
-    if words[0] not in ON | OFF:
-        raise InvalidArgument(DISPLAY_WORD.format(words[0]))
-    frame.hdmi.set(words[0] in ON)
+    frame.hdmi.set(_power(words[0], frame))
     return OK
+
+
+def _power(word: str, frame: Frame) -> bool:
+    """The power ``word`` asks for; a display in an unknown state is on."""
+    if word == TOGGLE:
+        return frame.hdmi.state() is False
+    if word not in ON | OFF:
+        raise InvalidArgument(DISPLAY_WORD.format(word))
+    return word in ON
 
 
 def frame_commands(frame: Frame) -> list[Command]:
@@ -241,10 +249,10 @@ def frame_commands(frame: Frame) -> list[Command]:
         ),
         Command(
             "display",
-            "Turn the HDMI display on or off (# = on/off), show its state",
+            "Turn the HDMI display on or off (# = on/off/toggle), show its state",
             Level.CONTROL,
             partial(display, frame),
-            argument=Argument("power", "On or off?"),
+            argument=Argument("power", "On, off or toggle?"),
             api=False,  # the REST API has display_power
         ),
         Command(
