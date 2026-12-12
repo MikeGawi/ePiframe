@@ -16,6 +16,7 @@ interrupt a refresh.
 After a run that didn't end well :attr:`Refresher.problem` says why: the last
 line of its output (the update logs its error last), or that it was stopped or
 couldn't be started (the Telegram notifications show it).
+:attr:`Refresher.times` are the times of the steps the update logged.
 """
 
 import os
@@ -28,6 +29,7 @@ import time
 from collections.abc import Callable, Sequence
 
 from epiframe.core.logs import CONSOLE_ONLY_ENV, get_logger, log_line
+from epiframe.update.times import read_times
 
 MODULE = "epiframe"
 STOP_GRACE = 10  # seconds after SIGINT until SIGKILL
@@ -64,6 +66,7 @@ class Refresher:
         self._last_output = 0.0
         self._last_line = ""
         self.problem = ""  # why the last run didn't end well
+        self.times: dict[str, float] = {}  # seconds of the last run's steps
 
     def command(self, arguments: Sequence[str]) -> list[str]:
         return [self.python, "-P", "-m", self.module, *arguments]
@@ -84,6 +87,7 @@ class Refresher:
         priority.
         """
         self.problem = self._last_line = ""
+        self.times = {}
         process = self._start(arguments)
         if process is None:
             return None
@@ -114,6 +118,7 @@ class Refresher:
         self._last_output = time.monotonic()
         if line.strip():
             self._last_line = line
+            self.times = read_times(line_message(line)) or self.times
 
     def stop(self) -> None:
         """Stop the running update (the service stops); safe from any thread."""

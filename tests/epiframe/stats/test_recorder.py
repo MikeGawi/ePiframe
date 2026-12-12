@@ -33,6 +33,17 @@ def test_samples_are_written_in_batches(tmp_path: Path, sampler: Sampler) -> Non
     assert series.values == {"a": [0, 1, 2]}
 
 
+def test_extra_metrics(tmp_path: Path, sampler: Sampler) -> None:
+    store = MetricsStore(tmp_path / "stats.db")
+    stats = Recorder(store, sampler, batch=2)
+
+    stats.record({"photo_total": 30.5}, now=T0)
+    stats.record(now=T0 + 10)
+
+    series = store.series(Period.DAY, ["a", "photo_total"], now=T0 + 10)
+    assert series.values == {"a": [0, 1], "photo_total": [30.5, None]}
+
+
 def test_flush(tmp_path: Path, sampler: Sampler) -> None:
     store = MetricsStore(tmp_path / "stats.db")
     stats = Recorder(store, sampler)

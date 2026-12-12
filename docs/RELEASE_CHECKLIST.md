@@ -128,6 +128,10 @@ HDMI:
       *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
       `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
 - [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
+- [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
+      the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
+- [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
+      display and the whole change; the log has the `Times:` line of each change
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
 - [ ] The service survives a reboot (`sudo reboot`: it starts, the next photo changes on time) and a power cut
