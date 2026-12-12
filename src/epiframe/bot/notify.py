@@ -161,6 +161,11 @@ class Notifier:
             if incident is not None and incident.announced:
                 self._notes.append(f"{RESOLVED_MARK} {incident.resolution_text()}")
 
+    def problems(self) -> dict[str, str]:
+        """The incidents going on: the problem, with its reason."""
+        with self._lock:
+            return {i.kind.problem: i.detail for i in self._incidents.values()}
+
     def event(self, text: str) -> None:
         """Something to tell once."""
         with self._lock:

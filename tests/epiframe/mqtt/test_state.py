@@ -1,5 +1,7 @@
+import json
 import os
 import sqlite3
+from dataclasses import asdict
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -10,12 +12,15 @@ import pytest
 from PIL import Image
 
 from epiframe.config import paths
-from epiframe.core import system
+from epiframe.core import system, wifi
+from epiframe.core.releases import Release, State
 from epiframe.display.controller import DisplayState, StateFile
 from epiframe.mqtt import state as state_module
-from epiframe.mqtt.state import FrameState, photo_count, photo_message
+from epiframe.mqtt.state import FrameState, photo_count, photo_message, wifi_signal
 from epiframe.photos.index import PhotoIndex
 from epiframe.service.frame import Frame
+from epiframe.service.health import Health
+from epiframe.version import VERSION
 from tests.epiframe.service.conftest import MakeFrame
 
 
@@ -25,6 +30,13 @@ def readings(monkeypatch: pytest.MonkeyPatch) -> None:
     memory.ram.percent = 37
     monkeypatch.setattr(system, "memory", lambda: memory)
     monkeypatch.setattr(system, "temperature", lambda: 48.312)
+    monkeypatch.setattr(system, "load_average", lambda: (0.314, 0.2, 0.1))
+    monkeypatch.setattr(state_module, "wifi_signal", lambda: -61)
+
+
+def save_state(state: State) -> None:
+    """What the daily release check found."""
+    Path(paths.RELEASE_FILE).write_text(json.dumps(asdict(state)))
 
 
 def save_photo(frame: Frame, changed: float = 1_700_000_000) -> Path:
@@ -42,7 +54,10 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
     panel = DisplayState(full_total=120, partial_total=7)
     StateFile(paths.DISPLAY_STATE_FILE).save(panel)
 
-    state = FrameState(frame).read()
+    save_state(State(VERSION, 1.0, Release("v9.0.0", "https://release")))
+    health = Health(online=True, problems={"the photo change failed": "No photos"})
+
+    state = FrameState(frame, lambda: health).read()
 
     changed = datetime.fromisoformat(state.pop("photo_changed"))
     following = datetime.fromisoformat(state.pop("next_update"))
@@ -52,9 +67,20 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
     assert state == {
         "state": "Idle",
         "hold": "off",
+        "internet": "on",
+        "problem": "on",
+        "problems": {"the photo change failed": "No photos"},
         "photos": 0,
         "temperature": 48.3,
         "memory": 37,
+        "load": 0.31,
+        "wifi_signal": -61,
+        "update": {
+            "installed_version": VERSION.removeprefix("v"),
+            "latest_version": "9.0.0",
+            "title": "ePiframe",
+            "release_url": "https://release",
+        },
         "interval": 90,
         "full_refreshes": 120,
         "partial_refreshes": 7,
@@ -66,17 +92,33 @@ def test_nothing_known(
 ) -> None:
     monkeypatch.setattr(system, "memory", lambda: None)
     monkeypatch.setattr(system, "temperature", lambda: None)
-    frame = make_mqtt_frame(photo_convert_path=".")
+    monkeypatch.setattr(system, "load_average", lambda: None)
+    monkeypatch.setattr(state_module, "wifi_signal", lambda: None)
+    frame = make_mqtt_frame(photo_convert_path=".", check_new_version="0")
     frame.next_update = None
+    # found before the check was turned off
+    save_state(State(VERSION, 1.0, Release("v9.0.0", "https://release")))
+    installed = VERSION.removeprefix("v")
 
     assert FrameState(frame).read() == {
         "state": "Idle",
         "hold": "off",
+        "internet": None,
+        "problem": "off",
+        "problems": {},
         "next_update": None,
         "photo_changed": None,
         "photos": None,
         "temperature": None,
         "memory": None,
+        "load": None,
+        "wifi_signal": None,
+        "update": {
+            "installed_version": installed,
+            "latest_version": installed,
+            "title": "ePiframe",
+            "release_url": "https://github.com/MikeGawi/ePiframe/releases",
+        },
         "interval": 10,
         "full_refreshes": 0,
         "partial_refreshes": 0,
@@ -112,6 +154,23 @@ def test_system_is_read_once_a_minute(
     assert state.read()["temperature"] == 41
     state.forget()
     assert state.read()["temperature"] == 42
+
+
+@pytest.mark.parametrize(("online", "expected"), [(True, "on"), (False, "off")])
+def test_internet(online: bool, expected: str, make_mqtt_frame: MakeFrame) -> None:
+    state = FrameState(make_mqtt_frame(), lambda: Health(online=online))
+
+    assert state.read()["internet"] == expected
+
+
+def test_wifi_signal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wifi, "interfaces", lambda: ["eth9", "wlan0"])
+    levels = {"wlan0": -58}
+    monkeypatch.setattr(wifi, "signal_level", levels.get)
+
+    assert wifi_signal() == -58
+    monkeypatch.setattr(wifi, "interfaces", list)
+    assert wifi_signal() is None
 
 
 def test_photo_count_of_a_busy_index(

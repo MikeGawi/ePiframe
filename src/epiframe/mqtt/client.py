@@ -30,6 +30,7 @@ from epiframe.mqtt.settings import MqttSettings, Topics, frame_id
 from epiframe.mqtt.state import PHOTO, FrameState, State, photo_message
 from epiframe.service.commands import Command, Refused, run_by
 from epiframe.service.frame import Frame
+from epiframe.service.health import Health, HealthSource
 
 WHO = "Home Assistant (MQTT)"
 POLL = 2  # seconds between two looks at the state of the frame
@@ -71,6 +72,7 @@ class HomeAssistant:
         frame: Frame,
         stopping: threading.Event,
         client: mqtt.Client | None = None,
+        health: HealthSource = Health,
     ) -> None:
         self.frame = frame
         self.stopping = stopping
@@ -81,7 +83,7 @@ class HomeAssistant:
         self.client.on_connect_fail = self.on_connect_fail
         self.client.on_disconnect = self.on_disconnect
         self.client.on_message = self.on_message
-        self.state = FrameState(frame)
+        self.state = FrameState(frame, health)
         self.commands: dict[str, Command] = {}
         self.connected = threading.Event()
         self._new_connection = threading.Event()  # nothing sent over it yet

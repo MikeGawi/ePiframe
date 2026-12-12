@@ -104,6 +104,14 @@ def test_resolution_of_an_unannounced_incident(
     assert sent == []
 
 
+def test_problems_going_on(notifier: Notifier) -> None:
+    notifier.problem(Kind.PHOTO, "No photos")
+    notifier.problem(Kind.INDEX)
+    notifier.resolved(Kind.INDEX)
+
+    assert notifier.problems() == {Kind.PHOTO.problem: "No photos"}
+
+
 def test_repeated_problem_waits_an_hour(
     notifier: Notifier, clock: Clock, sent: list[tuple[str, int, str]]
 ) -> None:

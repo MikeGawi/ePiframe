@@ -498,7 +498,10 @@ to write in YAML.
 | Entity | What it is |
 |---|---|
 | State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
-| CPU temperature, Used memory | Read once a minute |
+| CPU temperature, Used memory, Load, Wi-Fi signal | Read once a minute; the load is the 1-minute load average, the Wi-Fi signal in dBm (*unknown* without Wi-Fi) |
+| Internet | On while the internet connection check of the frame works (checked every minute); the frame stays in Home Assistant while only the internet is down |
+| Problem | On while the photo change or the background indexing fails; its attributes say what failed and why. Off again after the next good one |
+| Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. It doesn't install: [update](#update) on the frame |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
@@ -508,8 +511,38 @@ to write in YAML.
 | Interval | Minutes between the photos, `[Display]->slide_interval` (`admin`) |
 | Photo | The displayed photo, only with `mqtt_photo=1` |
 
-With `mqtt_level=viewer` there are only the sensors. The frame is *unavailable* in Home Assistant when its service is
-stopped or it is offline. After `use_mqtt=0` it disappears from Home Assistant.
+Internet, Problem and Software suit automations and notifications, e.g. a trigger on *Problem* turned on for 10 minutes,
+or the state *on* of *Software* (any update entity of Home Assistant). With `mqtt_level=viewer` there are only the sensors.
+After `use_mqtt=0` the frame disappears from Home Assistant.
+
+All the entities of the frame are *unavailable* in Home Assistant when the frame is gone: the frame leaves the broker a
+last will (`offline`), which the broker sends by itself about 90 seconds after the frame stopped answering (a power
+cut, no Wi-Fi, a hang); a stopped service sends it at once. A notification when the frame goes offline, and when it is
+back (an automation in Home Assistant; the entity id may differ, see the device of the frame):
+
+```yaml
+alias: ePiframe offline
+triggers:
+  - trigger: state
+    entity_id: sensor.epiframe_state
+    to: unavailable
+    for: "00:03:00"  # not for a restart of the service or an update
+    id: offline
+  - trigger: state
+    entity_id: sensor.epiframe_state
+    from: unavailable
+    id: back
+conditions:  # "back" only after the "offline" message
+  - condition: template
+    value_template: >-
+      {{ trigger.id == "offline"
+         or now() - trigger.from_state.last_changed > timedelta(minutes=3) }}
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {{ "ePiframe is offline" if trigger.id == "offline" else "ePiframe is back" }}
+```
 
 **_❗ IMPORTANT ❗_** - Everybody who may use the broker can do with the frame what `mqtt_level` allows and, with
 `mqtt_photo=1`, see the displayed photo (the broker keeps the last one). Use a broker with logins, and TLS
