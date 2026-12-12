@@ -9,6 +9,13 @@
 	src: url("fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
 }
 @font-face {
+	font-family: "Quicksand";
+	font-style: normal;
+	font-weight: 300 700;
+	font-display: swap;
+	src: url("fonts/quicksand-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
 	font-family: "JetBrains Mono";
 	font-style: normal;
 	font-weight: 100 800;
@@ -150,8 +157,28 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 }
 
 /* top bar: the name and the machine data */
-.brand { font-size: 1.85rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
-.brand .pi { color: var(--epf-accent); }
+.brand {
+	font-family: "Quicksand", var(--bs-body-font-family);
+	font-size: 1.85rem;
+	font-weight: 700;
+	letter-spacing: -.01em;
+	line-height: 1.2;
+}
+@media (max-width: 575.98px) {
+	/* a phone: the name in a row of its own, the status below it */
+	.brand { font-size: 1.35rem; }
+	header:has(> .brand) { flex-wrap: wrap; row-gap: .25rem !important; }
+	header > .brand { flex-basis: 100%; }
+	header > .brand ~ .ms-auto { margin-left: 0 !important; }
+}
+/* "Pi" on a tile of the accent colour */
+.brand .pi {
+	background: var(--epf-accent);
+	color: var(--bs-body-bg);
+	border-radius: .28em;
+	padding: 0 .12em .04em;
+	margin: 0 .05em;
+}
 
 /* status bar: data of the machine, in the monospace font */
 .status { font-size: .75rem; line-height: 1.55; }
@@ -212,6 +239,16 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .tools .d-grid > .input-group { display: grid; grid-template-columns: subgrid; column-gap: 0; }
 .tools .input-group > .form-control, .tools .input-group > .form-select { width: auto; }
 .tools .input-group > .btn { white-space: nowrap; }
+@media (max-width: 575.98px) {
+	/* a phone held upright: room for the field next to the button */
+	.tools .input-group > .btn { padding-inline: .55rem; }
+	.tools .input-group > .btn .me-2 { margin-right: .3rem !important; }
+	.tools .input-group > .form-control, .tools .input-group > .form-select { padding-left: .55rem; }
+	.tools .input-group > .form-select { padding-right: 1.6rem; background-position: right .45rem center; }
+}
+@media (max-width: 399.98px) {
+	.tools .input-group > .btn i { display: none; }  /* the narrowest phones: the label only */
+}
 
 /* logs page: the log fills the window below the status bar */
 .log-view {
