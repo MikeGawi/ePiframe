@@ -878,6 +878,7 @@ dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://www.piwheels.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine == 'armv6l') or (python_full_version < '3.12' and platform_machine == 'armv7l')" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://www.piwheels.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine == 'armv6l') or (python_full_version >= '3.12' and platform_machine == 'armv7l')" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' and platform_machine != 'armv6l' and platform_machine != 'armv7l'" },
+    { name = "paho-mqtt" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'armv6l' and platform_machine != 'armv7l'" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://www.piwheels.org/simple" }, marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
     { name = "pytelegrambotapi" },
@@ -933,6 +934,7 @@ requires-dist = [
     { name = "lgpio", marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=0.2.2", index = "https://www.piwheels.org/simple" },
     { name = "numpy", marker = "platform_machine != 'armv6l' and platform_machine != 'armv7l'", specifier = ">=1.26" },
     { name = "numpy", marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=1.26", index = "https://www.piwheels.org/simple" },
+    { name = "paho-mqtt", specifier = ">=2.1" },
     { name = "pillow", marker = "platform_machine != 'armv6l' and platform_machine != 'armv7l'", specifier = ">=11" },
     { name = "pillow", marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=11", index = "https://www.piwheels.org/simple" },
     { name = "pytelegrambotapi", specifier = ">=4.30" },
@@ -2037,6 +2039,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7d/fa/3944b40b07da9ce895c0e6303a5ab7d53da063554f534556b134a54d6093/packaging-26.3.tar.gz", hash = "sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79", size = 313412, upload-time = "2026-08-04T18:15:28.737Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl", hash = "sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c", size = 129956, upload-time = "2026-08-04T18:15:27.159Z" },
+]
+
+[[package]]
+name = "paho-mqtt"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/66/bba39edaac853235385c59e1e30600cd104b8779164c181780742d8095fc/paho_mqtt-2.2.0.tar.gz", hash = "sha256:bcf706f03f1f49e0fc3ae166dc7b67ee35463496f8bdfd7c9c36181f6ba635c9", size = 133751, upload-time = "2026-11-04T20:10:51.405Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bf/af/fea4b0ee14cee6149f18d180430a14be0963b9a4fbc7875421a7de75f831/paho_mqtt-2.2.0-py3-none-any.whl", hash = "sha256:3243630f7c2b05f71d1de8c6f59865eb04d3a59ae8c866e92377faed6753db4d", size = 77202, upload-time = "2026-11-04T20:10:50.148Z" },
 ]
 
 [[package]]

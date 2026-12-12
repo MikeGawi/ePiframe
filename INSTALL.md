@@ -20,6 +20,7 @@
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
+   * [Home Assistant](#home-assistant)
    * [Plugins](#plugins)
    * [Update](#update)
       * [New version notice](#new-version-notice)
@@ -467,6 +468,38 @@ The frame can be controlled with a REST API (current photo, next photo, status, 
 * `/api/openapi.json` - the [OpenAPI](https://www.openapis.org/) document, e.g. for client generators
 
 [ePiframe API](docs/API.md) describes the authentication and has examples.
+
+## Home Assistant
+
+The frame can show itself in [Home Assistant](https://www.home-assistant.io/) through an MQTT broker: its state and
+buttons for its commands, ready for dashboards and automations ("next photo when the door opens"). There is nothing
+to write in YAML.
+
+* Home Assistant needs the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) with a broker, e.g.
+  the *Mosquitto broker* add-on. Create a user for the frame (for the add-on: a Home Assistant user, or a login in
+  the configuration of the add-on)
+* Fill in `[Home Assistant]->mqtt_host`, `mqtt_user` and `mqtt_password` and enable `[Home Assistant]->use_mqtt=1`.
+  Changes of this section are used within a minute, no restart is needed
+* The log of the frame says `Home Assistant: connected to ...` (or what is wrong, e.g. a refused login) and the frame
+  appears in *Settings → Devices & services → MQTT* as a device named `mqtt_name`
+
+| Entity | What it is |
+|---|---|
+| State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
+| CPU temperature, Used memory | Read once a minute |
+| Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Display | A switch, only for an HDMI display (`control`) |
+| Restart Service, Reboot, Power Off | Buttons (`mqtt_level=admin`) |
+| Interval | Minutes between the photos, `[Display]->slide_interval` (`admin`) |
+| Photo | The displayed photo, only with `mqtt_photo=1` |
+
+With `mqtt_level=viewer` there are only the sensors. The frame is *unavailable* in Home Assistant when its service is
+stopped or it is offline. After `use_mqtt=0` it disappears from Home Assistant.
+
+**_❗ IMPORTANT ❗_** - Everybody who may use the broker can do with the frame what `mqtt_level` allows and, with
+`mqtt_photo=1`, see the displayed photo (the broker keeps the last one). Use a broker with logins, and TLS
+(`mqtt_tls=1`, the certificate of the broker must be trusted by the system) outside your home network. The commands
+are logged as `Home Assistant (MQTT)`.
 
 ## Plugins
 

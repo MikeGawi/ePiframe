@@ -101,6 +101,10 @@ HDMI:
       takes it off. `kill -9` of that process: the WebUI is *Idle* at once
 - [ ] Telegram settings: `/weather`, `/filter`, `/interval` and `/sleep` show the current values; `/interval 30m`,
       `/filter 2019-01-01 2019-12-31`, `/sleep 23 6` and `/weather on` are saved (WebUI, log), `/interval 1m` is refused
+- [ ] Home Assistant (`use_mqtt=1`, a broker with a login): the frame appears by itself within a minute, *Next Photo*
+      changes the photo, *State* shows *Busy* meanwhile; `mqtt_photo=1` shows the new photo after the change;
+      `mqtt_level=admin` adds *Interval* and *Reboot*, a reboot runs once and the frame comes back from *unavailable*;
+      `use_mqtt=0` removes it. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
 - [ ] Telegram notifications (`notify_chat_id`): a failed photo change (e.g. `use_local=1` with an empty folder
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at

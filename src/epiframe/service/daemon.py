@@ -14,6 +14,7 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   display shows the photo;
 - the WebUI / REST API server and the statistics recorder;
 - the Telegram bot;
+- the MQTT client for Home Assistant (:mod:`epiframe.mqtt.client`);
 - the internet connection check (every minute): it logs the changes, shows the
   offline status icon (if enabled) and restarts the Wi-Fi of a frame that lost
   its connection (:mod:`epiframe.service.recovery`);
@@ -117,12 +118,21 @@ INDEX_NICE = 19  # its priority: the lowest
 # icon), each stopped after its own time limit, and a margin
 UPDATE_EXTRA = STOP_GRACE + OUTPUT_WAIT + 2 * ICON_TIMEOUT + PHOTO_TIME_LIMIT + 300
 # the threads that run until the stop: one that ends is a bug (plugin threads may end)
-ESSENTIAL_THREADS = ("scheduler", "indexer", "stats", "web", "telegram", "network")
+ESSENTIAL_THREADS = (
+    "scheduler",
+    "indexer",
+    "stats",
+    "web",
+    "telegram",
+    "mqtt",
+    "network",
+)
 
 STARTED = PREFIX + "STARTED"
 STOPPED = PREFIX + "STOPPED"
 WEB_START = PREFIX + "Starting ePiframe WebUI server"
 BOT_START = PREFIX + "Starting Telegram Bot"
+MQTT_START = PREFIX + "Starting the MQTT client for Home Assistant"
 OFFLINE = "No internet connection!"
 ONLINE = "The internet connection is back"
 
@@ -138,12 +148,13 @@ class Parts:
     schedule: bool = True  # photo changes by the schedule
     web: bool = True  # WebUI, REST API and statistics
     telegram: bool = True
+    home_assistant: bool = True
 
 
 PARTS = {
     None: Parts(),
-    "web": Parts(schedule=False, telegram=False),
-    "telegram": Parts(schedule=False, web=False),
+    "web": Parts(schedule=False, telegram=False, home_assistant=False),
+    "telegram": Parts(schedule=False, web=False, home_assistant=False),
 }
 
 
@@ -260,11 +271,7 @@ class Service:
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
-        if self.parts.web:
-            self._spawn("stats", self.record_stats)
-            self._spawn("web", lambda: self._repeat(self.serve_web, "WebUI"))
-        if self.parts.telegram:
-            self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
+        self._start_surfaces()
         self._spawn("network", self.watch_network)
         self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):
@@ -274,6 +281,16 @@ class Service:
         if interval is not None:
             watchdog = Watchdog(interval, self.health, self.stopping)
             self._spawn("watchdog", watchdog.run)
+
+    def _start_surfaces(self) -> None:
+        """Start what controls the frame (the parts of this service)."""
+        if self.parts.web:
+            self._spawn("stats", self.record_stats)
+            self._spawn("web", lambda: self._repeat(self.serve_web, "WebUI"))
+        if self.parts.telegram:
+            self._spawn("telegram", lambda: self._repeat(self.run_bot, "Telegram Bot"))
+        if self.parts.home_assistant:
+            self._spawn("mqtt", lambda: self._repeat(self.serve_mqtt, "Home Assistant"))
 
     def health(self, now: float | None = None) -> str | None:
         """``None`` if the service works, otherwise what is wrong."""
@@ -384,6 +401,18 @@ class Service:
         self.bot = TelegramBot(self.frame)
         if not self.stopping.is_set():
             self.bot.start()
+
+    def serve_mqtt(self) -> None:
+        """Show the frame in Home Assistant (if enabled) until the stop or a
+        change of its settings."""
+        self.frame.refresh()
+        if not self.frame.mqtt_enabled:
+            return
+        # loaded only when it is used: it takes a few MB of the memory of a Pi Zero
+        from epiframe.mqtt.client import HomeAssistant  # noqa: PLC0415
+
+        log.info(MQTT_START)
+        HomeAssistant(self.frame, self.stopping).run()
 
     def watch_network(self) -> None:
         """Check the internet connection every :data:`NETWORK_CHECK` seconds

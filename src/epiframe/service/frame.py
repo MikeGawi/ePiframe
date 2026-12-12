@@ -213,6 +213,10 @@ class Frame:
         return self._enabled("use_telebot")
 
     @property
+    def mqtt_enabled(self) -> bool:
+        return self._enabled("use_mqtt")
+
+    @property
     def stats_enabled(self) -> bool:
         return self._enabled("show_stats")
 
