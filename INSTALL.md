@@ -444,7 +444,7 @@ changes coming from other sites and its forms carry a token of your session ([de
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, settings, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
 * `/api-docs/public` - the same documentation without logging in

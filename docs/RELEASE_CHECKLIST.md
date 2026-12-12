@@ -110,6 +110,8 @@ HDMI:
       (with the key when there are users) works; *Try* in `/api-docs` with the key works
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
+- [ ] Settings over the API: `GET /api/settings` hides the Telegram token and the OpenWeather key; `PATCH /api/settings`
+      with a new `slide_interval` shows in the WebUI and in the log, a wrong value is refused with its message
 - [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
       `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
       as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins

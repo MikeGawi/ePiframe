@@ -62,6 +62,8 @@ FORBIDDEN = HTTPStatus.FORBIDDEN
         ("/api/action=longer?argument=2", (FORBIDDEN, OK, OK)),
         ("/api/action=reboot", (FORBIDDEN, FORBIDDEN, None)),  # not run: reboots
         ("/api/get_log", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/api/settings", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/api/settings/Image", (FORBIDDEN, FORBIDDEN, OK)),
         ("/api/get_support_bundle", (FORBIDDEN, FORBIDDEN, None)),  # slow
     ],
 )

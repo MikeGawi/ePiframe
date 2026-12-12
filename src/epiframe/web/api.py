@@ -19,7 +19,9 @@ From the declaration the decorator:
   for every frame); a lower level is answered with ``403``;
 - parses the path, query and form values into the dataclasses (``query=``,
   ``path=``, ``form=``) and passes them to the view as keyword arguments of the
-  same names; bad input is answered with ``400`` and ``{"error": "<message>"}``;
+  same names; a ``body=`` type (``dict[str, ...]``) takes a JSON object with
+  values of these types; bad input is answered with ``400`` and
+  ``{"error": "<message>"}``;
 - answers a returned dataclass as JSON (other results, e.g. files, are passed
   through) and :class:`ApiError` raised by the view as ``{"error": ...}``;
 - keeps the declaration on the view for the OpenAPI document
@@ -125,12 +127,19 @@ def doc(description: str) -> dict[str, str]:
 
 
 class ApiError(Exception):
-    """A request the endpoint can't serve: ``{"error": message}`` with ``status``."""
+    """A request the endpoint can't serve: ``{"error": message}`` with ``status``
+    (and ``errors``: a message for each wrong value by its name)."""
 
-    def __init__(self, message: str, status: int = HTTPStatus.BAD_REQUEST) -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int = HTTPStatus.BAD_REQUEST,
+        errors: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
+        self.errors = errors
 
 
 @dataclass(frozen=True)
@@ -138,6 +147,10 @@ class Error:
     """The answer to a failed request."""
 
     error: str = field(metadata=doc("What went wrong"))
+    errors: dict[str, str] = field(
+        default_factory=dict,
+        metadata=doc("Only when several values are checked: a message by the name"),
+    )
 
 
 @dataclass(frozen=True)
@@ -165,6 +178,7 @@ class Endpoint:
     public: bool = False  # answered without the login
     level: Level = Level.ADMIN  # what the user needs (not for public ones)
     changes: bool = False  # a GET that changes something (see epiframe.web.csrf)
+    body: Any = None  # the type of a JSON object: dict[str, ...]
 
 
 def api(  # noqa: PLR0913 (the fields of Endpoint)
@@ -180,6 +194,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
     public: bool = False,
     level: Level = Level.ADMIN,
     changes: bool = False,
+    body: Any = None,
 ) -> Callable[[View], View]:
     """Declare a REST API view (see the module documentation)."""
     endpoint = Endpoint(
@@ -194,6 +209,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
         public,
         level,
         changes,
+        body,
     )
 
     def decorate(view: View) -> View:
@@ -203,7 +219,7 @@ def api(  # noqa: PLR0913 (the fields of Endpoint)
                 parsed = _arguments(endpoint, path_values)
                 return _answer(view(*arguments, **parsed))
             except ApiError as error:
-                return error_response(error.message, error.status)
+                return error_response(error.message, error.status, error.errors)
 
         setattr(handle, DECLARATION, endpoint)
         return handle if endpoint.public else level_required(endpoint.level)(handle)
@@ -217,8 +233,11 @@ def declaration(view: Any) -> Endpoint | None:
     return found if isinstance(found, Endpoint) else None
 
 
-def error_response(message: str, status: int) -> tuple[Response, int]:
-    return jsonify(error=message), status
+def error_response(
+    message: str, status: int, errors: Mapping[str, str] | None = None
+) -> tuple[Response, int]:
+    details = {"errors": errors} if errors else {}
+    return jsonify(error=message, **details), status
 
 
 def _answer(result: Any) -> Any:
@@ -235,11 +254,25 @@ def _arguments(endpoint: Endpoint, path_values: Mapping[str, Any]) -> dict[str, 
         "query": (endpoint.query, lambda: request.args),
         "form": (endpoint.form, _form),
     }
-    return {
+    arguments = {
         name: parse(declared, values())
         for name, (declared, values) in sources.items()
         if declared is not None
     }
+    return arguments | ({"body": _json_object(endpoint.body)} if endpoint.body else {})
+
+
+def _json_object(hint: Any) -> dict[str, Any]:
+    """The JSON object of the request body (``hint``: ``dict[str, X | Y...]``)."""
+    values = request.get_json(force=True, silent=True)  # also without its type
+    if not isinstance(values, dict):
+        raise ApiError("The request body must be a JSON object")
+    allowed_types = get_args(get_args(hint)[1])
+    for name, value in values.items():
+        if not isinstance(value, allowed_types):
+            names = ", ".join(cls.__name__ for cls in allowed_types)
+            raise ApiError(f"Wrong type of {name!r}, expected one of: {names}")
+    return values
 
 
 # ----------------------------------------------------------------------- parsing
