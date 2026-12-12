@@ -6,8 +6,9 @@ import pytest
 from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
+from epiframe.config.changes import UNSAVED
 from epiframe.config.secrets import HIDDEN
-from epiframe.service.frame import UNSAVED, Frame
+from epiframe.service.frame import Frame
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
 from epiframe.web.extensions import Level

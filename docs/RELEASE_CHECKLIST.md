@@ -97,6 +97,8 @@ HDMI:
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
       *Longer ×2*, *Original* sends the original photo; `/stats`, `/stats week` (picture with 4 charts),
       `/stats` with `show_stats=0` (message); `/log`, `/log 100` (one message, no cut line)
+- [ ] Telegram settings: `/weather`, `/filter`, `/interval` and `/sleep` show the current values; `/interval 30m`,
+      `/filter 2019-01-01 2019-12-31`, `/sleep 23 6` and `/weather on` are saved (WebUI, log), `/interval 1m` is refused
 - [ ] Telegram notifications (`notify_chat_id`): a failed photo change (e.g. `use_local=1` with an empty folder
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at

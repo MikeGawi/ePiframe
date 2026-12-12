@@ -19,7 +19,7 @@ from pathlib import Path
 
 from epiframe.config import manager as config_manager
 from epiframe.config import paths
-from epiframe.config.changes import Change, change
+from epiframe.config.changes import Change, UnsavedSettings, change
 from epiframe.config.property import Choice, ConfigError
 from epiframe.core import system
 from epiframe.core.files import last_modified
@@ -29,17 +29,13 @@ from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
+from epiframe.service.setting_commands import setting_commands
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
 IDLE = "Idle"
 NEVER = "never (no start time is set in start_times)"
 CHANGING = "now (changing the photo)"
-UNSAVED = "The settings have unsaved changes in the WebUI: save or discard them first."
-
-
-class UnsavedSettings(Exception):
-    """Somebody is changing the settings in the WebUI."""
 
 
 class Trigger(Enum):
@@ -141,7 +137,7 @@ class Frame:
         with self._settings_lock:
             self.refresh()
             if self.config.unsaved:
-                raise UnsavedSettings(UNSAVED)
+                raise UnsavedSettings
             config = self.saved_config()
             done = change(config, values)
             if done.changed:
@@ -225,7 +221,7 @@ class Frame:
         the plugins' ``add_action`` runs once)."""
         with self._commands_lock:
             if self._commands is None:
-                commands = Commands(frame_commands(self))
+                commands = Commands([*frame_commands(self), *setting_commands(self)])
                 add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
                 self._commands = commands
             return self._commands

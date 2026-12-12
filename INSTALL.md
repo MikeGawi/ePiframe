@@ -358,6 +358,10 @@ display - Turn the HDMI display on or off (# = on/off), show its state
 restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
+weather - Show or change the weather stamp (# = on/off)
+filter - Show or change the dates of the photos (# = from to, or off)
+interval - Show or change the time between photos (# = 30m, 2h)
+sleep - Show or change the sleep hours (# = 23 6, or off)
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
@@ -367,6 +371,18 @@ what its command does (also the log line of who did it) and answers with a short
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
+
+The last four change the settings used most often (without an argument they show the current value):
+
+| Command | What it changes |
+|---|---|
+| `/weather on`, `/weather off` | `[Weather]->show_weather` |
+| `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
+| `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
+| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; the sleep has to start before midnight |
+
+They are checked and saved as in the WebUI and used from the next photo change; send `/next` to see them now. They are
+refused while the WebUI has unsaved changes of the settings.
 
 ### Problem Notifications
 

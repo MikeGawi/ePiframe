@@ -161,6 +161,7 @@ order of the WebUI (`GET /api/settings/<section>`: one such section), one entry 
 * `restart` - the changed settings that are used after a restart of the service (`/api/action=restart`); the others are
   used from the next photo change.
 * `409` - somebody changed the settings in the WebUI and has neither saved nor discarded them.
+* The Telegram bot has commands for the few settings changed most often (see [INSTALL.md](../INSTALL.md#telegram-bot)).
 * A change is logged with who made it. The settings of the plugins are changed in the WebUI only.
 
 ### Statistics
