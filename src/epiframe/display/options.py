@@ -29,6 +29,7 @@ class Background(_Option):
     WHITE = "white"
     PHOTO = "photo"
     CROP = "crop"
+    AUTO = "auto"  # crop or photo, by the shape of the photo
 
 
 class DisplayType(_Option):

@@ -32,6 +32,12 @@ TIMEOUT = 600  # seconds; a big RAW photo takes minutes on a Raspberry Pi Zero
 THUMBNAIL = (200, 120)
 THUMBNAIL_SIZE = f"{THUMBNAIL[0]}x{THUMBNAIL[1]}"
 ROTATIONS = (90, 270)
+# black and white e-Paper (epaper_enhance), chosen on a 7.5" panel: 1 % of the
+# darkest and of the lightest pixels become black and white, then a light sharpening
+STRETCH = ("-contrast-stretch", "1%x1%")
+SHARPEN = ("-unsharp", "0x0.8+0.8+0.02")
+AUTO_CUT = 10  # percent of the photo the automatic background may cut off
+BLUR_WIDTH = 24  # pixels of the tiny copy that becomes the blurred background
 TURNED = 180  # horizontal frame mounted upside down
 # EXIF orientations that need no turning ("1" = top left, "" = none)
 UPRIGHT = ("", "1", "Undefined")
@@ -95,6 +101,7 @@ class ConvertSettings:
     grayscale: bool = False
     brightness: int = 0
     contrast: int = 0
+    enhance: bool = False  # black & white / 4 grays: more contrast, sharper
     colors: int | None = None  # color limit (HDMI)
     bilevel: bool = True  # black & white e-Paper: dithered to two colors
     grays: bool = False  # 4-gray e-Paper: dithered to four grays
@@ -120,8 +127,9 @@ class ConvertSettings:
             brightness=flag("brightness"),
             contrast=flag("contrast"),
             colors=flag("colors_num") if hdmi and config.get("colors_num") else None,
-            bilevel=not hdmi and _color(config) == ColorMode.BW.lower(),
-            grays=not hdmi and _color(config) == ColorMode.GRAY4.lower(),
+            enhance=_enhance(config, hdmi),
+            bilevel=_shows(config, hdmi, ColorMode.BW),
+            grays=_shows(config, hdmi, ColorMode.GRAY4),
             margins=_image_margins(config),
         )
 
@@ -131,9 +139,9 @@ class ConvertSettings:
 
     @property
     def fill(self) -> str:
-        """Color of the empty area (none is left by a photo background or a crop)."""
-        filled = self.background in (Background.PHOTO, Background.CROP)
-        return Background.WHITE if filled else self.background
+        """Color of the empty area (only a color background leaves one)."""
+        colors = (Background.WHITE, Background.BLACK)
+        return self.background if self.background in colors else Background.WHITE
 
 
 def _image_margins(config: Settings) -> SafeMargins:
@@ -142,8 +150,15 @@ def _image_margins(config: Settings) -> SafeMargins:
     return SafeMargins.from_config(config).stored(_rotation(config))
 
 
-def _color(config: Settings) -> str:
-    return config.get("epaper_color").lower()
+def _shows(config: Settings, hdmi: bool, *modes: ColorMode) -> bool:
+    """Whether the display is an e-Paper in one of the color ``modes``."""
+    color = config.get("epaper_color").lower()
+    return not hdmi and color in [mode.lower() for mode in modes]
+
+
+def _enhance(config: Settings, hdmi: bool) -> bool:
+    gray = _shows(config, hdmi, ColorMode.BW, ColorMode.GRAY4)
+    return gray and bool(config.getint("epaper_enhance"))
 
 
 def _option(value: str) -> str:
@@ -185,30 +200,59 @@ def _upright(settings: ConvertSettings) -> list[str]:
     return ["-auto-orient"] if settings.auto_orient else []
 
 
+def _turned(settings: ConvertSettings) -> list[str]:
+    # one channel instead of three for the more exact scaling and the sharpening
+    gray = ["-colorspace", "Gray"] if settings.enhance else []
+    return gray + (["-rotate", str(settings.rotation)] if settings.rotation else [])
+
+
+def _covering(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
+    """Cut the middle of the photo with the proportions of the display (in percent:
+    a JPEG is decoded smaller than ``original``)."""
+    ratio = _proportions(settings, original)
+    width, height = min(100 / ratio, 100), min(100 * ratio, 100)
+    area = f"{width:.3f}%x{height:.3f}%+0+0"
+    return ["-gravity", "center", "-crop", area, "+repage"]
+
+
+def _proportions(settings: ConvertSettings, original: tuple[int, int]) -> float:
+    """The photo's width / height compared with the display's: 1 = the same, more =
+    the photo is wider."""
+    width, height = original
+    if settings.rotation in ROTATIONS:
+        width, height = height, width
+    return (width * settings.height) / (height * settings.width)
+
+
+def background_for(settings: ConvertSettings, original: tuple[int, int]) -> str:
+    """The background of the photo of the size ``original``: ``auto`` is a crop for
+    a photo that loses little of its picture, else the blurred photo."""
+    if settings.background != Background.AUTO:
+        return settings.background
+    ratio = _proportions(settings, original)
+    cut = 100 - round(100 * min(ratio, 1 / ratio))
+    return Background.CROP if cut <= AUTO_CUT else Background.PHOTO
+
+
 def _scaling(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
     """Scaling to the display size; the empty area depends on the background."""
-    width, height = settings.width, settings.height
-    if settings.background == Background.CROP:
-        return [
-            "-resize",
-            f"{settings.size}^",
-            "-gravity",
-            "Center",
-            "-extent",
-            settings.size,
-        ]
-    if settings.background != Background.PHOTO:
-        return ["-sample", settings.size]
-    # Don't use blur, it kills a Raspberry Pi Zero: sampling down and scaling up
-    # blurs the photo for the background ~10x faster.
-    aspect_ratio = original[0] / original[1]
-    background_height = max(int(width / aspect_ratio), height)
+    background = background_for(settings, original)
+    if background == Background.CROP:
+        # cut first: the parts that aren't shown don't have to be scaled
+        return [*_covering(settings, original), "-resize", f"{settings.size}!"]
+    scaled = ["-resize" if settings.enhance else "-sample", settings.size]
+    if background != Background.PHOTO:
+        return scaled
+    # Don't use blur, it kills a Raspberry Pi Zero: a tiny copy scaled up with a
+    # smooth filter looks the same, whatever the size and the shape of the photo.
+    tiny = (
+        f"{BLUR_WIDTH}x{max(round(BLUR_WIDTH * settings.height / settings.width), 1)}"
+    )
     return [
-        *("(", "-clone", "0", "-gravity", "center", "-sample", f"x{background_height}"),
-        *("-scale", f"{round(aspect_ratio * 10.0, 2)}%"),
-        *("-resize", f"{width}x{background_height}^", "-crop", f"{width}x+0+0"),
-        *("+repage", ")", "(", "-clone", "0", "-sample", settings.size, ")"),
-        *("-delete", "0", "-gravity", "center", "-compose", "over", "-composite"),
+        *(*scaled, "(", "+clone", *_covering(settings, original)),
+        *("-scale", f"{tiny}!", "-filter", "Spline", "-resize", f"{settings.size}!"),
+        *("+filter", ")", "+swap", "-gravity", "center"),
+        *("-compose", "over", "-composite"),
     ]
 
 
@@ -220,11 +264,9 @@ def _enhancements(settings: ConvertSettings) -> list[str]:
         (settings.grayscale, ("-colorspace", "Gray")),
     )
     arguments = [argument for wanted, flag in flags if wanted for argument in flag]
-    return [
-        *arguments,
-        "-brightness-contrast",
-        f"{settings.brightness},{settings.contrast}",
-    ]
+    stretch, sharpen = (STRETCH, SHARPEN) if settings.enhance else ((), ())
+    change = f"{settings.brightness},{settings.contrast}"
+    return [*arguments, *stretch, "-brightness-contrast", change, *sharpen]
 
 
 def _colors(settings: ConvertSettings) -> tuple[list[str], list[str]]:
@@ -287,7 +329,6 @@ def convert_arguments(
 
     ``original_size`` is the size of the upright photo.
     """
-    rotation = ["-rotate", str(settings.rotation)] if settings.rotation else []
     before, after = _colors(settings)
     original_thumbnail, converted_thumbnail = _thumbnails(settings, thumbnails)
     left, top, right, bottom = settings.margins.bounds(
@@ -304,7 +345,7 @@ def convert_arguments(
     return [
         *(source, "-limit", "thread", "1", *_upright(settings)),
         *(*original_thumbnail, "(", "+clone"),
-        *rotation,
+        *_turned(settings),
         *_scaling(visible, original_size),
         *_enhancements(settings),
         *before,
