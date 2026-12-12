@@ -2,13 +2,13 @@ import os
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
-from epiframe.core import system
+from epiframe.core import pidfile, system
 from epiframe.display.hdmi import HdmiPower
 from epiframe.service.frame import (
     NEVER,
@@ -182,8 +182,16 @@ def test_state_idle(frame: Frame) -> None:
 def test_state_busy(frame: Frame, tmp_path: Path) -> None:
     (tmp_path / "pid").write_text("123")
 
-    assert frame.busy is True
-    assert frame.state == "Busy"
+    with patch.object(pidfile, "process_command", return_value="python3 -m epiframe"):
+        assert frame.busy is True
+        assert frame.state == "Busy"
+
+
+def test_file_of_a_killed_update_is_not_busy(frame: Frame, tmp_path: Path) -> None:
+    (tmp_path / "pid").write_text("123")
+
+    with patch.object(pidfile, "process_command", return_value=None):
+        assert frame.busy is False
 
 
 def test_busy_while_the_service_changes_the_photo(frame: Frame) -> None:

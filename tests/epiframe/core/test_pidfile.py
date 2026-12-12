@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from epiframe.core.pidfile import PidFile, process_command
+from epiframe.core.pidfile import PidFile, holder_runs, process_command
 
 
 @pytest.fixture
@@ -55,6 +55,40 @@ def test_process_command(tmp_path: Path) -> None:
 
     assert process_command(42, tmp_path) == "python3 -P -m epiframe test"
     assert process_command(43, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "runs"),
+    [
+        (b"/frame/.venv/bin/python\0/frame/.venv/bin/epiframe\0", True),
+        (b"python3\0-P\0-m\0epiframe\0prepare\0", True),
+        (b"python3\0-m\0epiframe\0test-convert\0a.jpg\0", True),
+        # the PID of a killed update may belong to another process by now
+        (b"vim\0notes.txt\0", False),
+        (b"python3\0/frame/.venv/bin/epiframe\0service\0", False),
+        (b"python3\0-P\0-m\0epiframe\0index\0", False),
+        (None, False),
+    ],
+)
+def test_holder_runs(
+    pid_file: PidFile, tmp_path: Path, command: bytes | None, runs: bool
+) -> None:
+    pid_file.path.write_text("42")
+    if command is not None:
+        (tmp_path / "42").mkdir()
+        (tmp_path / "42" / "cmdline").write_bytes(command)
+
+    assert holder_runs(pid_file.path, tmp_path) is runs
+    assert pid_file.path.exists()  # only its owner removes it
+
+
+def test_holder_without_a_valid_file(pid_file: PidFile) -> None:
+    assert not holder_runs(pid_file.path)
+
+    pid_file.path.write_text("")  # being written just now
+
+    assert not holder_runs(pid_file.path)
+    assert pid_file.path.exists()
 
 
 @pytest.mark.skipif(not Path("/proc/self").exists(), reason="needs /proc")

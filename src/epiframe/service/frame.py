@@ -24,6 +24,7 @@ from epiframe.config.property import Choice, ConfigError
 from epiframe.core import system
 from epiframe.core.files import last_modified
 from epiframe.core.interval import IntervalMultiplier
+from epiframe.core.pidfile import holder_runs
 from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
@@ -250,9 +251,9 @@ class Frame:
     @property
     def busy(self) -> bool:
         """Whether the photo changes now: the service changes it (the update and
-        the display refresh) or an update runs (its PID file; also one started in
-        a terminal)."""
-        return self._changing.is_set() or Path(self.config.get("pid_file")).exists()
+        the display refresh) or an update runs (the process of its PID file; also
+        one started in a terminal)."""
+        return self._changing.is_set() or holder_runs(self.config.get("pid_file"))
 
     @property
     def state(self) -> str:

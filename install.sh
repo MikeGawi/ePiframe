@@ -1017,7 +1017,7 @@ function show_uninstalled {
 # ------------------------------------------------------------------------ actions
 
 function prepare_log {
-	LOG=$(mktemp /tmp/epiframe-install.XXXXXX.log)
+	LOG=$(mktemp "${TMPDIR:-/tmp}/epiframe-install.XXXXXX.log")
 	chmod 0644 "$LOG"
 }
 

@@ -1,6 +1,6 @@
 """PID file of a running update (``pid_file`` setting).
 
-While the file exists the WebUI and the Telegram bot show "Busy". A new update
+While its process runs the WebUI and the Telegram bot show "Busy". A new update
 started by hand stops a previous one that still runs (hangs); it takes the
 display lock first, so a process is never stopped in the middle of a refresh
 (the service runs its updates one at a time and stops a hanging one itself).
@@ -14,11 +14,9 @@ from pathlib import Path
 
 from epiframe.config import paths
 from epiframe.core.logs import get_logger
-from epiframe.core.pidfile import PROC_DIR, PidFile, process_command
+from epiframe.core.pidfile import PROC_DIR, PidFile, is_epiframe, process_command
 from epiframe.display.controller import display_lock
 
-# how an update is started: the epiframe console script or python -m epiframe
-UPDATE_NAMES = frozenset({"epiframe"})
 # commands that are not a photo change: never stopped (the service, and the
 # commands on files and the display, which may hold the PID file but don't hang
 # on a download; an update waits for the display lock instead)
@@ -32,9 +30,7 @@ log = get_logger("update")
 def is_update(command: str) -> bool:
     """Whether the command line ``command`` runs an ePiframe update (a photo
     change: ``epiframe``, ``epiframe test``, ``epiframe prepare``)."""
-    words = command.split()
-    names = {os.path.basename(word) for word in words}
-    return not names.isdisjoint(UPDATE_NAMES) and NOT_UPDATES.isdisjoint(words)
+    return is_epiframe(command) and NOT_UPDATES.isdisjoint(command.split())
 
 
 def stop_previous(pid: int, proc_dir: Path = PROC_DIR) -> None:
