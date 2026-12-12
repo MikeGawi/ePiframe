@@ -22,6 +22,7 @@
       * [API](#api)
    * [Home Assistant](#home-assistant)
    * [Buttons on the Frame](#buttons-on-the-frame)
+   * [e-Paper Care](#e-paper-care)
    * [Plugins](#plugins)
    * [Update](#update)
       * [New version notice](#new-version-notice)
@@ -357,9 +358,11 @@ log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
 display - Turn the HDMI display on or off (# = on/off/toggle), show its state
+clean - Clean the e-Paper display (black, white, the photo again)
 restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
+storage - Clear the e-Paper display to white and power off (to store the frame)
 weather - Show or change the weather stamp (# = on/off)
 filter - Show or change the dates of the photos (# = from to, or off)
 interval - Show or change the time between photos (# = 30m, 2h)
@@ -420,7 +423,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
-* **Tools** - next photo, show it longer, plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
+* **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
@@ -444,7 +447,7 @@ Every user has a level, the same in the WebUI and for the user's [API key](#api)
 | Level | May |
 |---|---|
 | `viewer` | look: the home page with the photo and the status, the statistics, the API documentation |
-| `control` | also change the photo and the display: next photo, show it longer, upload a photo, display power, plugin actions (the *Tools* page) |
+| `control` | also change the photo and the display: next photo, show it longer, clean the display, upload a photo, display power, plugin actions (the *Tools* page) |
 | `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot and power off |
 
 New users are admins unless you pick another level (`epiframe users` asks; *Change user level* changes it later),
@@ -488,9 +491,11 @@ to write in YAML.
 |---|---|
 | State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
 | CPU temperature, Used memory | Read once a minute |
+| Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Clean Display | A button, only for an e-Paper display (`control`) |
 | Display | A switch, only for an HDMI display (`control`) |
-| Restart Service, Reboot, Power Off | Buttons (`mqtt_level=admin`) |
+| Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
 | Interval | Minutes between the photos, `[Display]->slide_interval` (`admin`) |
 | Photo | The displayed photo, only with `mqtt_photo=1` |
 
@@ -521,7 +526,7 @@ and choose what each button does. Changes of this section are used within a minu
 * A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
   `longer 2`, `display toggle` (turns an HDMI display on and off), `interval 30m`, `weather off`, `restart`,
   `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
-* `restart`, `reboot` and `poweroff` need the button held for 3 seconds, so nobody does it by accident
+* `restart`, `reboot`, `poweroff` and `storage` need the button held for 3 seconds, so nobody does it by accident
 * The pins are BCM numbers (GPIO 5 is pin 29 of the header, the ground is next to it on pin 30)
 * The log has a line for every button when they are turned on (also when one can't work, e.g. an unknown command), and
   for every press: `Button A (GPIO 5): command next`. While the frame changes the photo, `next` is refused
@@ -540,6 +545,23 @@ settings are saved:
 
 **Free with every display: 5, 6, 19, 20, 21 and 23.** ePiframe doesn't know about other boards on the Raspberry Pi
 (e.g. a sound card often uses 18-21): check their pins yourself.
+
+## e-Paper Care
+
+An e-Paper panel keeps faint traces of older photos (ghosting), and a photo left on it for months may stay visible.
+ePiframe has three things for it. They don't apply to an HDMI display.
+
+* **Cleaning** - the panel shows black, white and then the same photo again. It takes three refreshes: some seconds on
+  a black and white panel, up to two minutes on a color one. Start it with *Clean Display* on the *Tools* page, `/clean`
+  in the Telegram bot, `clean` on a [button](#buttons-on-the-frame) or in Home Assistant. With
+  `[Display]->nightly_cleaning=1` it runs every night at `nightly_cleaning_time` (default 03:00), also out of the
+  working hours. The frame must be on then: a cleaning missed by more than an hour waits for the next night
+* **Storage** - *Clear and Power Off* (`storage`, the `admin` [level](#webui-users)) leaves the panel white and then powers
+  off the frame. Use it before you put the frame away for long. When the panel can't be cleared, the frame stays on and
+  the log says why
+* **Refresh counter** - the full and partial refreshes of the panel since ePiframe 2.3 was installed (makers give the life
+  of a panel in refreshes) are in the [diagnostics](#diagnostics), in Home Assistant and in `epiframe panel`. After you
+  replace the panel, start from zero with `epiframe panel --new`
 
 ## Plugins
 
@@ -649,6 +671,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
+* `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
 * `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)

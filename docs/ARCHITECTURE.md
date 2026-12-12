@@ -56,6 +56,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
 | `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
 | `buttons` | The push buttons on the frame when `use_buttons` is on: `gpiozero` watches the pins, this thread runs the commands one after another. ([`buttons/watcher.py`](../src/epiframe/buttons/watcher.py)) |
+| `cleaning` | Asks the scheduler for the nightly cleaning of an e-Paper panel (`nightly_cleaning`). ([`cleaning.py`](../src/epiframe/service/cleaning.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
 | `releases` | Looks for a new ePiframe release once a day (`check_new_version`). ([`core/releases.py`](../src/epiframe/core/releases.py)) |
@@ -152,6 +153,9 @@ both processes write it in short transactions, so neither blocks the other for l
   panel supports it (every Nth change is a full refresh against ghosting), otherwise with the next full refresh
   ([`display/icons.py`](../src/epiframe/display/icons.py)). The refresh counters and the shown icons are kept
   in `display.json`, shared by all processes.
+* **Care for an e-Paper panel:** the `clean` and `storage` commands and the nightly cleaning are requests to the
+  scheduler thread (`Care`), so they never meet a photo change. The display process shows black, white and the photo
+  again (`storage`: stays white, then the frame powers off). `display.json` also counts all refreshes of the panel.
 * **Drivers:** [`display/waveshare.py`](../src/epiframe/display/waveshare.py) (SPI e-Paper),
   [`display/pimoroni.py`](../src/epiframe/display/pimoroni.py) (Inky) and
   [`display/hdmi.py`](../src/epiframe/display/hdmi.py) (`fbi` on the framebuffer). The vendor libraries are

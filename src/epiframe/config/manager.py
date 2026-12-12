@@ -121,6 +121,12 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty(
             "full_refresh_every", INTEGER, dependency="fast_refresh", min_value=1
         ),
+        ConfigProperty("nightly_cleaning", BOOLEAN, **spi),
+        ConfigProperty(
+            "nightly_cleaning_time",
+            dependency="nightly_cleaning",
+            check=schedule.parse_clock,
+        ),
         *(ConfigProperty(icon.setting, BOOLEAN) for icon in icons.Icon),
         ConfigProperty(
             "icons_position",

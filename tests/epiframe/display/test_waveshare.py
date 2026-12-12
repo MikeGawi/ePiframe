@@ -187,10 +187,13 @@ def test_show_three_colors(
 def test_show_clears_first(photo: Path) -> None:
     epd = FakeEpd()
 
-    WaveshareDisplay(WaveshareDriver(epd), ColorMode.BW, clear=True).show(photo)
+    display = WaveshareDisplay(WaveshareDriver(epd), ColorMode.BW, clear=True)
+    display.show(photo)
 
     assert epd.calls[:2] == ["init", "Clear"]
     assert epd.calls[-1] == "sleep"
+    assert display.refreshes == 2
+    assert WaveshareDisplay(WaveshareDriver(epd), ColorMode.BW).refreshes == 1
 
 
 def test_capitalized_driver_methods(photo: Path) -> None:

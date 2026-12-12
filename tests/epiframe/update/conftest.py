@@ -91,6 +91,7 @@ def make_plugin(name: str = "Clock", **hooks: Any) -> MagicMock:
 @pytest.fixture
 def display() -> MagicMock:
     mock: MagicMock = create_autospec(Display, instance=True)
+    mock.refreshes = 1
     return mock
 
 

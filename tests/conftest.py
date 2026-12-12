@@ -33,6 +33,7 @@ def display_files(display_folder, monkeypatch):
     monkeypatch.setattr(
         paths, "DISPLAY_STATE_FILE", str(display_folder / "display.json")
     )
+    (display_folder / "display.json").unlink(missing_ok=True)  # of another test
     return display_folder
 
 

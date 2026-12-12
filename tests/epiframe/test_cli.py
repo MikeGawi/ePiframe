@@ -17,6 +17,7 @@ from epiframe.core import system
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.diagnostics import doctor
 from epiframe.diagnostics.model import Level, Report
+from epiframe.display.controller import DisplayState, StateFile
 from epiframe.plugins.base import Plugin, PluginConfig
 from epiframe.plugins.manager import PluginManager
 from epiframe.service import daemon
@@ -504,6 +505,18 @@ def test_support_bundle(
     with zipfile.ZipFile(saved) as archive:
         assert "config.cfg" in archive.namelist()
     assert quick_checks[0].get("use_drive") == "1"
+
+
+def test_panel(capsys: pytest.CaptureFixture[str], frame_folder: Path) -> None:
+    StateFile(paths.DISPLAY_STATE_FILE).save(
+        DisplayState(full_total=5, counted_from=1_700_000_000)
+    )
+
+    assert cli.main(["panel"]) == 0
+    assert "5 full and 0 partial since 2023-11-1" in capsys.readouterr().out
+
+    assert cli.main(["panel", "--new"]) == 0
+    assert "0 full and 0 partial since" in capsys.readouterr().out
 
 
 def test_status(monkeypatch: pytest.MonkeyPatch) -> None:

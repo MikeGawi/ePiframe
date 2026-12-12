@@ -70,7 +70,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|---|
 | `GET /api/get_status` | viewer | The status of the frame (see [below](#status)) |
 | `GET /api/get_image` | viewer | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
-| `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer` and plugin actions are `control`, `restart`, `reboot`, `poweroff` are `admin`), `409` when it can't run now (`next` while the frame changes the photo, `longer` when `[Display]->interval_mult` is off) |
+| `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `restart` - restart the ePiframe service, `reboot`, `poweroff`, `clean` - clean an e-Paper display, `storage` - clear it to white and power off, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer`, `clean` and plugin actions are `control`, `restart`, `reboot`, `poweroff`, `storage` are `admin`), `409` when it can't run now (`next` and `clean` while the frame changes the photo, `clean` and `storage` with an HDMI display, `longer` when `[Display]->interval_mult` is off) |
 | `GET /api/get_commands` | viewer | The commands of the frame and its plugins (see [below](#commands-list)) |
 | `GET /api/display_power=<power>` | control | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
 | `GET /api/display_power=` | viewer | The display power state: `{"state": "1"}` (1: on, 0: off or unknown) |
@@ -372,7 +372,7 @@ template:
   `scan_interval` costs a Pi Zero processor time.
 * *next photo* is refused while the frame is changing the photo: Home Assistant logs a warning with the status `409`.
 * The address of the photo has the key, so the key is in `packages/epiframe.yaml` too: don't share this file.
-* `restart`, `reboot` and `poweroff` are commands like `next` and need a key of the `admin` level. The commands of
+* `clean` is a command like `next`. `restart`, `reboot`, `poweroff` and `storage` need a key of the `admin` level. The commands of
   plugins are listed by `/api/get_commands`.
 
 An automation that shows who rings at the door (the camera and the button are yours; works with MQTT too when the

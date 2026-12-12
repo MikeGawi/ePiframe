@@ -73,6 +73,13 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       good one; a full refresh after `max_partial_refreshes`
 - [ ] 4 grays (`epaper_color=4 grays`, a panel with the 4-gray mode)
 - [ ] A color panel, if available (e.g. 7 colors)
+- [ ] *Clean Display* (Tools): black, white, the same photo again, with its status icons; the photo time doesn't move
+- [ ] `nightly_cleaning=1` with `nightly_cleaning_time` in two minutes, out of the working hours: one cleaning, also when
+      the service restarts right after it
+- [ ] `epiframe panel` and the diagnostics: every photo adds one full refresh (two with `clear_display`), an icon one
+      partial, a cleaning three
+- [ ] *Clear and Power Off* (Tools, the last test): the panel is white before the power goes off, and after it is
+      plugged in again a photo comes
 
 Pimoroni Inky (if available):
 

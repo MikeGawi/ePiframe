@@ -51,6 +51,7 @@ class FakeFrame:
         self.token = "123456:SECRET-token"  # noqa: S105 (fake)
         self.chat_id = "1,-2"
         self.busy = False
+        self.epaper = True
         self.metric = True
         self.interval_enabled = True
         self.max_interval = 5
@@ -72,6 +73,12 @@ class FakeFrame:
 
     def redisplay(self) -> None:
         self.calls.append(("redisplay",))
+
+    def clean(self) -> None:
+        self.calls.append(("clean",))
+
+    def store(self) -> None:
+        self.calls.append(("store",))
 
     def download_file(self, extension: str) -> Path:
         return Path(f"{self.download}.{extension}")

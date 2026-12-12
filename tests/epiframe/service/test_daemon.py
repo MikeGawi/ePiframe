@@ -53,7 +53,7 @@ from epiframe.service.daemon import (
     handle_signals,
     run,
 )
-from epiframe.service.frame import Frame, Trigger
+from epiframe.service.frame import Care, Frame, Trigger
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
 from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
@@ -226,6 +226,58 @@ def test_start_update(
     refresher.run.assert_called_once_with(("prepare", "--again"), 600)
     display.change_icons.assert_called_once_with((Icon.BUSY,), ())
     display.show.assert_called_once_with(Path("photo.bmp"))
+
+
+def test_clean_the_display(
+    make_service: MakeService, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    display.clean.side_effect = lambda path: busy.append(service.frame.busy)
+    busy: list[bool] = []
+
+    assert service.take_care(Care.CLEAN) is False
+
+    display.clean.assert_called_once_with(Path("photo.bmp"))
+    assert busy == [True]
+    assert service.frame.busy is False
+    assert service.update_deadline is None
+
+
+def test_storage_powers_off_after_the_clearing(
+    make_service: MakeService, display: MagicMock
+) -> None:
+    service = make_service()
+    steps = MagicMock()
+    service.frame.power_off = steps.power_off  # type: ignore[method-assign]
+    display.clear.side_effect = steps.clear
+
+    assert service.take_care(Care.STORAGE) is True
+
+    assert [call[0] for call in steps.method_calls] == ["clear", "power_off"]
+
+
+def test_storage_stays_on_when_the_clearing_fails(
+    make_service: MakeService, display: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+    service.frame.power_off = MagicMock()  # type: ignore[method-assign]
+    display.clear.side_effect = OSError("SPI")
+
+    assert service.take_care(Care.STORAGE) is False
+
+    service.frame.power_off.assert_not_called()
+    display.change_icons.assert_called_once_with((Icon.ERROR,), (Icon.BUSY,))
+    assert "Error cleaning the display: SPI" in messages(caplog)
+
+
+def test_cleaning_only_with_the_schedule(make_service: MakeService) -> None:
+    service = make_service(PARTS["telegram"])
+
+    service.start()
+    service.shutdown()
+
+    assert "cleaning" not in [thread.name for thread in service.threads]
 
 
 def test_photo_change_times_go_to_the_next_sample(
@@ -653,6 +705,7 @@ def test_run_serves_the_webui_until_stopped(
         "telegram",
         "mqtt",
         "buttons",
+        "cleaning",
         "network",
         "releases",
     ]

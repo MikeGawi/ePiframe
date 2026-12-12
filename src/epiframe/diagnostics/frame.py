@@ -3,6 +3,7 @@
 import os
 import sys
 from collections.abc import Collection
+from datetime import datetime
 from pathlib import Path
 
 from epiframe.config import paths
@@ -11,6 +12,7 @@ from epiframe.config.property import ConfigError
 from epiframe.core import system
 from epiframe.diagnostics.model import Finding, error, ok, skipped, warning
 from epiframe.display import pimoroni, waveshare
+from epiframe.display.controller import DisplayState, StateFile
 from epiframe.display.options import DisplayType, EpaperType
 from epiframe.display.system import spi_enabled
 from epiframe.sources.drive import DriveClient, folder_ids
@@ -112,6 +114,28 @@ def i2c(config: ConfigManager) -> Finding:
     if system.has_devices("i2c-*"):
         return ok("Enabled")
     return error("Not enabled", I2C_HINT)
+
+
+def panel(config: ConfigManager) -> Finding:
+    """How many times the e-Paper panel was refreshed (makers give their life in
+    refreshes)."""
+    if _epaper(config) is None:
+        return skipped("Counted for e-Paper displays only")
+    return ok(panel_text(StateFile(paths.DISPLAY_STATE_FILE).read()))
+
+
+def panel_text(state: DisplayState) -> str:
+    if not state.counted_from:
+        return "No refresh counted yet"
+    text = (
+        f"{state.full_total} full and {state.partial_total} partial since"
+        f" {_day(state.counted_from)}"
+    )
+    return f"{text}, cleaned {_day(state.cleaned)}" if state.cleaned else text
+
+
+def _day(when: int) -> str:
+    return datetime.fromtimestamp(when).strftime("%Y-%m-%d")
 
 
 # ---------------------------------------------------------------------- photos

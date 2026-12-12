@@ -24,6 +24,10 @@ class Display(Protocol):
     @property
     def capabilities(self) -> frozenset[Capability]: ...
 
+    @property
+    def refreshes(self) -> int:
+        """How many times :meth:`show` refreshes the panel."""
+
     def show(self, path: Path | str) -> None:
         """Show the image file at ``path``."""
 

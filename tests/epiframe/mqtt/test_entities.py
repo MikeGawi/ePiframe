@@ -20,6 +20,7 @@ SENSORS = [
     "sensor/temperature",
     "sensor/memory",
 ]
+PANEL = ["sensor/full_refreshes", "sensor/partial_refreshes"]
 
 
 def entities(frame: Frame) -> dict[str, dict[str, Any]]:
@@ -41,14 +42,19 @@ def names(commands: Commands, frame: Frame) -> list[str]:
 
 
 def test_viewer_sees_only_the_sensors(make_mqtt_frame: MakeFrame) -> None:
-    assert list(entities(make_mqtt_frame(mqtt_level="viewer"))) == SENSORS
+    assert list(entities(make_mqtt_frame(mqtt_level="viewer"))) == [
+        *SENSORS,
+        *PANEL,
+    ]
 
 
 def test_control(make_mqtt_frame: MakeFrame) -> None:
     assert list(entities(make_mqtt_frame())) == [
         *SENSORS,
+        *PANEL,
         "button/next",
         "button/longer",
+        "button/clean",
     ]
 
 
