@@ -40,8 +40,9 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
-        defaults = ("safe_margin_image", "auto_orientation", "epaper_enhance")
-        self.values = dict.fromkeys(defaults, "0") | values
+        new = ("safe_margin_image", "auto_orientation", "epaper_enhance")
+        defaults = dict.fromkeys(new, "0") | {"background_blur": "light"}
+        self.values = defaults | values
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -137,6 +138,25 @@ def test_enhance_arguments() -> None:
         *("-contrast-stretch", "1%x1%", "-brightness-contrast", "0,10"),
         *("-unsharp", "0x0.8+0.8+0.02"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "tiny"),
+    [
+        ("light", "24x14!"),
+        (" Medium ", "14x8!"),
+        ("strong", "8x5!"),
+        ("what", "24x14!"),
+    ],
+)
+def test_blur(value: str, tiny: str) -> None:
+    entries = {"background_color": "photo", "background_blur": value}
+    config = Config(CASES_1X[0]["config"] | entries)
+    settings = ConvertSettings.from_config(config, hdmi=False)
+
+    arguments = convert_arguments("in", "out", settings, (3000, 4000))
+
+    assert arguments[arguments.index("-scale") + 1] == tiny
 
 
 def test_crop_before_scaling() -> None:

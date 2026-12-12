@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from typing import Protocol, Self
 
 from epiframe.core.logs import get_logger
-from epiframe.display.options import Background, ColorMode
+from epiframe.display.options import Background, Blur, ColorMode
 from epiframe.processing.orientation import SafeMargins
 
 log = get_logger("processing")
@@ -37,7 +37,8 @@ ROTATIONS = (90, 270)
 STRETCH = ("-contrast-stretch", "1%x1%")
 SHARPEN = ("-unsharp", "0x0.8+0.8+0.02")
 AUTO_CUT = 10  # percent of the photo the automatic background may cut off
-BLUR_WIDTH = 24  # pixels of the tiny copy that becomes the blurred background
+# width (pixels) of the tiny copy that becomes the blurred background: less = blurrier
+BLUR_WIDTHS: dict[str, int] = {Blur.LIGHT: 24, Blur.MEDIUM: 14, Blur.STRONG: 8}
 TURNED = 180  # horizontal frame mounted upside down
 # EXIF orientations that need no turning ("1" = top left, "" = none)
 UPRIGHT = ("", "1", "Undefined")
@@ -92,6 +93,7 @@ class ConvertSettings:
     height: int
     option: str = DEFAULT_OPTION  # e-Paper black & white preset
     background: str = Background.WHITE
+    blur: str = Blur.LIGHT  # of the photo background
     invert: bool = False
     rotation: int = 0  # degrees, 0 = none
     auto_orient: bool = False  # turn the photo upright by its EXIF orientation
@@ -117,6 +119,7 @@ class ConvertSettings:
             height=flag("image_height"),
             option=_option(config.get("convert_option")),
             background=_background(config.get("background_color")),
+            blur=_blur(config.get("background_blur")),
             invert=bool(flag("invert_colors")),
             rotation=_rotation(config),
             auto_orient=bool(flag("auto_orientation")),
@@ -169,6 +172,11 @@ def _option(value: str) -> str:
 def _background(value: str) -> str:
     value = value.strip().lower()
     return value if value in Background.values() else Background.WHITE
+
+
+def _blur(value: str) -> str:
+    value = value.strip().lower()
+    return value if value in BLUR_WIDTHS else Blur.LIGHT
 
 
 def _rotation(config: Settings) -> int:
@@ -245,9 +253,8 @@ def _scaling(settings: ConvertSettings, original: tuple[int, int]) -> list[str]:
         return scaled
     # Don't use blur, it kills a Raspberry Pi Zero: a tiny copy scaled up with a
     # smooth filter looks the same, whatever the size and the shape of the photo.
-    tiny = (
-        f"{BLUR_WIDTH}x{max(round(BLUR_WIDTH * settings.height / settings.width), 1)}"
-    )
+    width = BLUR_WIDTHS[settings.blur]
+    tiny = f"{width}x{max(round(width * settings.height / settings.width), 1)}"
     return [
         *(*scaled, "(", "+clone", *_covering(settings, original)),
         *("-scale", f"{tiny}!", "-filter", "Spline", "-resize", f"{settings.size}!"),
