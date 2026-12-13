@@ -109,7 +109,9 @@ sequenceDiagram
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)), the plugins'
-   `postprocess_photo`, the weather stamp ([`weather/`](../src/epiframe/weather/)).
+   `postprocess_photo`, the weather stamp ([`weather/`](../src/epiframe/weather/)). After a failed conversion the
+   next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
+   settings: after two such failures the index skips them for 30 days or until their file changes.
 7. The service shows the converted photo through a display process, which also ends the busy and the error
    icons. A failed update shows the error icon instead and leaves the last photo on the panel.
 

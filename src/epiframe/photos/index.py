@@ -11,6 +11,9 @@ The ``state`` table remembers the last shown photo, so the next run continues
 after it (sequential mode) or doesn't repeat it (random mode). In random mode
 every photo is shown once before the cycle starts again (the ``shown`` flag).
 
+The ``broken`` table counts the failed conversions of a photo, so a damaged file is
+not tried in every cycle (:meth:`PhotoIndex.converted`, :meth:`PhotoIndex.is_broken`).
+
 Sources keep their own synchronization state (e.g. folder times of the local
 source) in ``source_state``. A long listing (the full listing of a Drive tree)
 is staged in ``listing`` in small transactions and applied at its end in one
@@ -26,14 +29,19 @@ import random
 import sqlite3
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import TracebackType
 from typing import Self
 
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection, Sorting
 
-SCHEMA_VERSION = 3  # 2: index of the shown flag, 3: the listing table
+# 2: index of the shown flag, 3: the listing table, 4: the broken photos
+SCHEMA_VERSION = 4
+# a photo is broken after so many failed conversions; it gets another chance when
+# its file (time) changes, or so many days after the last failure
+BROKEN_AFTER = 2
+BROKEN_DAYS = 30
 BUSY_TIMEOUT = 60  # seconds to wait for a write of the other process
 # RETURNING (3.35) and UPDATE ... FROM (3.33); Raspberry Pi OS Bookworm has 3.40
 MINIMAL_SQLITE_VERSION = (3, 35, 0)
@@ -65,6 +73,22 @@ CREATE TABLE IF NOT EXISTS source_state (
     value TEXT NOT NULL,
     PRIMARY KEY (source, key)
 );
+CREATE TABLE IF NOT EXISTS broken (
+    source TEXT NOT NULL,
+    id TEXT NOT NULL,
+    created TEXT NOT NULL,
+    failures INTEGER NOT NULL,
+    failed TEXT NOT NULL,
+    PRIMARY KEY (source, id)
+);
+"""
+
+# one more failure; from 1 again when the file has changed since the last one
+FAILURE = """
+INSERT INTO broken (source, id, created, failures, failed) VALUES (?, ?, ?, 1, ?)
+ ON CONFLICT (source, id) DO UPDATE SET
+ failures = CASE WHEN created = excluded.created THEN failures ELSE 0 END + 1,
+ created = excluded.created, failed = excluded.failed
 """
 
 # photos of the source being synchronized, in found order
@@ -548,6 +572,43 @@ class PhotoIndex:
                 last_created=created,
                 last_position=str(position) if position is not None else None,
             )
+
+    def converted(
+        self, photo: Photo, failed: Iterable[Photo], now: datetime | None = None
+    ) -> None:
+        """Count a failed conversion for the ``failed`` photos (the settings are
+        right: ``photo`` was converted)."""
+        now = now or datetime.now()
+        with self._write():
+            # no row, no write (the SD card)
+            self._connection.execute(
+                "DELETE FROM broken WHERE (source = ? AND id = ?) OR failed < ?",
+                (photo.source, photo.id, _format(now - timedelta(days=BROKEN_DAYS))),
+            )
+            self._connection.executemany(
+                FAILURE,
+                (
+                    (item.source, item.id, _format(item.created), _format(now))
+                    for item in failed
+                ),
+            )
+
+    def is_broken(self, photo: Photo, now: datetime | None = None) -> bool:
+        """Whether the conversion of ``photo`` failed every time, the last
+        :data:`BROKEN_AFTER` at least."""
+        since = (now or datetime.now()) - timedelta(days=BROKEN_DAYS)
+        row = self._connection.execute(
+            "SELECT 1 FROM broken WHERE source = ? AND id = ? AND created = ?"
+            " AND failures >= ? AND failed >= ?",
+            (
+                photo.source,
+                photo.id,
+                _format(photo.created),
+                BROKEN_AFTER,
+                _format(since),
+            ),
+        ).fetchone()
+        return row is not None
 
     def last_shown(self) -> Photo | None:
         """The photo remembered by ``mark_shown`` (it may be gone from the index)."""

@@ -366,3 +366,46 @@ def test_sqlite_version_check() -> None:
         RuntimeError, match=r"SQLite 3\.35\.0 or newer .* found 3\.27\.2"
     ):
         check_sqlite_version((3, 27, 2))
+
+
+# --------------------------------------------------------------- broken photos
+
+
+def test_broken_photo(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 11, 12)
+    created = datetime(2024, 5, 1)
+    good, bad = Photo("good", "Local", created), Photo("bad", "Local", created)
+    with PhotoIndex(tmp_path / "photos.db") as index:
+
+        def broken(photo: Photo, days: int = 0) -> bool:
+            return index.is_broken(photo, now + timedelta(days=days))
+
+        index.converted(good, [bad], now)
+        assert not broken(bad)  # the first failure may be an accident
+        index.converted(good, [bad], now)
+        assert broken(bad)
+        assert not broken(good)
+        assert not broken(bad, days=31)  # another chance
+
+        changed = Photo("bad", "Local", datetime(2025, 5, 1))
+        assert not broken(changed)
+        index.converted(good, [changed], now)
+        assert not broken(changed)  # counted again
+        index.converted(good, [changed], now)
+        assert broken(changed)
+
+        index.converted(changed, [], now)  # it works after all
+        assert not broken(changed)
+
+
+def test_old_failures_are_forgotten(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 11, 12)
+    good = Photo("good", "Local", now)
+    bad = Photo("bad", "Local", now)
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        index.converted(good, [bad], now - timedelta(days=31))
+        index.converted(good, [], now)
+
+        index.converted(good, [bad], now)
+
+        assert not index.is_broken(bad, now)
