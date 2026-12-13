@@ -314,7 +314,8 @@ function apt_install {
 
 # apt_install_retry PACKAGE...: apt_install, tried APT_ATTEMPTS times APT_PAUSE
 # seconds apart (the downloaded packages stay in apt's cache: each attempt gets
-# the rest)
+# the rest). The package lists are updated again before another attempt: apt-get
+# update succeeds also when a mirror didn't answer, its packages are not found then
 function apt_install_retry {
 	local attempt
 	for (( attempt = 1; attempt <= APT_ATTEMPTS; attempt++ )); do
@@ -322,6 +323,7 @@ function apt_install_retry {
 		(( attempt < APT_ATTEMPTS )) || break
 		echo "Attempt $attempt of $APT_ATTEMPTS failed, trying again in $APT_PAUSE seconds"
 		sleep "$APT_PAUSE"
+		apt_get update -q || true
 	done
 	return 1
 }

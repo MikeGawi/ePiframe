@@ -863,7 +863,7 @@ If the problem still occurs, please [report a bug](https://github.com/MikeGawi/e
 
 ### Known issues
 
-* **apt fails with "Failed to fetch" during the installation** - a package mirror refuses connections for a while (often over IPv6). Run the installer again later, or let apt use IPv4 only: `echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99force-ipv4`, or choose another mirror in `/etc/apt/sources.list`.
+* **apt fails with "Failed to fetch" or "Unable to locate package" during the installation** - a package mirror doesn't answer for a while (often over IPv6). The installer tries three times, with fresh package lists. Run it again later, or let apt use IPv4 only: `echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99force-ipv4`, or choose another mirror in `/etc/apt/sources.list`.
 * **Raspberry Pi Zero W loses Wi-Fi on Trixie** (WPA2 authentication timeouts) - the `firmware-nonfree ...+rpt3` update uses the wrong firmware for the Zero W. Point it to the Cypress firmware and keep the package from updating:
   ```
   sudo ln -sf ../cypress/cyfmac43430-sdio.bin "/lib/firmware/brcm/brcmfmac43430-sdio.raspberrypi,model-zero-w.bin"
