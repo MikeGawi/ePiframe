@@ -84,10 +84,14 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records]
 
 
+# they use the real clock: work all the time, whenever the tests run
+ALWAYS = {"start_times": ",".join(["0:00"] * 7), "stop_times": ",".join(["-"] * 7)}
+
+
 def test_task_changes_the_photo(
     make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
 ) -> None:
-    scheduler = make_scheduler(slide_interval="300")
+    scheduler = make_scheduler(slide_interval="300", **ALWAYS)
 
     scheduler.task()
 
@@ -124,7 +128,7 @@ def test_task_publishes_the_next_change(make_scheduler: MakeScheduler) -> None:
 def test_failed_change_is_tried_after_an_interval(
     make_scheduler: MakeScheduler, starts: Starts
 ) -> None:
-    scheduler = make_scheduler(slide_interval="300", interval_mult="1")
+    scheduler = make_scheduler(slide_interval="300", interval_mult="1", **ALWAYS)
     long_ago = datetime.now().astimezone() - timedelta(hours=2)
     scheduler.frame.timetable.changed = long_ago
     scheduler.frame.multiplier.save(2)
@@ -426,7 +430,7 @@ def test_run_starts_after_the_initial_delay(
     make_scheduler: MakeScheduler, starts: Starts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(scheduler_module, "INITIAL_DELAY", 0)
-    scheduler = make_scheduler()
+    scheduler = make_scheduler(**ALWAYS)
 
     thread = run_in_thread(scheduler)
     assert starts.event.wait(10)
@@ -580,7 +584,7 @@ def test_care_error_is_logged(
 def test_hold_stops_the_changes_until_it_is_resumed(
     make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
 ) -> None:
-    scheduler = make_scheduler(slide_interval="300")
+    scheduler = make_scheduler(slide_interval="300", **ALWAYS)
     frame = scheduler.frame
     frame.on_trigger = scheduler.trigger
     frame.timetable.changed = datetime.now().astimezone() - timedelta(hours=1)

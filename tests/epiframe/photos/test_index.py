@@ -1,3 +1,4 @@
+import os
 import random
 import sqlite3
 from collections import Counter
@@ -63,6 +64,19 @@ def test_schema_and_reopen(tmp_path: Path) -> None:
     # the connection's own context manager commits but doesn't close it
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+
+
+def test_opening_an_index_writes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "photos.db"
+    with PhotoIndex(path) as index:
+        index.replace_source("Local", PHOTOS)
+    written = path.stat().st_mtime_ns
+    os.utime(path, ns=(written - 10**9, written - 10**9))  # a second earlier
+
+    with PhotoIndex(path) as index:
+        assert index.count() == 4
+
+    assert path.stat().st_mtime_ns == written - 10**9
 
 
 def test_empty_index(tmp_path: Path) -> None:
