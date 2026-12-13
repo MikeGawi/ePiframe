@@ -11,9 +11,10 @@ from epiframe.service.setting_commands import (
     INTERVAL_USAGE,
     NEXT_PHOTO,
     NO_SLEEP,
-    SLEEP_ORDER,
+    SLEEP_SAME,
     SLEEP_USAGE,
     WEATHER_USAGE,
+    WITHIN_A_MINUTE,
 )
 from epiframe.web.extensions import Level
 from tests.epiframe.service.conftest import MakeFrame
@@ -128,9 +129,25 @@ def test_filter(
 def test_interval(frame: Frame, argument: str, seconds: int, text: str) -> None:
     answer = run(frame, f"interval {argument}")
 
-    assert answer == f"OK\nInterval: {text}\n{NEXT_PHOTO}"
+    assert answer == f"OK\nInterval: {text}\n{WITHIN_A_MINUTE}"
     assert frame.slide_interval == seconds
     assert run(frame, "interval") == f"Interval: {text}"
+
+
+# ------------------------------------------------------------------------ times
+
+
+def test_times(frame: Frame) -> None:
+    assert run(frame, "times") == "No fixed times: the photo changes every 10 min"
+
+    for argument in ("7:00 *:30", "7:00, *:30", "7:00,*:30"):
+        answer = run(frame, f"times {argument}")
+        assert answer == f"OK\nThe photo changes at 7:00, *:30\n{WITHIN_A_MINUTE}"
+        assert frame.config.get("change_times") == "7:00,*:30"
+    assert run(frame, "interval").splitlines()[1].startswith("Not used now")
+
+    run(frame, "times off")
+    assert frame.config.get("change_times") == ""
 
 
 # ------------------------------------------------------------------------ sleep
@@ -141,8 +158,9 @@ def test_interval(frame: Frame, argument: str, seconds: int, text: str) -> None:
     [
         ("23 6", "06:00", "23:00"),
         ("22:30 6:15", "06:15", "22:30"),
-        ("0 6", "06:00", "23:59"),
-        ("24 6", "06:00", "23:59"),
+        ("0 6", "06:00", "00:00"),
+        ("24 6", "06:00", "00:00"),
+        ("1 7", "07:00", "01:00"),
         ("22 24", "00:00", "22:00"),
     ],
 )
@@ -150,13 +168,13 @@ def test_sleep(frame: Frame, argument: str, start: str, stop: str) -> None:
     answer = run(frame, f"sleep {argument}")
 
     hours = f"Working hours, every day: from {start} to {stop}"
-    assert answer == f"OK\n{hours}\n{NEXT_PHOTO}"
+    assert answer == f"OK\n{hours}\n{WITHIN_A_MINUTE}"
     assert frame.config.get("start_times") == week(start)
     assert frame.config.get("stop_times") == week(stop)
 
 
 def test_sleep_off(frame: Frame) -> None:
-    assert run(frame, "sleep off") == f"OK\n{NO_SLEEP}\n{NEXT_PHOTO}"
+    assert run(frame, "sleep off") == f"OK\n{NO_SLEEP}\n{WITHIN_A_MINUTE}"
 
     for day in range(1, WEEK + 1):
         for hour in (0, 3, 12, 23):
@@ -205,7 +223,12 @@ def test_show_different_days(make_frame: MakeFrame) -> None:
         ("sleep late early", SLEEP_USAGE),
         ("sleep 25 6", SLEEP_USAGE),
         ("sleep 23 6:75", SLEEP_USAGE),
-        ("sleep 1 7", SLEEP_ORDER),
+        (
+            "times 7:00 7:01",
+            "change_times configuration entry error: There must be at least 3 minutes"
+            " between two changes!",
+        ),
+        ("sleep 7 7:00", SLEEP_SAME),
     ],
 )
 def test_wrong_arguments(frame: Frame, text: str, message: str) -> None:

@@ -11,7 +11,7 @@ from epiframe.config.manager import ConfigManager
 from epiframe.display.hdmi import HdmiPower
 from epiframe.plugins.manager import PluginManager
 from epiframe.service import frame as frame_module
-from epiframe.service.frame import Care, Frame, Trigger
+from epiframe.service.frame import Frame, Request
 
 WORKING = {"start_times": ",".join(["8:00"] * 7), "stop_times": ",".join(["20:00"] * 7)}
 
@@ -26,7 +26,7 @@ def plugins(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 @pytest.fixture
-def triggers() -> list[Trigger | Care]:
+def triggers() -> list[Request]:
     return []
 
 
@@ -35,7 +35,7 @@ def make_frame(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     plugins: MagicMock,
-    triggers: list[Trigger | Care],
+    triggers: list[Request],
 ) -> MakeFrame:
     monkeypatch.chdir(tmp_path)  # relative paths of the default config
 

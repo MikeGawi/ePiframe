@@ -7,7 +7,7 @@ from pytest_mock import MockerFixture
 
 from epiframe.config import paths
 from epiframe.core import system
-from epiframe.service.frame import NEVER
+from epiframe.service.frame import HELD, NEVER
 from epiframe.service.status_console import (
     UNKNOWN,
     StatusConsole,
@@ -33,10 +33,10 @@ STATUS = Status(
 )
 
 
-def publish(value: float | None) -> None:
+def publish(value: float | None, *, held: bool = False) -> None:
     folder = Path(paths.STATUS_FILE).parent
     folder.mkdir(exist_ok=True)
-    Path(paths.STATUS_FILE).write_text(json.dumps({"next_update": value}))
+    Path(paths.STATUS_FILE).write_text(json.dumps({"next_update": value, "held": held}))
 
 
 def test_published_update() -> None:
@@ -49,6 +49,12 @@ def test_published_update_never() -> None:
     publish(None)
 
     assert published_update(NOW) == NEVER
+
+
+def test_published_update_on_hold() -> None:
+    publish(None, held=True)
+
+    assert published_update(NOW) == HELD
 
 
 def test_published_update_unknown() -> None:

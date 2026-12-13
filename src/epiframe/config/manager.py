@@ -8,7 +8,7 @@ from typing import TypedDict
 from epiframe.buttons import settings as buttons
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigProperty, CrossCheck, PropertyType
-from epiframe.core import schedule
+from epiframe.core import rhythm, schedule
 from epiframe.core.network import validate_ip
 from epiframe.display import icons
 from epiframe.display.options import (
@@ -109,7 +109,9 @@ def _general_settings() -> list[ConfigProperty]:
 def _display_settings() -> list[ConfigProperty]:
     spi = _on_display(DisplayType.SPI)
     hdmi = _on_display(DisplayType.HDMI)
-    timer_check = CrossCheck(schedule.verify, ("start_times", "stop_times"))
+    timer_check = CrossCheck(
+        schedule.verify, ("start_times", "stop_times", "lat", "lon")
+    )
     return [
         ConfigProperty("display_type", possible=DisplayType.values()),
         ConfigProperty("epaper_type", possible=EpaperType.values(), **spi),
@@ -152,6 +154,7 @@ def _display_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
+        ConfigProperty("change_times", not_empty=False, check=rhythm.parse_times),
         ConfigProperty("interval_mult", BOOLEAN),
         ConfigProperty("interval_mult_hotword", dependency="interval_mult"),
         ConfigProperty(
@@ -245,8 +248,9 @@ def _weather_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("show_weather", BOOLEAN),
         ConfigProperty("apikey", dependency="show_weather"),
-        ConfigProperty("lat", dependency="show_weather"),
-        ConfigProperty("lon", dependency="show_weather"),
+        # also for the working hours by the sun
+        ConfigProperty("lat", needed_by="show_weather"),
+        ConfigProperty("lon", needed_by="show_weather"),
         ConfigProperty(
             "position",
             INTEGER,

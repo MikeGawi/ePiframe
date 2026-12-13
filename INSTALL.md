@@ -29,6 +29,9 @@
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
+      * [Times of the photo changes](#times-of-the-photo-changes)
+      * [Hold the photo](#hold-the-photo)
+      * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
    * [Service control](#service-control)
@@ -357,6 +360,8 @@ stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
 longer - Show the current photo # times longer
+hold - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
+resume - Change the photos again after a hold
 display - Turn the HDMI display on or off (# = on/off/toggle), show its state
 clean - Clean the e-Paper display (black, white, the photo again)
 restart - Restart the ePiframe service
@@ -366,6 +371,7 @@ storage - Clear the e-Paper display to white and power off (to store the frame)
 weather - Show or change the weather stamp (# = on/off)
 filter - Show or change the dates of the photos (# = from to, or off)
 interval - Show or change the time between photos (# = 30m, 2h)
+times - Show or change the times of the photo changes (# = 7:00 19:00, or off)
 sleep - Show or change the sleep hours (# = 23 6, or off)
 ```
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
@@ -377,16 +383,18 @@ charts of CPU usage, temperature, used memory and load of the last day (or `stat
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
 for more, as much as fits in one Telegram message).
 
-The last four change the settings used most often (without an argument they show the current value):
+The last five change the settings used most often (without an argument they show the current value):
 
 | Command | What it changes |
 |---|---|
 | `/weather on`, `/weather off` | `[Weather]->show_weather` |
 | `/filter 2019-01-01 2019-12-31`, `/filter 2019-01-01` (from that day on), `/filter off` (all photos) | `[Filtering]->photos_from`, `photos_to`; whole days, both included |
 | `/interval 30m`, `/interval 2h`, `/interval 1h30m` | `[Display]->slide_interval`, at least 3 minutes |
-| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; the sleep has to start before midnight |
+| `/times 7:00 19:00`, `/times *:00` (every full hour), `/times off` | `[Display]->change_times`, see [Times of the photo changes](#times-of-the-photo-changes) |
+| `/sleep 23 6`, `/sleep 22:30 6:15`, `/sleep off` (no sleep) | `[Display]->start_times` and `stop_times` of **every day** of the week; it may start after midnight too (`/sleep 1 7`) |
 
-They are checked and saved as in the WebUI and used from the next photo change; send `/next` to see them now. They are
+They are checked and saved as in the WebUI. The interval, the times and the sleep are used within a minute, the weather and the
+filter from the next photo change; send `/next` to see them now. They are
 refused while the WebUI has unsaved changes of the settings.
 
 ### Problem Notifications
@@ -493,6 +501,7 @@ to write in YAML.
 | CPU temperature, Used memory | Read once a minute |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
 | Clean Display | A button, only for an e-Paper display (`control`) |
 | Display | A switch, only for an HDMI display (`control`) |
 | Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
@@ -524,7 +533,8 @@ and choose what each button does. Changes of this section are used within a minu
 | `button_d`, `button_d_pin` | empty (not used), `24` | |
 
 * A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
-  `longer 2`, `display toggle` (turns an HDMI display on and off), `interval 30m`, `weather off`, `restart`,
+  `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
+  display on and off), `interval 30m`, `weather off`, `restart`,
   `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
 * `restart`, `reboot`, `poweroff` and `storage` need the button held for 3 seconds, so nobody does it by accident
 * The pins are BCM numbers (GPIO 5 is pin 29 of the header, the ground is next to it on pin 30)
@@ -650,6 +660,47 @@ Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but
 * `control_display_power` switches the screen off in the off hours
 * Test it with `epiframe test-display`
 
+### Times of the photo changes
+
+By default the photo changes `slide_interval` seconds after the last change (`[Display]` section). `change_times` changes it at fixed times instead, e.g. one new photo every morning, which suits an e-Paper display:
+
+| `change_times` | The photo changes |
+|---|---|
+| `7:00` | Once a day |
+| `7:00,12:00,19:00` | Three times a day |
+| `*:00` | Every full hour (`*:00,*:30`: every half an hour) |
+| *(empty)* | Every `slide_interval` |
+
+Times out of the [working hours](#working-hours) are skipped; there must be at least 3 minutes between two times. A photo [shown longer](#configuration) stays for that many of the times. A change missed because the frame was off is made after its start, a failed one is tried again after `slide_interval`. *Next Photo* doesn't move the fixed times.
+
+### Hold the photo
+
+*Hold Photo* keeps the current photo on the display: until *Resume*, or for a time. It is on the *Tools* page of the WebUI, in the Telegram bot (`/hold`, `/hold 2h`, `/hold 3d`, `/hold 18:00`, `/hold tomorrow`, `/resume`), in the API, a switch in [Home Assistant](#home-assistant) and can be put on a [button](#buttons-on-the-frame) (`button_c=hold toggle`).
+
+* No scheduled photo change happens meanwhile (also no e-Paper refresh, e.g. during holidays). *Next Photo* still works: the new photo is then on hold instead
+* A restart or a power cut doesn't end the hold. The working hours and the nightly cleaning work as usual
+* After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
+* *Next update* in the status bar says *on hold*
+
+### Working hours
+
+The photo changes only within the working hours of the day: from `start_times` to `stop_times` (`[Display]` section), one value for each day from Monday to Sunday. Out of them an e-Paper display keeps its photo and an HDMI screen goes off (`control_display_power`). `allow_triggers` decides whether *Next Photo* and the other requests work then.
+
+| Value | Example |
+|---|---|
+| `H:MM` | `5:30`; a stop earlier than the start is on the next day: from `18:00` to `1:00` |
+| `sunrise`, `sunset` | Follow the sun, also with a shift: `sunrise+0:30`, `sunset-1:00`. They need the coordinates of the frame: `lat` and `lon` in the `[Weather]` section (the weather stamp may be off). They are calculated on the frame, to a few minutes, for its time zone |
+| `-` | As a start: a day off. As a stop: the frame works until the next start (or until midnight before a day off) |
+
+E.g. from the sunrise until two hours after the sunset, on the weekend from 9:00:
+
+```
+start_times=sunrise,sunrise,sunrise,sunrise,sunrise,9:00,9:00
+stop_times=sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00,sunset+2:00
+```
+
+When the sun moves the stop before the start (from `7:00` to `sunrise` in the summer), the frame doesn't work that day. *Next update* in the status bar of the WebUI and `epiframe status` show the next change.
+
 ### Safe margins
 
 A frame's mount (passe-partout) often hides a few pixels at the edges of the display. The safe margins (`[Display]->safe_margin_left`, `safe_margin_top`, `safe_margin_right`, `safe_margin_bottom`, in pixels, as you look at the frame, `0` by default) keep the weather stamp, the status icons and the plugins that support them away from the hidden edges. With `safe_margin_image=1` the photos are fitted inside the safe area too (the hidden edges get the background color); by default they fill the whole display.
@@ -700,6 +751,8 @@ systemctl status ePiframe          # is it running?
 ```
 
 The service runs `epiframe service` in the foreground and stops cleanly on SIGTERM (the last statistics are saved, the WebUI and the bot are stopped). It writes its log and the log of every photo change into the configured `log_files` (one process writes and rotates the file). The service owns the display: every photo change runs `epiframe prepare` as a separate process, which only gets and converts the photo, and the service then shows it (with the fast refresh if `fast_refresh` is enabled and the panel supports it; every `full_refresh_every`-th photo then gets the standard full refresh to clear the ghosting). Photo changes run one at a time: a request (e.g. *Next Photo* in the WebUI or the bot) that comes during a change waits and runs right after it. A photo change that hangs is stopped after the `slide_interval`, and a display refresh that hangs after 5 times its usual time (2 to 8 minutes; a status icon change after 2; its stack is written to the log), a photo is then sent to the display once more; the display is never left in the middle of a refresh. Full scans of big photo libraries are not part of a photo change: the service runs them as `epiframe index` in the background (see [command line](#command-line)); that job has no time limit but is stopped when it logs no progress for 10 minutes, and tried again later.
+
+A restart of the service (or of the frame) keeps the photo on the display until its time: the time of the last photo change is kept in `misc/schedule.json` (DEB package: `/var/lib/epiframe/schedule.json`). A photo whose time passed while the frame was off changes 10 seconds after the start. Use *Next Photo* to see the result of changed settings right away.
 
 systemd also watches the service (`Type=notify`, `WatchdogSec=120`): the service tells it every minute that it works, and stops telling it when one of its threads (scheduler, WebUI, bot, statistics, background indexing, connection check) has stopped or a photo change runs past all its time limits (the `slide_interval` plus the display time limits). systemd then restarts it (after 2 minutes at most) and the log says why (`The service is not healthy (...)`). `journalctl -u ePiframe` then shows `Watchdog timeout` and the stack of every thread of the service at that moment (where it hung). A stop of the service that takes longer than 30 seconds ends the same way (`State 'stop-sigterm' timed out. Aborting.` and the stacks), so a hung stop can be reported too.
 

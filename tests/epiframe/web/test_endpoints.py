@@ -394,6 +394,8 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
     assert [command["name"] for command in commands] == [
         "next",
         "longer",
+        "hold",
+        "resume",
         "display",
         "clean",
         "restart",
@@ -403,6 +405,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "weather",
         "filter",
         "interval",
+        "times",
         "sleep",
     ]
     assert commands[1] == {

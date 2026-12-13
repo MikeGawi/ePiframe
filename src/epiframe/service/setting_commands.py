@@ -1,5 +1,6 @@
 """The commands that change the few settings changed often: the weather stamp,
-the dates of the photos, the interval and the working hours.
+the dates of the photos, the interval or the times of the photo changes and the
+working hours.
 
 They are bot commands only: the REST API has ``/api/settings``. Without an
 argument a command shows the setting. The change goes through
@@ -27,6 +28,9 @@ from epiframe.service.commands import (
 from epiframe.web.extensions import Level
 
 NEXT_PHOTO = "Used from the next photo change (/next: now)"
+WITHIN_A_MINUTE = "Used within a minute"
+# the settings of the photo scheduler: it looks at them every minute
+SCHEDULE = {"slide_interval", "change_times", "start_times", "stop_times"}
 WEATHER = "Weather: {}"
 WEATHER_USAGE = "Use /weather on or /weather off"
 ALL_PHOTOS = "Photos of all dates"
@@ -37,18 +41,20 @@ FILTER_USAGE = (
 )
 INTERVAL = "Interval: {}"
 INTERVAL_USAGE = "Use e.g. /interval 30m, /interval 2h or /interval 1h30m"
+INTERVAL_NOT_USED = "Not used now: the photo changes at {} (/times off: use it)"
+TIMES = "The photo changes at {}"
+NO_TIMES = "No fixed times: the photo changes every {}"
 SLEEP_USAGE = (
     "Use e.g. /sleep 23 6 (sleep from 23:00 to 6:00, every day), /sleep 22:30 6:15 or"
     " /sleep off"
 )
-SLEEP_ORDER = "The sleep must start before midnight and end after it"
+SLEEP_SAME = "The sleep must start and end at different times"
 NO_SLEEP = "Working all the time"
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 DAY_START, DAY_END = " 00:00:00", " 23:59:59"  # of photos_from and photos_to
 FILTER_DATES = 2  # from and to
 MIDNIGHT = time(0)
-BEFORE_MIDNIGHT = time(23, 59)  # a day can't stop at its own midnight
 # limited digits: the waiting time of a thread has a limit on a 32-bit system
 DURATION = re.compile(r"(?:(\d{1,3})h)?(?:(\d{1,5})m(?:in)?)?(?:(\d{1,6})s)?")
 CLOCK = re.compile(r"(\d{1,2})(?::(\d{2}))?")
@@ -80,7 +86,8 @@ def _run(frame: Frame, parse: Parse, show: Show, argument: str) -> str:
     except ChangeError as error:
         raise InvalidArgument(str(error)) from error
     state = show(frame.saved_config())
-    return "\n".join([OK, state, *done.warnings.values(), NEXT_PHOTO])
+    used = WITHIN_A_MINUTE if values.keys() <= SCHEDULE else NEXT_PHOTO
+    return "\n".join([OK, state, *done.warnings.values(), used])
 
 
 # ---------------------------------------------------------------------- weather
@@ -144,7 +151,26 @@ def duration_text(seconds: int) -> str:
 
 
 def show_interval(config: ValueSource) -> str:
-    return INTERVAL.format(duration_text(config.getint("slide_interval")))
+    interval = INTERVAL.format(duration_text(config.getint("slide_interval")))
+    times = config.get("change_times")
+    return f"{interval}\n{INTERVAL_NOT_USED.format(times)}" if times else interval
+
+
+# ------------------------------------------------------------------------ times
+
+
+def parse_change_times(argument: str) -> Values:
+    if argument in OFF:
+        return {"change_times": ""}
+    return {"change_times": DELIMITER.join(argument.replace(DELIMITER, " ").split())}
+
+
+def show_change_times(config: ValueSource) -> str:
+    times = config.get("change_times")
+    if times:
+        return TIMES.format(", ".join(times.split(DELIMITER)))
+    interval = duration_text(config.getint("slide_interval"))
+    return NO_TIMES.format(interval)
 
 
 # ------------------------------------------------------------------------ sleep
@@ -178,9 +204,8 @@ def parse_sleep(argument: str) -> Values:
     except ValueError:
         raise InvalidArgument(SLEEP_USAGE) from None
     sleep, wake = _clock(stop_text), _clock(start_text)
-    sleep = BEFORE_MIDNIGHT if sleep == MIDNIGHT else sleep
-    if sleep <= wake:
-        raise InvalidArgument(SLEEP_ORDER)
+    if sleep == wake:
+        raise InvalidArgument(SLEEP_SAME)
     return {
         "start_times": _every_day(wake.strftime(TIME_FORMAT)),
         "stop_times": _every_day(sleep.strftime(TIME_FORMAT)),
@@ -248,6 +273,13 @@ def setting_commands(frame: Frame) -> list[Command]:
             Argument("time", "How long is each photo shown?"),
             parse_interval,
             show_interval,
+        ),
+        command(
+            "times",
+            "Show or change the times of the photo changes (# = 7:00 19:00, or off)",
+            Argument("times", "At what times? E.g. 7:00 19:00, or *:00 (every hour)"),
+            parse_change_times,
+            show_change_times,
         ),
         command(
             "sleep",

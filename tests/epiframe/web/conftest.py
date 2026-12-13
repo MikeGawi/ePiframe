@@ -18,7 +18,7 @@ from epiframe.display.hdmi import HdmiPower
 from epiframe.plugins.base import Settings
 from epiframe.plugins.manager import PluginManager
 from epiframe.service import frame as frame_module
-from epiframe.service.frame import Care, Frame, Trigger
+from epiframe.service.frame import Frame, Request
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
 from epiframe.web.openapi import document, openapi_path
@@ -39,7 +39,7 @@ MACHINE_INDEPENDENT = {
 
 
 @pytest.fixture
-def triggers() -> list[Trigger | Care]:
+def triggers() -> list[Request]:
     return []
 
 
@@ -71,7 +71,7 @@ def write_config(path: Path, **entries: str) -> None:
 def make_web(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    triggers: list[Trigger | Care],
+    triggers: list[Request],
     hdmi: MagicMock,
     users: Users,
 ) -> MakeWeb:

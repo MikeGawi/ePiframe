@@ -149,7 +149,17 @@ HDMI:
       (the link opens the release), `epiframe status` shows it with the install.sh / DEB update steps, the
       *Version* diagnostics check warns; `epiframe status` shows the next photo change (from
       `/run/epiframe/status.json`, both units have `RuntimeDirectory=epiframe`); `check_new_version=0` hides it
-- [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then
+- [ ] `sudo systemctl restart ePiframe` keeps the photo: no refresh, `epiframe status` shows the same next change as
+      before; HDMI shows the photo again. The same after a reboot; after a power cut longer than `slide_interval` a new
+      photo comes within a minute or two
+- [ ] `change_times` with a time in a few minutes: the photo changes then, also after a restart in between; switched off
+      over the time: it changes after the start; `/times off` goes back to the interval
+- [ ] Hold Photo on the Tools page for 1 hour and *until resumed*: the status bar says *on hold*, the photo stays, also
+      after a restart; *Next Photo* works; *Resume* changes an overdue photo at once. The switch in Home Assistant,
+      `/hold 2h` and a button with `hold toggle` do the same
+- [ ] Off hours: no changes outside `start_times` / `stop_times`; `allow_triggers=0` ignores *Next Photo* then;
+      a stop after midnight (`/sleep 1 7`) works until 1:00;
+      `start_times` with `sunrise` and a set `lat` / `lon`: the next start in `epiframe status` is the local sunrise
 - [ ] Photos with an EXIF orientation (`auto_orientation=1`, e.g. a vertical phone photo): upright on the display, in
       the WebUI (displayed and original photo) and in the Telegram `/current` and `/original`
 - [ ] `background_color=photo`: a smooth blurred background around a vertical and a 4:3 photo; `auto`: a 3:2 photo

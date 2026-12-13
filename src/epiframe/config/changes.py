@@ -159,7 +159,7 @@ def _related(config: ConfigBase, changed: set[str]) -> Iterator[ConfigProperty]:
 def _needs(prop: ConfigProperty) -> set[str]:
     """The other entries that decide whether the value of ``prop`` is valid."""
     together = prop.cross_check.names if prop.cross_check else ()
-    return {*together, *([prop.dependency] if prop.dependency else [])}
+    return {*together, *filter(None, (prop.dependency, prop.needed_by))}
 
 
 def _message(config: ConfigBase, name: str, error: ConfigError) -> str:

@@ -16,12 +16,14 @@ Each surface runs a command with :func:`run_by`, which logs who ran it.
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
+from epiframe.service.hold import FOREVER, TOMORROW, hold_end
 from epiframe.web.extensions import Action, Level
 
 if TYPE_CHECKING:
@@ -41,6 +43,18 @@ DISPLAY_WORD = "Wrong power {!r}, expected on, off or toggle"
 ON = frozenset({"on", "1", "true", "yes"})
 OFF = frozenset({"off", "0", "false", "no"})
 TOGGLE = "toggle"
+HELD = "The photo stays until {}"
+HOLD_USAGE = (
+    "Use e.g. /hold 2h, /hold 3d, /hold 18:00, /hold tomorrow or /hold (until /resume)"
+)
+HOLD_CHOICES = (
+    ("", "until resumed"),
+    ("1h", "1 hour"),
+    ("3h", "3 hours"),
+    (TOMORROW, "until tomorrow"),
+    ("3d", "3 days"),
+    ("7d", "a week"),
+)
 # a Telegram command: the plugin actions with other ids stay off the bot
 BOT_NAME = re.compile(r"[a-z0-9_]{1,32}")
 
@@ -65,6 +79,8 @@ class InvalidArgument(Refused):
 class Argument:
     name: str  # e.g. "times"
     question: str  # asked when it is missing, e.g. "How many times longer?"
+    # (value, label) pairs to choose from in the WebUI (none: a number)
+    choices: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -181,7 +197,14 @@ class Frame(Protocol):
     @property
     def epaper(self) -> bool: ...
 
+    @property
+    def held(self) -> bool: ...
+
     def next_photo(self) -> None: ...
+
+    def hold(self, until: datetime) -> None: ...
+
+    def release(self) -> None: ...
 
     def clean(self) -> None: ...
 
@@ -240,6 +263,33 @@ def longer(frame: Frame, argument: str) -> str:
     return f"{OK}\n{LONGER.format(total, maximum)}{summed}"
 
 
+def hold(frame: Frame, argument: str) -> str:
+    """Keep the photo (``on``, ``off`` and ``toggle``: for a switch or a button)."""
+    word = argument.strip().lower()
+    if word in _ends_hold(frame):
+        return resume(frame, "")
+    end = _hold_end("" if word in ON | {TOGGLE} else word)
+    frame.hold(end)
+    text = "it is resumed" if end == FOREVER else end.strftime("%Y-%m-%d %H:%M")
+    return f"{OK}\n{HELD.format(text)}"
+
+
+def _ends_hold(frame: Frame) -> frozenset[str]:
+    return OFF | {TOGGLE} if frame.held else OFF
+
+
+def _hold_end(text: str) -> datetime:
+    try:
+        return hold_end(text, datetime.now().astimezone())
+    except (ValueError, OverflowError) as error:
+        raise InvalidArgument(HOLD_USAGE) from error
+
+
+def resume(frame: Frame, _argument: str) -> str:
+    frame.release()
+    return OK
+
+
 def display(frame: Frame, argument: str) -> str:
     words = argument.lower().split(maxsplit=1)
     if not words:
@@ -275,6 +325,21 @@ def frame_commands(frame: Frame) -> list[Command]:
             partial(longer, frame),
             argument=Argument("times", "How many times longer?"),
             button=Button("Show Longer", "bi bi-hourglass-split"),
+        ),
+        Command(
+            "hold",
+            "Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)",
+            Level.CONTROL,
+            partial(hold, frame),
+            argument=Argument("time", "Keep the photo for how long?", HOLD_CHOICES),
+            button=Button("Hold Photo", "bi bi-pause-circle"),
+        ),
+        Command(
+            "resume",
+            "Change the photos again after a hold",
+            Level.CONTROL,
+            partial(resume, frame),
+            button=Button("Resume", "bi bi-play-circle"),
         ),
         Command(
             "display",

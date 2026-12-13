@@ -12,7 +12,15 @@ from PIL import Image
 from epiframe.config import paths
 from epiframe.core import system
 from epiframe.display.controller import StateFile
-from epiframe.mqtt.entities import DISPLAY, INTERVAL, OFF, ON, is_hdmi, photo_format
+from epiframe.mqtt.entities import (
+    DISPLAY,
+    HOLD,
+    INTERVAL,
+    OFF,
+    ON,
+    is_hdmi,
+    photo_format,
+)
 from epiframe.photos.index import PhotoIndex
 from epiframe.service.frame import Frame
 
@@ -60,6 +68,7 @@ class FrameState:
         return {
             "state": self.frame.state,
             "next_update": _time(self.frame.next_update),
+            HOLD: ON if self.frame.held else OFF,
             "photo_changed": _time(datetime.fromtimestamp(changed))
             if changed
             else None,
