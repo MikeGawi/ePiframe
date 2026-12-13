@@ -205,8 +205,13 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 
 /* tools page */
 .tools .d-grid, .tools .update { max-width: 28rem; }
-/* the buttons next to a field: one width, so the fields line up; wider for a long label */
-.tools .input-group > .btn { flex: 0 0 auto; min-width: 45%; white-space: nowrap; }
+/* the buttons next to a field share one column, as wide as the widest label, so the
+   fields and the buttons line up on every screen */
+.tools .d-grid { grid-template-columns: minmax(0, 1fr) auto; }
+.tools .d-grid > * { grid-column: 1 / -1; }
+.tools .d-grid > .input-group { display: grid; grid-template-columns: subgrid; column-gap: 0; }
+.tools .input-group > .form-control, .tools .input-group > .form-select { width: auto; }
+.tools .input-group > .btn { white-space: nowrap; }
 
 /* logs page: the log fills the window below the status bar */
 .log-view {
