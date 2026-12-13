@@ -334,6 +334,14 @@ class DisplayController:
             state.count(full=display.refreshes)
         self.state.save(state)
 
+    def _next_is_full(self, limit: int) -> None:
+        """Save that the next icon change is a full refresh: it stays so when this
+        partial one fails or its hung process is killed (the panel may then differ
+        from the image it is compared with)."""
+        state = self.state.read()
+        state.partial_refreshes = limit
+        self.state.save(state)
+
     def _with_icons(
         self, file: Path, icons: IconSettings, wanted: frozenset[Icon]
     ) -> Path:
@@ -382,8 +390,8 @@ class DisplayController:
         shutil.copyfile(following, shown)
         state.shown = wanted
 
-    @staticmethod
     def _update(
+        self,
         display: Display,
         config: ValueSource,
         state: DisplayState,
@@ -391,11 +399,13 @@ class DisplayController:
         shown: Path,
     ) -> None:
         full = partial = 0
-        if state.partial_refreshes >= config.getint("max_partial_refreshes"):
+        limit = config.getint("max_partial_refreshes")
+        if state.partial_refreshes >= limit:
             display.show(following)  # clears the ghosting of the partial ones
             state.partial_refreshes = state.fast_refreshes = 0
             full = display.refreshes
         else:
+            self._next_is_full(limit)
             display.show_partial(following, shown)
             state.partial_refreshes += 1
             partial = 1

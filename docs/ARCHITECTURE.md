@@ -150,7 +150,8 @@ both processes write it in short transactions, so neither blocks the other for l
   pause (Waveshare `ReadBusy`), which would take all the CPU of a Raspberry Pi Zero, and the network
   connections of the service would time out.
 * **Status icons:** busy, error and offline are drawn on the last photo and shown with a partial refresh where the
-  panel supports it (every Nth change is a full refresh against ghosting), otherwise with the next full refresh
+  panel supports it (every Nth change is a full refresh against ghosting), otherwise with the next full refresh. `epd7in5_V2`
+  flashes the whole refreshed window, so it gets only the area of the changed pixels
   ([`display/icons.py`](../src/epiframe/display/icons.py)). The refresh counters and the shown icons are kept
   in `display.json`, shared by all processes.
 * **Care for an e-Paper panel:** the `clean` and `storage` commands and the nightly cleaning are requests to the

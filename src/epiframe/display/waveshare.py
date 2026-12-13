@@ -9,10 +9,12 @@ The partial refresh (status icons) differs even more: how the partial mode is
 started, which arguments the display method takes and whether the full refresh
 must also fill the "old image" memory of the panel (``display_Base``). Every
 supported driver has its recipe in :data:`PARTIAL_DRIVERS`, taken from the
-vendor examples. ePiframe always sends the whole frame (the window is the whole
-panel): only the changed pixels are refreshed, and the buggy window alignment
-of the vendor code is never used. Checked against waveshareteam/e-Paper
-``d28b3c4``; only ``epd7in5_V2`` was tested on a real panel.
+vendor examples. ePiframe sends the whole frame (the window is the whole panel),
+so the buggy window alignment of the vendor code is never used. The exception is
+``epd7in5_V2``: it flashes the whole window, not only the changed pixels, so it
+gets the smallest window around them (``PartialRecipe.crop``, aligned to whole
+bytes by ePiframe). Checked against waveshareteam/e-Paper ``d28b3c4``; only
+``epd7in5_V2`` was tested on a real panel.
 
 The 4-gray mode (``epaper_color`` = ``4 grays``) uses ``init_4Gray`` and
 ``display_4Gray``. The vendor ``getbuffer_4Gray`` is a Python loop over every
@@ -24,7 +26,7 @@ black and white only: in the 4-gray mode the display has none (status icons
 come with the next photo).
 """
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from enum import Enum
@@ -32,7 +34,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, TypedDict, Unpack
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from epiframe.core.logs import get_logger
 from epiframe.display import colors
@@ -127,6 +129,9 @@ class PartialRecipe:
     # the standard full refresh must use ``display_base`` (it fills the "old
     # image" memory that the partial refresh compares with)
     base: bool = False
+    # Style.WINDOW: refresh only the changed area; the buffer is the one of the
+    # window (the other window drivers take the buffer of the whole frame)
+    crop: bool = False
 
 
 # waveshareteam/e-Paper d28b3c4, from the vendor examples; not here: epd4in2
@@ -148,7 +153,7 @@ PARTIAL_DRIVERS: Mapping[str, PartialRecipe] = {
     "epd4in26": PartialRecipe(Style.FRAME, base=True),
     "epd5in79": PartialRecipe(Style.FRAME, "init_partial", base=True),
     "epd5in83_V2": PartialRecipe(Style.FRAME, "init_partial"),
-    "epd7in5_V2": PartialRecipe(Style.WINDOW, "init_partial"),
+    "epd7in5_V2": PartialRecipe(Style.WINDOW, "init_partial", crop=True),
     "epd7in5_V2_old": PartialRecipe(Style.WINDOW, "init_partial"),
     "epd13in3b": PartialRecipe(Style.WINDOW, base=True),
     "epd13in3k": PartialRecipe(Style.WINDOW, "init_partial", base=True),
@@ -279,15 +284,38 @@ def gray4_buffer(image: Image.Image, width: int, height: int) -> bytes:
     """The ``getbuffer_4Gray`` bytes of ``image`` for a ``width`` x ``height``
     panel (rows of 4 pixels per byte, the first one in the high bits; an image
     of the turned size is turned like the vendor code does)."""
-    gray = image.convert("L")
-    if gray.size == (height, width):
-        gray = gray.rotate(90, expand=True)
-    if gray.size != (width, height):
+    gray = panel_image(image.convert("L"), width, height)
+    return gray.point(GRAY_LEVEL).tobytes("raw", "L;2")
+
+
+def panel_image(image: Image.Image, width: int, height: int) -> Image.Image:
+    """``image`` in the orientation of a ``width`` x ``height`` panel (an image of
+    the turned size is turned like the vendor ``getbuffer`` does)."""
+    if image.size == (height, width):
+        image = image.rotate(90, expand=True)
+    if image.size != (width, height):
         raise DisplayError(
-            f"Wrong image size {gray.width}x{gray.height}:"
+            f"Wrong image size {image.width}x{image.height}:"
             f" the display needs {width}x{height}!"
         )
-    return gray.point(GRAY_LEVEL).tobytes("raw", "L;2")
+    return image
+
+
+def changed_window(
+    new: Image.Image, old: Image.Image, size: tuple[int, int]
+) -> tuple[bytes, int, int, int, int] | None:
+    """The smallest window of a black and white panel that has all the pixels
+    changed between ``old`` and ``new``: its buffer (1: black, as of the vendor
+    ``getbuffer``) and corners, ``None`` without a change. Its sides are whole
+    bytes (8 pixels) wide: the panel can't do less."""
+    after, before = (panel_image(image, *size).convert("1") for image in (new, old))
+    box = ImageChops.logical_xor(after, before).getbbox()
+    if box is None:
+        return None
+    left, top, right, bottom = box
+    left, right = left // 8 * 8, -(-right // 8) * 8
+    window = ImageChops.invert(after.crop((left, top, right, bottom)))
+    return window.tobytes(), left, top, right, bottom
 
 
 class _Batch:
@@ -441,7 +469,8 @@ class WaveshareDisplay:
         recipe = self._driver.partial
         if recipe is None:
             raise DisplayError(NO_PARTIAL)
-        old = _load_image(previous) if recipe.style is Style.OLD_NEW else None
+        compared = recipe.style is Style.OLD_NEW or recipe.crop
+        old = _load_image(previous) if compared else None
         self._safely(lambda image: self._partial(recipe, image, old), _load_image(path))
 
     def _safely(
@@ -479,21 +508,32 @@ class WaveshareDisplay:
     def _partial(
         self, recipe: PartialRecipe, image: Image.Image, old: Image.Image | None
     ) -> None:
+        shown = self._partial_arguments(recipe, image, old)
+        if shown is None:  # nothing changed: the panel sleeps on
+            return
         arguments = (
             self._driver.init_arguments
             if recipe.arguments is None
             else self._driver.arguments(recipe.arguments)
         )
         self._init(recipe.init, *arguments)
+        self._driver.call("display_partial", *shown)
+        self._driver.call("sleep")
+
+    def _partial_arguments(
+        self, recipe: PartialRecipe, image: Image.Image, old: Image.Image | None
+    ) -> tuple[object, ...] | None:
+        """What the partial display method gets (``None``: nothing changed)."""
+        if old is not None and recipe.crop:
+            planes = self._planes(image)[0], self._planes(old)[0]
+            return changed_window(*planes, self._driver.size)
         # the black plane only: the partial refresh is black and white
         buffer = self._buffers(image)[0]
         if recipe.style is Style.WINDOW:
-            self._driver.call("display_partial", buffer, 0, 0, *self._driver.size)
-        elif old is not None:  # Style.OLD_NEW
-            self._driver.call("display_partial", self._buffers(old)[0], buffer)
-        else:
-            self._driver.call("display_partial", buffer)
-        self._driver.call("sleep")
+            return buffer, 0, 0, *self._driver.size
+        if old is not None:  # Style.OLD_NEW
+            return self._buffers(old)[0], buffer
+        return (buffer,)
 
     def _init(self, name: str, *arguments: object) -> None:
         if self._driver.call(name, *arguments) == INIT_FAILED:
@@ -509,7 +549,10 @@ class WaveshareDisplay:
             return "display_fast"
         return "display"
 
-    def _buffers(self, image: Image.Image) -> list[object]:
+    def _planes(self, image: Image.Image) -> Sequence[Image.Image]:
+        """The black and white images the panel gets (the black one first)."""
         second = SECOND_COLOR.get(self._color)
-        planes = [image] if second is None else colors.split_two_color(image, second)
-        return [self._driver.call("getbuffer", plane) for plane in planes]
+        return [image] if second is None else colors.split_two_color(image, second)
+
+    def _buffers(self, image: Image.Image) -> list[object]:
+        return [self._driver.call("getbuffer", plane) for plane in self._planes(image)]

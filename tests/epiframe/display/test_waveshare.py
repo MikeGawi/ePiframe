@@ -28,6 +28,7 @@ from epiframe.display.waveshare import (
     WaveshareDisplay,
     WaveshareDriver,
     batched_data,
+    changed_window,
     gray4_buffer,
 )
 from tests.epiframe.display.helpers import ASSETS
@@ -448,6 +449,104 @@ def test_partial_window_is_the_whole_panel(
         ("display_Partial", "buffer-RGB-(0, 0, 0)", 0, 0, 2, 8),
         "sleep",
     ]
+
+
+# ------------------------------------------------- only the changed window
+
+PANEL = (32, 16)
+BLACK, WHITE = 0, 255
+
+
+def dotted(*dots: tuple[int, int], size: tuple[int, int] = PANEL) -> Image.Image:
+    image = Image.new("L", size, WHITE)
+    for dot in dots:
+        image.putpixel(dot, BLACK)
+    return image
+
+
+@pytest.mark.parametrize(
+    ("new", "old", "window"),
+    [
+        # x on whole bytes, y exact; 1: black
+        ([(9, 3)], [], (bytes([0b01000000]), 8, 3, 16, 4)),
+        # a removed dot: white again
+        ([], [(9, 3)], (bytes([0]), 8, 3, 16, 4)),
+        # one window around all the changes, the unchanged dot inside it stays
+        (
+            [(7, 1), (8, 2), (16, 2)],
+            [(8, 2)],
+            (bytes([1, 0, 0, 0, 0b10000000, 0b10000000]), 0, 1, 24, 3),
+        ),
+        # the corners of the panel
+        ([(31, 15)], [], (bytes([1]), 24, 15, 32, 16)),
+        ([(5, 5)], [(5, 5)], None),
+    ],
+)
+def test_changed_window(
+    new: list[tuple[int, int]],
+    old: list[tuple[int, int]],
+    window: tuple[bytes, int, int, int, int] | None,
+) -> None:
+    assert changed_window(dotted(*new), dotted(*old), PANEL) == window
+
+
+def test_changed_window_of_a_turned_image() -> None:
+    turned = PANEL[::-1]
+
+    result = changed_window(dotted((15, 0), size=turned), dotted(size=turned), PANEL)
+
+    # turned like the vendor getbuffer does: the right top corner is the left top one
+    assert dotted((15, 0), size=turned).rotate(90, expand=True).getpixel((0, 0)) == 0
+    assert result == (bytes([0b10000000]), 0, 0, 8, 1)
+
+
+def test_changed_window_of_a_wrong_size() -> None:
+    with pytest.raises(DisplayError, match="Wrong image size 8x8"):
+        changed_window(dotted(size=(8, 8)), dotted(size=(8, 8)), PANEL)
+
+
+class WindowEpd(PartialEpd):
+    """Like epd7in5_V2, but small."""
+
+    width, height = PANEL
+
+
+def test_only_epd7in5_v2_gets_the_changed_window() -> None:
+    # the other window drivers take the buffer of the whole frame
+    assert [name for name, recipe in PARTIAL_DRIVERS.items() if recipe.crop] == [
+        "epd7in5_V2"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dots", "calls"),
+    [
+        (
+            [(9, 3)],
+            [
+                ("init_part",),
+                ("display_Partial", bytes([0b01000000]), 8, 3, 16, 4),
+                "sleep",
+            ],
+        ),
+        ([], []),  # nothing changed: the panel sleeps on
+    ],
+)
+def test_partial_of_the_changed_window(
+    dots: list[tuple[int, int]],
+    calls: list[object],
+    partial_driver: Callable[..., WaveshareDriver],
+    tmp_path: Path,
+) -> None:
+    epd = WindowEpd()
+    driver = partial_driver(PARTIAL_DRIVERS["epd7in5_V2"], epd)
+    new, old = tmp_path / "new.png", tmp_path / "old.png"
+    dotted(*dots).save(new)
+    dotted().save(old)
+
+    WaveshareDisplay(driver, ColorMode.BW).show_partial(new, old)
+
+    assert epd.calls == calls
 
 
 def test_partial_old_and_new(
