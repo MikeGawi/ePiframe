@@ -38,7 +38,7 @@ STRETCH = ("-contrast-stretch", "1%x1%")
 SHARPEN = ("-unsharp", "0x0.8+0.8+0.02")
 AUTO_CUT = 10  # percent of the photo the automatic background may cut off
 # width (pixels) of the tiny copy that becomes the blurred background: less = blurrier
-BLUR_WIDTHS: dict[str, int] = {Blur.LIGHT: 24, Blur.MEDIUM: 14, Blur.STRONG: 8}
+BLUR_WIDTHS: dict[str, int] = {Blur.LIGHT: 48, Blur.MEDIUM: 24, Blur.STRONG: 14}
 TURNED = 180  # horizontal frame mounted upside down
 # EXIF orientations that need no turning ("1" = top left, "" = none)
 UPRIGHT = ("", "1", "Undefined")
@@ -93,7 +93,7 @@ class ConvertSettings:
     height: int
     option: str = DEFAULT_OPTION  # e-Paper black & white preset
     background: str = Background.WHITE
-    blur: str = Blur.LIGHT  # of the photo background
+    blur: str = Blur.MEDIUM  # of the photo background
     invert: bool = False
     rotation: int = 0  # degrees, 0 = none
     auto_orient: bool = False  # turn the photo upright by its EXIF orientation
@@ -176,7 +176,7 @@ def _background(value: str) -> str:
 
 def _blur(value: str) -> str:
     value = value.strip().lower()
-    return value if value in BLUR_WIDTHS else Blur.LIGHT
+    return value if value in BLUR_WIDTHS else Blur.MEDIUM
 
 
 def _rotation(config: Settings) -> int:

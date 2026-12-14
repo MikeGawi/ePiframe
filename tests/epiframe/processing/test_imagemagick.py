@@ -41,7 +41,7 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
         new = ("safe_margin_image", "auto_orientation", "epaper_enhance")
-        defaults = dict.fromkeys(new, "0") | {"background_blur": "light"}
+        defaults = dict.fromkeys(new, "0") | {"background_blur": "medium"}
         self.values = defaults | values
 
     def get(self, name: str) -> str:
@@ -143,9 +143,9 @@ def test_enhance_arguments() -> None:
 @pytest.mark.parametrize(
     ("value", "tiny"),
     [
-        ("light", "24x14!"),
-        (" Medium ", "14x8!"),
-        ("strong", "8x5!"),
+        ("light", "48x29!"),
+        (" Medium ", "24x14!"),
+        ("strong", "14x8!"),
         ("what", "24x14!"),
     ],
 )
