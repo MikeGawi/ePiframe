@@ -1,3 +1,4 @@
+import os
 import random
 import sqlite3
 from collections import Counter
@@ -63,6 +64,19 @@ def test_schema_and_reopen(tmp_path: Path) -> None:
     # the connection's own context manager commits but doesn't close it
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+
+
+def test_opening_an_index_writes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "photos.db"
+    with PhotoIndex(path) as index:
+        index.replace_source("Local", PHOTOS)
+    written = path.stat().st_mtime_ns
+    os.utime(path, ns=(written - 10**9, written - 10**9))  # a second earlier
+
+    with PhotoIndex(path) as index:
+        assert index.count() == 4
+
+    assert path.stat().st_mtime_ns == written - 10**9
 
 
 def test_empty_index(tmp_path: Path) -> None:
@@ -366,3 +380,46 @@ def test_sqlite_version_check() -> None:
         RuntimeError, match=r"SQLite 3\.35\.0 or newer .* found 3\.27\.2"
     ):
         check_sqlite_version((3, 27, 2))
+
+
+# --------------------------------------------------------------- broken photos
+
+
+def test_broken_photo(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 11, 12)
+    created = datetime(2024, 5, 1)
+    good, bad = Photo("good", "Local", created), Photo("bad", "Local", created)
+    with PhotoIndex(tmp_path / "photos.db") as index:
+
+        def broken(photo: Photo, days: int = 0) -> bool:
+            return index.is_broken(photo, now + timedelta(days=days))
+
+        index.converted(good, [bad], now)
+        assert not broken(bad)  # the first failure may be an accident
+        index.converted(good, [bad], now)
+        assert broken(bad)
+        assert not broken(good)
+        assert not broken(bad, days=31)  # another chance
+
+        changed = Photo("bad", "Local", datetime(2025, 5, 1))
+        assert not broken(changed)
+        index.converted(good, [changed], now)
+        assert not broken(changed)  # counted again
+        index.converted(good, [changed], now)
+        assert broken(changed)
+
+        index.converted(changed, [], now)  # it works after all
+        assert not broken(changed)
+
+
+def test_old_failures_are_forgotten(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 11, 12)
+    good = Photo("good", "Local", now)
+    bad = Photo("bad", "Local", now)
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        index.converted(good, [bad], now - timedelta(days=31))
+        index.converted(good, [], now)
+
+        index.converted(good, [bad], now)
+
+        assert not index.is_broken(bad, now)

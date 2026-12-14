@@ -24,6 +24,7 @@ from epiframe.service.frame import Frame
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
+from epiframe.web import settings_endpoints
 from epiframe.web.actor import who
 from epiframe.web.api import DONE, ApiError, Done, allowed, api, doc, forbidden_text
 from epiframe.web.context import context
@@ -353,5 +354,6 @@ ROUTES = (
     Route("/api/get_commands", get_commands),
     Route("/api/display_power=", display_power_state),
     Route("/api/display_power=<power>", display_power),
+    *settings_endpoints.ROUTES,
     Route("/api/openapi.json", openapi),
 )

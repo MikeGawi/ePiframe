@@ -138,7 +138,7 @@ def test_render_attributes(config: PluginConfig) -> None:
         "class": "form-control",
         "aria-describedby": "detail-help",
         "data-depends-on": "is_enabled",
-        "data-depends-value": "1",
+        "data-depends-values": '["1"]',
     }
     assert form.port.render_kw["data-restart"] == "true"
     assert "data-restart" not in form.count.render_kw

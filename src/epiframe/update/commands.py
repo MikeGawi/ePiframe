@@ -11,6 +11,7 @@ from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Originals
 from epiframe.update.pipeline import Pipeline
+from epiframe.update.times import Step, StepTimes
 
 CONVERTED_SUFFIX = ".bmp"
 
@@ -32,8 +33,12 @@ class FileCommands:
         """Convert ``file`` (default: the original photo) for the display; the
         file becomes the original photo."""
         source = existing(file) if file else self._newest_original()
-        original = self.originals.copy(source)
-        self.pipeline.convert(original, self.pipeline.target, None)
+        times = StepTimes()
+        with times.measure(Step.GETTING):
+            original = self.originals.copy(source)
+        with times.measure(Step.CONVERSION):
+            self.pipeline.convert(original, self.pipeline.target, None)
+        times.log()
 
     def _newest_original(self) -> Path:
         newest = self.originals.newest()

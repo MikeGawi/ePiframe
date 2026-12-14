@@ -35,6 +35,13 @@ def test_publish_busy() -> None:
 
 
 @pytest.mark.usefixtures("folder")
+def test_publish_on_hold() -> None:
+    publish(None, held=True)
+
+    assert read_published() == Published(None, held=True)
+
+
+@pytest.mark.usefixtures("folder")
 @pytest.mark.parametrize("busy", ['"yes"', "1", "null"])
 def test_read_published_busy_only_true(busy: str) -> None:
     Path(paths.STATUS_FILE).write_text(f'{{"next_update": null, "busy": {busy}}}')

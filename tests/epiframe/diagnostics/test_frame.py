@@ -1,5 +1,6 @@
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -23,9 +24,11 @@ from epiframe.diagnostics.frame import (
     i2c,
     imagemagick,
     local_folder,
+    panel,
     spi,
 )
 from epiframe.diagnostics.model import Level, error, ok, skipped, warning
+from epiframe.display.controller import DisplayState, StateFile
 from epiframe.sources.drive import FOLDER_TYPE, DriveClient, DriveFile
 from tests.helpers.fake_drive import ROOT, FakeDrive
 from tests.helpers.service_account import ACCOUNT, write_key
@@ -363,3 +366,36 @@ def test_google_drive_without_folders(config: ConfigManager, drive: FakeDrive) -
     assert google_drive(config) == error(
         "No Google Drive folder ID or link!", DRIVE_HINT
     )
+
+
+# ------------------------------------------------------------------------ panel
+
+
+def moment(day: int) -> int:
+    return int(datetime(2026, 12, day, 12).timestamp())
+
+
+@pytest.mark.parametrize(
+    ("state", "text"),
+    [
+        (DisplayState(), "No refresh counted yet"),
+        (
+            DisplayState(full_total=9, partial_total=2, counted_from=moment(1)),
+            "9 full and 2 partial since 2026-12-01",
+        ),
+        (
+            DisplayState(full_total=9, counted_from=moment(1), cleaned=moment(11)),
+            "9 full and 0 partial since 2026-12-01, cleaned 2026-12-11",
+        ),
+    ],
+)
+def test_panel(config: ConfigManager, state: DisplayState, text: str) -> None:
+    StateFile(paths.DISPLAY_STATE_FILE).save(state)
+
+    assert panel(config) == ok(text)
+
+
+def test_panel_with_hdmi(config: ConfigManager) -> None:
+    config.set("display_type", "HDMI")
+
+    assert panel(config).level == Level.SKIPPED

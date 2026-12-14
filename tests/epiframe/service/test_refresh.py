@@ -89,6 +89,19 @@ def test_output_goes_to_the_log(caplog: pytest.LogCaptureFixture) -> None:
     assert {record.name for record in caplog.records} == {"epiframe.service"}
 
 
+def test_times_of_the_last_run(script: Path) -> None:
+    refresher = Refresher(module=MODULE)
+    line = "2026-11-25 12:00:00 : Times: getting 2.1 s, conversion 7.3 s"
+    script.write_text(f"print({line!r})\nprint('Done in 12 s')")
+
+    refresher.run()
+    assert refresher.times == {"getting": 2.1, "conversion": 7.3}
+
+    script.write_text("print('Done in 1 s')")
+    refresher.run()
+    assert refresher.times == {}
+
+
 def test_exit_code_is_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

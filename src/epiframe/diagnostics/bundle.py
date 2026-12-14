@@ -14,7 +14,6 @@ import gzip
 import io
 import json
 import platform
-import re
 import sys
 import tempfile
 import time
@@ -26,7 +25,7 @@ from pathlib import Path
 
 from epiframe.config import paths
 from epiframe.config.base import ConfigBase
-from epiframe.config.property import PropertyType
+from epiframe.config.secrets import shown_value
 from epiframe.core import system
 from epiframe.diagnostics.doctor import lines
 from epiframe.diagnostics.model import Report
@@ -36,9 +35,6 @@ from epiframe.version import VERSION
 LOG_DAYS = 7  # the log of today and of the days before
 JOURNAL_LINES = 1000
 TEXT_COLUMNS = 100  # width of diagnostics.txt
-HIDDEN = "<hidden>"
-SECRET_NAME = re.compile(r"key|token|password|passw|secret", re.IGNORECASE)
-SECRET_TYPES = (PropertyType.STRING, PropertyType.PASSWORD)
 OS_RELEASE = Path("/etc/os-release")
 MODEL_FILE = Path("/proc/device-tree/model")
 LIBRARIES = ("waveshare_epd", "inky")  # copied by the installer into lib/
@@ -97,15 +93,7 @@ def hidden_value(config: ConfigBase, name: str) -> str:
         return value
     if name in SUMMARIES:
         return SUMMARIES[name](value)
-    return HIDDEN if is_secret(config, name) else value
-
-
-def is_secret(config: ConfigBase, name: str) -> bool:
-    """A password entry, or a text entry named like a key, token, ..."""
-    kind = config.get_property(name).type
-    if kind == PropertyType.PASSWORD:
-        return True
-    return kind in SECRET_TYPES and SECRET_NAME.search(name) is not None
+    return shown_value(config, name)
 
 
 def redacted(config: ConfigBase) -> str:

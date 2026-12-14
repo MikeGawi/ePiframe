@@ -19,8 +19,10 @@ from epiframe.update import UpdateError
 from epiframe.update.fetch import Fetched, Fetcher, Originals
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import Sources, drive_source, index_lock_file
+from epiframe.update.times import Step, StepTimes
 
-ATTEMPTS = 3  # photos tried when a file can't be retrieved
+ATTEMPTS = 3  # photos tried when a file can't be retrieved or converted
+SKIPS = 20  # photos known as broken that are skipped in one update
 # an empty index while the background indexing runs (e.g. the first start):
 # the photo change waits for its first photos, checking every INDEX_POLL seconds
 INDEX_WAIT = 90
@@ -71,22 +73,59 @@ class PhotoUpdate:
 
     def run(self) -> None:
         """Do the update; raise ``UpdateError`` when it stops."""
+        times = StepTimes()
+        with PhotoIndex(self.config.get("photo_db_file")) as index:
+            selection = self._sync(index)
+            self._prepare(index, selection, times)
+        times.log()
+        if self.mode is Mode.SHOW:
+            self.pipeline.show(self.pipeline.target)
+
+    def _sync(self, index: PhotoIndex) -> Selection:
+        """Bring the index up to date; return which photos may be shown."""
         log.info("Checking sources...")
         self.sources.check()
         log.info("OK!")
-        with (
-            PhotoIndex(self.config.get("photo_db_file")) as index,
-            self._full_scans() as full_scans,
-        ):
+        with self._full_scans() as full_scans:
             self.sources.sync(index, full_scans=full_scans)
-            selection = self._selection(index)
-            photo, fetched = self._fetch(index, selection)
-            self._multiplier(fetched)
-            if self.mode is not Mode.NO_SKIP:
-                index.mark_shown(photo, selection)  # the next update goes on from it
-        self.pipeline.prepare(fetched.path, photo)
-        if self.mode is Mode.SHOW:
-            self.pipeline.show(self.pipeline.target)
+            return self._selection(index)
+
+    def _prepare(
+        self, index: PhotoIndex, selection: Selection, times: StepTimes
+    ) -> None:
+        """Get and convert the next photo; after one that can't be converted the
+        next one is tried."""
+        failed: list[Photo] = []
+        while True:
+            with times.measure(Step.GETTING):
+                last = failed[-1] if failed else None
+                photo, fetched = self._get(index, selection, last)
+            try:
+                with times.measure(Step.CONVERSION):
+                    self.pipeline.prepare(fetched.path, photo)
+                break
+            except UpdateError as error:
+                failed.append(photo)
+                if len(failed) >= min(ATTEMPTS, index.count(selection)):
+                    raise
+                log.error(str(error))
+        # the photos are broken, not the settings: this one was converted
+        index.converted(photo, {*failed} - {photo})
+
+    def _get(
+        self, index: PhotoIndex, selection: Selection, failed: Photo | None
+    ) -> tuple[Photo, Fetched]:
+        """Pick the next photo (after the ``failed`` one) and get its file."""
+        photo, fetched = self._fetch(index, selection, failed)
+        self._multiplier(fetched)
+        self._mark_shown(index, selection, photo)  # the next update goes on from it
+        return photo, fetched
+
+    def _mark_shown(
+        self, index: PhotoIndex, selection: Selection, photo: Photo
+    ) -> None:
+        if self.mode is not Mode.NO_SKIP:
+            index.mark_shown(photo, selection)
 
     def _full_scans(self) -> AbstractContextManager[bool]:
         """Whether this update does due full scans: not the service's (its
@@ -131,6 +170,19 @@ class PhotoUpdate:
     def _pick(
         self, index: PhotoIndex, selection: Selection, failed: Photo | None
     ) -> Photo:
+        """The next photo, without the ones that could never be converted."""
+        photo = self._next(index, selection, failed)
+        for _ in range(SKIPS):
+            if not index.is_broken(photo):
+                break
+            log.info(f"Skipped, it couldn't be converted:\n{photo}")
+            self._mark_shown(index, selection, photo)
+            photo = self._next(index, selection, photo)
+        return photo  # only broken ones: try it, the cause may be gone
+
+    def _next(
+        self, index: PhotoIndex, selection: Selection, failed: Photo | None
+    ) -> Photo:
         # after a failed photo the next one is picked as if it was shown
         if bool(self.config.getint("randomize")):
             photo = index.random_photo(selection, exclude=failed)
@@ -140,10 +192,12 @@ class PhotoUpdate:
             raise UpdateError("No photos after filtering!")
         return photo
 
-    def _fetch(self, index: PhotoIndex, selection: Selection) -> tuple[Photo, Fetched]:
-        photo = None
-        for attempt in range(ATTEMPTS):
-            if attempt:
+    def _fetch(
+        self, index: PhotoIndex, selection: Selection, failed: Photo | None
+    ) -> tuple[Photo, Fetched]:
+        photo = failed
+        for _ in range(ATTEMPTS):
+            if photo is not None:
                 log.info("Retrying with the new photo...")
             photo = self._pick(index, selection, photo)
             log.info(f"Photo to show:\n{photo}")

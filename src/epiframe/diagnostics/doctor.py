@@ -15,6 +15,7 @@ CHECKS = (
     Check("Display", "Display driver", frame.display_driver),
     Check("Display", "SPI", frame.spi),
     Check("Display", "I2C", frame.i2c),
+    Check("Display", "Panel refreshes", frame.panel),
     Check("Photos", "ImageMagick", frame.imagemagick),
     Check("Photos", "Local folder", frame.local_folder),
     Check("Photos", "Google Drive", frame.google_drive),

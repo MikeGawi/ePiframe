@@ -27,10 +27,14 @@ Commands:
 /log # - Show the last lines of the log (# = how many)
 /next - Show the next photo
 /longer # - Show the current photo # times longer
-/display # - Turn the HDMI display on or off (# = on/off), show its state
+/hold # - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
+/resume - Change the photos again after a hold
+/display # - Turn the HDMI display on or off (# = on/off/toggle), show its state
+/clean - Clean the e-Paper display (black, white, the photo again)
 /restart - Restart the ePiframe service
 /reboot - Reboot the frame
 /poweroff - Power off the frame
+/storage - Clear the e-Paper display to white and power off (to store the frame)
 
 The photo of /current and /original comes with buttons: Next, Longer and Original
 Upload photo to display it on frame"""
@@ -61,10 +65,14 @@ def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
     assert names[len(COMMANDS) :] == [
         "next",
         "longer",
+        "hold",
+        "resume",
         "display",
+        "clean",
         "restart",
         "reboot",
         "poweroff",
+        "storage",
     ]
 
 
@@ -78,7 +86,8 @@ def test_frame_command_not_for_the_bot(commands: Commands, frame: FakeFrame) -> 
 
 
 @pytest.mark.parametrize(
-    ("text", "call"), [("/restart", "restart"), ("/poweroff", "power_off")]
+    ("text", "call"),
+    [("/restart", "restart"), ("/poweroff", "power_off"), ("/storage", "store")],
 )
 def test_stopping_commands_answer_first(
     commands: Commands, frame: FakeFrame, text: str, call: str
@@ -117,7 +126,7 @@ def test_display_state(
 
 def test_display_wrong_word(commands: Commands, frame: FakeFrame) -> None:
     assert run(commands, "/display dim") == [
-        ("text", "Wrong power 'dim', expected on or off")
+        ("text", "Wrong power 'dim', expected on, off or toggle")
     ]
     assert frame.calls == []
 

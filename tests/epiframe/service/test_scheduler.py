@@ -9,12 +9,14 @@ import pytest
 
 from epiframe.config import paths
 from epiframe.service import scheduler as scheduler_module
-from epiframe.service.frame import Frame, Trigger, timestamp_text
+from epiframe.service.frame import Care, Frame, Trigger, Wake, timestamp_text
+from epiframe.service.hold import FOREVER
 from epiframe.service.published import read_published
 from epiframe.service.scheduler import (
-    IDLE_CHECK,
-    MULTIPLIED,
+    CHECK,
     NO_NEXT,
+    ON_HOLD,
+    RESUMED,
     SLEEP_NOTICE_EVERY,
     SLEEPING,
     STARTING,
@@ -32,10 +34,12 @@ class Starts(list[tuple[str, ...]]):
     def __init__(self) -> None:
         super().__init__()
         self.event = threading.Event()
+        self.shown = True
 
-    def __call__(self, arguments: Sequence[str]) -> None:
+    def __call__(self, arguments: Sequence[str]) -> bool:
         self.append(tuple(arguments))
         self.event.set()
+        return self.shown
 
 
 @pytest.fixture
@@ -52,13 +56,21 @@ MakeScheduler = Callable[..., PhotoScheduler]
 
 
 @pytest.fixture
-def make_scheduler(make_frame: MakeFrame, starts: Starts) -> MakeScheduler:
+def cares() -> MagicMock:
+    """``take_care``: the power stays on."""
+    return MagicMock(return_value=False)
+
+
+@pytest.fixture
+def make_scheduler(
+    make_frame: MakeFrame, starts: Starts, cares: MagicMock
+) -> MakeScheduler:
     def make(
         *, working: bool = True, scheduled: bool = True, **entries: str
     ) -> PhotoScheduler:
         frame = make_frame(**(HDMI | entries))
         frame.working = lambda now=None: working  # type: ignore[method-assign]
-        return PhotoScheduler(frame, starts, scheduled=scheduled)
+        return PhotoScheduler(frame, starts, cares, scheduled=scheduled)
 
     return make
 
@@ -72,18 +84,30 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records]
 
 
+# they use the real clock: work all the time, whenever the tests run
+ALWAYS = {"start_times": ",".join(["0:00"] * 7), "stop_times": ",".join(["-"] * 7)}
+
+
 def test_task_changes_the_photo(
     make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
 ) -> None:
-    scheduler = make_scheduler(slide_interval="300")
+    scheduler = make_scheduler(slide_interval="300", **ALWAYS)
 
-    assert scheduler.task() == 300
+    scheduler.task()
 
     assert starts == [("prepare",)]
     hdmi(scheduler.frame).set.assert_called_once_with(True)
     assert STARTING in messages(caplog)
-    assert scheduler.frame.next_update is not None
+    changed = scheduler.frame.timetable.changed
+    assert changed is not None
+    assert scheduler.frame.next_update == changed + timedelta(minutes=5)
     assert messages(caplog)[-1].endswith(timestamp_text(scheduler.frame.next_update))
+
+    scheduler.task()  # not due yet
+
+    assert starts == [("prepare",)]
+    scheduler.task(now=changed + timedelta(minutes=5))
+    assert starts == [("prepare",)] * 2
 
 
 def test_task_publishes_the_next_change(make_scheduler: MakeScheduler) -> None:
@@ -101,28 +125,112 @@ def test_task_publishes_the_next_change(make_scheduler: MakeScheduler) -> None:
     )
 
 
-def test_announce_publishes_the_first_change(make_scheduler: MakeScheduler) -> None:
+def test_failed_change_is_tried_after_an_interval(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(slide_interval="300", interval_mult="1", **ALWAYS)
+    long_ago = datetime.now().astimezone() - timedelta(hours=2)
+    scheduler.frame.timetable.changed = long_ago
+    scheduler.frame.multiplier.save(2)
+    starts.shown = False
+
+    scheduler.task()
+
+    assert scheduler.frame.timetable.changed == long_ago  # a restart tries at once
+    assert scheduler.frame.multiplier.read() == 0
+    pause = scheduler.pause()
+    assert pause == CHECK
+    assert scheduler.frame.next_update is not None
+    wait = scheduler.frame.next_update - datetime.now().astimezone()
+    assert timedelta(minutes=4) < wait <= timedelta(minutes=5)
+
+
+# ----------------------------------------------------------- start of the service
+
+NOW = datetime(2026, 12, 9, 12).astimezone()
+
+
+def photo_of_the_last_run(scheduler: PhotoScheduler, changed: datetime) -> None:
+    scheduler.frame.path("photo_convert_filename").write_bytes(b"BM")
+    scheduler.frame.timetable.photo_changed(changed)
+
+
+def test_first_start_changes_the_photo_soon(make_scheduler: MakeScheduler) -> None:
     Path(paths.STATUS_FILE).parent.mkdir()
     scheduler = make_scheduler()
-    now = datetime(2026, 12, 5, 18, 46, 20).astimezone()
 
-    scheduler.announce(10, now)
+    scheduler.begin(NOW)
 
     # epiframe status knows the service runs while the first change runs
-    expected = now + timedelta(seconds=10)
+    expected = NOW + timedelta(seconds=10)
     assert scheduler.frame.next_update == expected
+    assert scheduler.pause(NOW) == 10
     published = read_published()
     assert published is not None
     assert published.next_update == expected
 
 
-def test_announce_without_the_schedule(make_scheduler: MakeScheduler) -> None:
+def test_start_keeps_the_photo(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(slide_interval="600", display_type="SPI")
+    photo_of_the_last_run(scheduler, NOW - timedelta(minutes=4))
+
+    scheduler.begin(NOW)
+    scheduler.task(now=NOW + timedelta(minutes=1))
+
+    assert scheduler.frame.next_update == NOW + timedelta(minutes=6)
+    assert starts == []
+    assert RESUMED in messages(caplog)
+    scheduler.task(now=NOW + timedelta(minutes=6))
+    assert starts == [("prepare",)]
+
+
+def test_start_with_an_overdue_photo(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(slide_interval="600")
+    photo_of_the_last_run(scheduler, NOW - timedelta(days=1))
+
+    scheduler.begin(NOW)
+
+    assert scheduler.frame.next_update == NOW + timedelta(seconds=10)
+
+
+def test_hdmi_shows_the_photo_again_after_a_start(
+    make_scheduler: MakeScheduler, starts: Starts, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler()
+    photo_of_the_last_run(scheduler, NOW)
+    scheduler.begin(NOW)
+
+    scheduler.task(now=NOW)
+    scheduler.task(now=NOW)
+
+    cares.assert_called_once_with(Care.SHOW)
+    assert starts == []
+
+
+def test_epaper_keeps_the_photo_after_a_start(
+    make_scheduler: MakeScheduler, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler(display_type="SPI")
+    photo_of_the_last_run(scheduler, NOW)
+    scheduler.begin(NOW)
+
+    scheduler.task(now=NOW)
+
+    cares.assert_not_called()
+
+
+def test_start_without_the_schedule(make_scheduler: MakeScheduler) -> None:
     Path(paths.STATUS_FILE).parent.mkdir()
     scheduler = make_scheduler(scheduled=False)
 
-    scheduler.announce(10)
+    scheduler.begin()
 
     assert scheduler.frame.next_update is None
+    assert scheduler.pause() is None
     published = read_published()
     assert published is not None
     assert published.next_update is None
@@ -143,6 +251,16 @@ def test_run_announces_the_first_change(
     assert starts == []
 
 
+def test_pause(make_scheduler: MakeScheduler) -> None:
+    scheduler = make_scheduler()
+
+    for seconds, expected in ((600, CHECK), (5, 5), (-5, 0)):
+        scheduler.frame.next_update = NOW + timedelta(seconds=seconds)
+        assert scheduler.pause(NOW) == expected
+    scheduler.frame.next_update = None  # never, until the settings change
+    assert scheduler.pause(NOW) == CHECK
+
+
 def test_trigger_arguments(make_scheduler: MakeScheduler, starts: Starts) -> None:
     scheduler = make_scheduler()
 
@@ -156,13 +274,48 @@ def test_off_hours(
 ) -> None:
     scheduler = make_scheduler(working=False)
 
-    delays = [scheduler.task() for _ in range(SLEEP_NOTICE_EVERY + 1)]
+    for _ in range(SLEEP_NOTICE_EVERY + 1):
+        scheduler.task()
 
-    assert delays == [IDLE_CHECK] * (SLEEP_NOTICE_EVERY + 1)
     assert starts == []
     hdmi(scheduler.frame).set.assert_called_with(False)
     assert messages(caplog).count(SLEEPING) == 2  # first and 11th check
     assert "Next update" not in caplog.text
+
+
+def test_photo_asked_for_in_the_off_hours_stays_on(
+    make_scheduler: MakeScheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduler = make_scheduler(working=False, slide_interval="300")
+    clock = MagicMock(return_value=1000.0)
+    monkeypatch.setattr("epiframe.service.scheduler.time.monotonic", clock)
+    power = hdmi(scheduler.frame).set
+    scheduler.task(Trigger.NEXT_PHOTO)
+
+    clock.return_value += 299
+    scheduler.task()
+
+    power.assert_called_once_with(True)
+    clock.return_value += 1
+    scheduler.task()
+    power.assert_called_with(False)
+
+
+def test_screen_goes_on_with_the_working_hours(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(working=False)
+    scheduler.frame.timetable.changed = datetime.now().astimezone()
+    scheduler.task()
+    scheduler.frame.working = lambda now=None: True  # type: ignore[method-assign]
+    power = hdmi(scheduler.frame).set
+    power.reset_mock()
+
+    scheduler.task()
+    scheduler.task()  # once: display off during the working hours stays off
+
+    power.assert_called_once_with(True)
+    assert starts == []
 
 
 def test_sleep_notice_starts_again_after_work(
@@ -171,6 +324,7 @@ def test_sleep_notice_starts_again_after_work(
     scheduler = make_scheduler(working=False, allow_triggers="1")
     scheduler.task()
     scheduler.task(Trigger.NEXT_PHOTO)
+    scheduler._lit_until = 0
 
     scheduler.task()
 
@@ -207,29 +361,18 @@ def test_trigger_without_working_hours(
 
 
 def test_multiplier_keeps_the_photo(
-    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+    make_scheduler: MakeScheduler, starts: Starts
 ) -> None:
     scheduler = make_scheduler(interval_mult="1", slide_interval="300")
+    scheduler.frame.timetable.changed = NOW
     scheduler.frame.multiplier.save(3)  # the photo stays 3 intervals
 
-    assert scheduler.task() == 300
-    assert scheduler.task() == 300
-    assert scheduler.task() == 300
+    for minutes in (5, 10, 14):
+        scheduler.task(now=NOW + timedelta(minutes=minutes))
 
-    assert starts == [("prepare",)]  # after two more intervals
-    assert messages(caplog).count(MULTIPLIED) == 2
-    assert scheduler.frame.multiplier.read() == 0
-    assert not scheduler.frame.multiplier.path.exists()
-
-
-def test_multiplier_disabled(make_scheduler: MakeScheduler, starts: Starts) -> None:
-    scheduler = make_scheduler(interval_mult="0")
-    scheduler.frame.multiplier.save(2)
-
-    scheduler.task()
-
+    assert starts == []
+    scheduler.task(now=NOW + timedelta(minutes=15))
     assert starts == [("prepare",)]
-    assert scheduler.frame.multiplier.read() == 2
 
 
 def test_trigger_skips_the_multiplier(
@@ -249,9 +392,10 @@ def test_safe_task_logs_errors(
     scheduler = make_scheduler()
     scheduler.frame.refresh = MagicMock(side_effect=ValueError("broken"))  # type: ignore[method-assign]
 
-    assert scheduler.safe_task() == IDLE_CHECK
+    scheduler.safe_task()
 
     assert "Error changing the photo: broken" in caplog.text
+    assert scheduler.pause() == CHECK
 
 
 def test_wait_times_out(make_scheduler: MakeScheduler) -> None:
@@ -286,7 +430,7 @@ def test_run_starts_after_the_initial_delay(
     make_scheduler: MakeScheduler, starts: Starts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(scheduler_module, "INITIAL_DELAY", 0)
-    scheduler = make_scheduler()
+    scheduler = make_scheduler(**ALWAYS)
 
     thread = run_in_thread(scheduler)
     assert starts.event.wait(10)
@@ -326,12 +470,12 @@ def test_trigger_during_an_update_runs_after_it(make_frame: MakeFrame) -> None:
     finish = threading.Event()
     calls: list[tuple[str, ...]] = []
 
-    def update(arguments: Sequence[str]) -> None:
+    def update(arguments: Sequence[str]) -> bool:
         calls.append(tuple(arguments))
         running.set()
-        assert finish.wait(10)  # the update runs (the scheduler waits for it)
+        return finish.wait(10)  # the update runs (the scheduler waits for it)
 
-    scheduler = PhotoScheduler(frame, update, scheduled=False)
+    scheduler = PhotoScheduler(frame, update, MagicMock(), scheduled=False)
     thread = run_in_thread(scheduler)
     scheduler.trigger(Trigger.NEXT_PHOTO)
     assert running.wait(10)
@@ -346,3 +490,129 @@ def test_trigger_during_an_update_runs_after_it(make_frame: MakeFrame) -> None:
 
     # the queued requests ran right after it, once
     assert calls == [("prepare",), ("prepare", "--again")]
+
+
+# ------------------------------------------------------------ care for the panel
+
+
+def test_care_wakes_the_scheduler_and_keeps_the_photo_time(
+    make_scheduler: MakeScheduler, starts: Starts, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler()
+    scheduler.trigger(Care.CLEAN)
+
+    assert scheduler.wait(None) == (False, None)
+    scheduler.frame.next_update = NOW
+    scheduler.turn(None)
+
+    assert scheduler.frame.next_update == NOW
+
+    cares.assert_called_once_with(Care.CLEAN)
+    assert starts == []
+    assert scheduler.care() is False  # taken once
+
+
+def test_photo_before_the_care(
+    make_scheduler: MakeScheduler, starts: Starts, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.trigger(Care.CLEAN)
+    scheduler.trigger(Trigger.NEXT_PHOTO)
+
+    _, trigger = scheduler.wait(None)
+    scheduler.turn(trigger)
+
+    assert starts == [("prepare",)]
+    cares.assert_not_called()
+    scheduler.turn(scheduler.wait(None)[1])
+    cares.assert_called_once_with(Care.CLEAN)
+
+
+def test_nothing_replaces_a_power_off(
+    make_scheduler: MakeScheduler, cares: MagicMock
+) -> None:
+    scheduler = make_scheduler()
+    scheduler.trigger(Care.CLEAN)
+    scheduler.trigger(Care.STORAGE)
+    scheduler.trigger(Care.CLEAN)
+
+    scheduler.care()
+
+    cares.assert_called_once_with(Care.STORAGE)
+
+
+def test_no_photo_while_the_power_goes_off(
+    make_scheduler: MakeScheduler,
+    starts: Starts,
+    cares: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler_module, "POWER_OFF_WAIT", 0)
+    scheduler = make_scheduler()
+
+    def power_off(care: Care) -> bool:
+        scheduler.trigger(Trigger.NEXT_PHOTO)  # e.g. a button pressed meanwhile
+        return True
+
+    cares.side_effect = power_off
+    scheduler.frame.timetable.photo_changed(NOW)
+    scheduler.trigger(Care.STORAGE)
+
+    assert scheduler.care() is True
+
+    assert scheduler.wait(0) == (False, None)
+    assert starts == []
+    scheduler.frame.timetable.load()
+    assert scheduler.frame.timetable.changed is None  # a photo at the next start
+
+
+def test_care_error_is_logged(
+    make_scheduler: MakeScheduler, cares: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    cares.side_effect = ValueError("broken")
+    scheduler = make_scheduler()
+    scheduler.trigger(Care.CLEAN)
+
+    assert scheduler.care() is True
+
+    assert "Error cleaning the display: broken" in caplog.text
+
+
+# ------------------------------------------------------------------------ hold
+
+
+def test_hold_stops_the_changes_until_it_is_resumed(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(slide_interval="300", **ALWAYS)
+    frame = scheduler.frame
+    frame.on_trigger = scheduler.trigger
+    frame.timetable.changed = datetime.now().astimezone() - timedelta(hours=1)
+
+    frame.hold(FOREVER)
+    assert scheduler.wait(None) == (False, None)
+    scheduler.turn(None)
+
+    assert starts == []
+    assert frame.next_update is None
+    assert scheduler.wait(0) == (False, None)
+    scheduler.task(Trigger.NEXT_PHOTO)  # asked for: shown, on hold too
+    assert starts == [("prepare",)]
+    assert frame.held is True
+    assert messages(caplog)[-1] == ON_HOLD
+
+    frame.timetable.changed = datetime.now().astimezone() - timedelta(hours=1)
+    frame.release()
+    scheduler.turn(scheduler.wait(None)[1])
+    assert starts == [("prepare",)] * 2
+    assert TRIGGERED not in messages(caplog)  # nobody asked for a photo change
+
+
+def test_check_wakes_the_scheduler_once(make_scheduler: MakeScheduler) -> None:
+    scheduler = make_scheduler()
+
+    scheduler.trigger(Wake.CHECK)
+
+    assert scheduler._asked() is True
+    scheduler.wait(None)
+    assert scheduler._asked() is False

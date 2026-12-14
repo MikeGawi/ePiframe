@@ -24,7 +24,7 @@ from epiframe.config import paths
 from epiframe.config.base import ConfigBase
 from epiframe.config.property import ConfigError
 from epiframe.core.audit import audit
-from epiframe.core.releases import deb_installed
+from epiframe.core.releases import deb_installed, install_url
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES
@@ -47,7 +47,7 @@ PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
 # the API docs page loads fonts and data only from the frame
 API_DOCS_POLICY = "font-src 'self'; connect-src 'self'"
 GET_POST = ("GET", "POST")
-POWER_OFF = "poweroff"  # the action of the Power Off button
+POWER_OFF = ("poweroff", "storage")  # the commands that power off the frame
 DRIVE_SECTION = "Sources"  # its page links to the Google Drive setup
 SAVE = "save"  # the action of the Save button of a settings form
 admin_required = level_required(Level.ADMIN)
@@ -104,25 +104,31 @@ def allowed_buttons(commands: Commands) -> list[Command]:
     return [command for command in commands.buttons() if allowed(command.level)]
 
 
-def tool_buttons(commands: Commands) -> tuple[list[Command], Command | None]:
-    """The buttons of the Tools page the user may run: the list and Power Off
-    (the page shows it apart from the others)."""
+def tool_buttons(commands: Commands) -> tuple[list[Command], list[Command]]:
+    """The buttons of the Tools page the user may run: the list and those that
+    power off (the page shows them apart from the others)."""
     buttons = allowed_buttons(commands)
-    listed = [command for command in buttons if command.button and command.button.tools]
-    power_off = commands.get(POWER_OFF)
-    return listed, power_off if power_off in buttons else None
+    power_off = [command for command in buttons if command.name in POWER_OFF]
+    return [command for command in buttons if _in_tools(command)], power_off
+
+
+def _in_tools(command: Command) -> bool:
+    return command.button is not None and command.button.tools
 
 
 @control_required
 def tools() -> Any:
     ctx = context()
     listed, power_off = tool_buttons(ctx.frame.commands)
+    release = new_version(ctx.frame)
+    deb = deb_installed()
     return render_template(
         "tools.html",
         commands=listed,
         power_off=power_off,
-        release=new_version(ctx.frame),
-        deb=deb_installed(),
+        release=release,
+        steps=install_url(release, deb) if release else "",
+        deb=deb,
         admin=allowed(Level.ADMIN),
     )
 
