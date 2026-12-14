@@ -24,7 +24,7 @@ from epiframe.config import paths
 from epiframe.config.base import ConfigBase
 from epiframe.config.property import ConfigError
 from epiframe.core.audit import audit
-from epiframe.core.releases import deb_installed
+from epiframe.core.releases import deb_installed, install_url
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES
@@ -120,12 +120,15 @@ def _in_tools(command: Command) -> bool:
 def tools() -> Any:
     ctx = context()
     listed, power_off = tool_buttons(ctx.frame.commands)
+    release = new_version(ctx.frame)
+    deb = deb_installed()
     return render_template(
         "tools.html",
         commands=listed,
         power_off=power_off,
-        release=new_version(ctx.frame),
-        deb=deb_installed(),
+        release=release,
+        steps=install_url(release, deb) if release else "",
+        deb=deb,
         admin=allowed(Level.ADMIN),
     )
 

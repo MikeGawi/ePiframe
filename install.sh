@@ -48,8 +48,8 @@ WAVESHARE_REPO="https://github.com/waveshareteam/e-Paper.git"
 WAVESHARE_COMMIT="d28b3c4cfc78eef1c6cd6e6e3013654e449d2864"
 WAVESHARE_PATH="RaspberryPi_JetsonNano/python/lib/waveshare_epd"
 INKY_REPO="https://github.com/pimoroni/inky.git"
-# v2.7.0
-INKY_COMMIT="36de9bcdf39367cb94505d9637d837537f5f5429"
+# v2.7.1
+INKY_COMMIT="43b3dfc0de2597dde01d22bc13f58bddb079bb9c"
 INKY_PATH="inky"
 
 # system packages: tools used by ePiframe, then the Raspberry Pi only ones (lgpio

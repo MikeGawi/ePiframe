@@ -30,6 +30,10 @@ TIMEOUT = 15  # seconds
 CHECK_EVERY = 24 * 3600  # seconds between the checks
 RETRY_AFTER = 3600  # seconds after a failed check
 DEB_CONFIG_DIR = "/etc/epiframe"  # the configuration folder of the DEB package
+# the update steps of a release: INSTALL.md at its tag (GitHub anchors of the headings)
+INSTALL_URL = "https://github.com/MikeGawi/ePiframe/blob/{tag}/INSTALL.md#{anchor}"
+UPDATE_ANCHOR = "update"  # ## Update
+DEB_ANCHOR = "install-the-deb-package"  # ### Install the DEB package
 
 # v2.0.0, v2.1.0-alpha.1 (tags) and 2.1.0a1 (Python package versions)
 VERSION_PATTERN = re.compile(
@@ -114,17 +118,26 @@ def deb_installed() -> bool:
     return Path(paths.CONFIG_FILE).parent == Path(DEB_CONFIG_DIR)
 
 
+def install_url(release: Release, deb: bool) -> str:
+    """The update steps in INSTALL.md of ``release`` (install.sh or the DEB
+    package), so that they fit the release and not the running version."""
+    anchor = DEB_ANCHOR if deb else UPDATE_ANCHOR
+    return INSTALL_URL.format(tag=release.tag, anchor=anchor)
+
+
 def update_hint(release: Release) -> str:
     """How to update to ``release`` (install.sh or the DEB package)."""
-    if deb_installed():
+    deb = deb_installed()
+    steps = install_url(release, deb)
+    if deb:
         return (
             f"Download the DEB package of {release.tag} for this device from"
             f" {release.url} and install it: sudo apt install"
-            " ./epiframe_<version>_<architecture>.deb"
+            f" ./epiframe_<version>_<architecture>.deb (see {steps})"
         )
     return (
-        "Update: sudo ./install.sh --update in the ePiframe folder (see INSTALL.md"
-        f" 'Update'). What is new: {release.url}"
+        f"Update: sudo ./install.sh --update in the ePiframe folder (see {steps})."
+        f" What is new: {release.url}"
     )
 
 
