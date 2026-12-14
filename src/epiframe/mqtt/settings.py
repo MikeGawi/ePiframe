@@ -1,6 +1,7 @@
 """The ``[Home Assistant]`` settings and the MQTT topics of the frame."""
 
 import hashlib
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,15 @@ def check_prefix(value: str) -> None:
     """Configuration check of the ``mqtt_discovery_prefix`` entry."""
     if any(character in value for character in "+#") or value != value.strip("/ "):
         raise ValueError("it can't have + or #, or start or end with /")
+
+
+def check_link(value: str) -> None:
+    """Configuration check of the ``home_assistant_url`` entry (a link of the
+    WebUI, so only a web address)."""
+    if value and not re.fullmatch(r"https?://[^\s/?#]+\S*", value):
+        raise ValueError(
+            "it must be a web address, e.g. http://homeassistant.local:8123"
+        )
 
 
 def frame_id(path: Path = MACHINE_ID) -> str:

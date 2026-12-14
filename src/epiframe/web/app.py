@@ -224,7 +224,16 @@ class WebUI:
             "menu": self._menu(),
             "version": VERSION,
             "can_control": allowed(Level.CONTROL),  # the home page's controls
+            "home_assistant": self._home_assistant(),
         }
+
+    def _home_assistant(self) -> str:
+        """The link to Home Assistant in the menu (empty: none), when the frame
+        is shown there."""
+        config = self.frame.config
+        if not config.getint("use_mqtt"):
+            return ""
+        return config.get("home_assistant_url")
 
     def server(
         self, host: str | None = None, port: int | None = None

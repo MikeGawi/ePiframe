@@ -1,6 +1,6 @@
 [project]
 name = "epiframe"
-version = "2.3.0"
+version = "2.3.1"
 description = "Photo frame for Raspberry Pi with e-Paper and HDMI displays"
 readme = "README.md"
 license = "GPL-3.0-only"

@@ -494,6 +494,8 @@ to write in YAML.
   Changes of this section are used within a minute, no restart is needed
 * The log of the frame says `Home Assistant: connected to ...` (or what is wrong, e.g. a refused login) and the frame
   appears in *Settings → Devices & services → MQTT* as a device named `mqtt_name`
+* The WebUI menu links to Home Assistant at `[Home Assistant]->home_assistant_url` (default
+  `http://homeassistant.local:8123`; empty: no link)
 
 | Entity | What it is |
 |---|---|

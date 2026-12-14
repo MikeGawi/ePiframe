@@ -18,7 +18,7 @@ from epiframe.display.options import (
     DisplayType,
     EpaperType,
 )
-from epiframe.mqtt.settings import check_prefix
+from epiframe.mqtt.settings import check_link, check_prefix
 from epiframe.photos import selection
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import (
@@ -323,6 +323,12 @@ def _home_assistant_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("mqtt_tls", BOOLEAN, dependency="use_mqtt"),
         ConfigProperty("mqtt_name", dependency="use_mqtt"),
+        ConfigProperty(
+            "home_assistant_url",
+            dependency="use_mqtt",
+            not_empty=False,
+            check=check_link,
+        ),
         ConfigProperty(
             "mqtt_level",
             dependency="use_mqtt",

@@ -564,6 +564,10 @@ mqtt_tls=0
 # Default: ePiframe
 mqtt_name=ePiframe
 
+# Address of Home Assistant in a browser, for its link in the WebUI menu. Empty: no link.
+# Default: http://homeassistant.local:8123
+home_assistant_url=http://homeassistant.local:8123
+
 # What Home Assistant (and everybody else who may use the broker) can do: viewer - only
 # see the state; control - also change the photo and the display; admin - also restart
 # the service, reboot and power off the frame.

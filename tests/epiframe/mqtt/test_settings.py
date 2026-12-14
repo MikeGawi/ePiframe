@@ -4,7 +4,13 @@ import pytest
 
 from epiframe.config.changes import ChangeError
 from epiframe.config.secrets import is_secret
-from epiframe.mqtt.settings import MqttSettings, Topics, check_prefix, frame_id
+from epiframe.mqtt.settings import (
+    MqttSettings,
+    Topics,
+    check_link,
+    check_prefix,
+    frame_id,
+)
 from epiframe.web.extensions import Level
 from tests.epiframe.service.conftest import MakeFrame
 
@@ -46,6 +52,25 @@ def test_wrong_prefix(prefix: str, make_frame: MakeFrame) -> None:
 
 def test_prefix() -> None:
     check_prefix("my/home")
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["", "http://homeassistant.local:8123", "https://ha.example.com/lovelace/0"],
+)
+def test_link(address: str) -> None:
+    check_link(address)
+
+
+@pytest.mark.parametrize(
+    "address", ["javascript:alert(1)", "homeassistant.local", "http://", "http://a b"]
+)
+def test_wrong_link(address: str, make_frame: MakeFrame) -> None:
+    with pytest.raises(ValueError, match="web address"):
+        check_link(address)
+    frame = make_frame(use_mqtt="1")
+    with pytest.raises(ChangeError):
+        frame.change_settings({"home_assistant_url": address})
 
 
 def test_frame_id(tmp_path: Path) -> None:

@@ -1,7 +1,10 @@
 import json
+from collections import defaultdict
 from typing import Any
 
 import pytest
+from jinja2 import StrictUndefined
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from epiframe.mqtt.entities import announcements, offered
 from epiframe.mqtt.settings import MqttSettings, Topics
@@ -115,7 +118,7 @@ def test_payloads(make_mqtt_frame: MakeFrame) -> None:
         "sensor/temperature",
         unique_id="epiframe_abc_temperature",
         state_topic="epiframe/abc/state",
-        value_template="{{ value_json.temperature }}",
+        value_template="{{ value_json['temperature'] }}",
         unit_of_measurement="°C",
     )
     has(
@@ -130,7 +133,7 @@ def test_payloads(make_mqtt_frame: MakeFrame) -> None:
         "switch/display",
         payload_on="on",
         payload_off="off",
-        value_template="{{ value_json.display }}",
+        value_template="{{ value_json['display'] }}",
     )
     has("switch/hold", name="Hold Photo", command_topic="epiframe/abc/command/hold")
     has("number/interval", command_template="{{ value | int }}m", min=3)
@@ -140,21 +143,44 @@ def test_payloads(make_mqtt_frame: MakeFrame) -> None:
         "binary_sensor/internet",
         device_class="connectivity",
         payload_on="on",
-        value_template="{{ value_json.internet }}",
+        value_template="{{ value_json['internet'] }}",
     )
     has(
         "binary_sensor/problem",
         device_class="problem",
         json_attributes_topic="epiframe/abc/state",
-        json_attributes_template="{{ value_json.problems | tojson }}",
+        json_attributes_template="{{ value_json['problems'] | tojson }}",
     )
     assert "json_attributes_topic" not in payloads["binary_sensor/internet"]
     has(
         "update/update",
         state_topic="epiframe/abc/state",
-        value_template="{{ value_json.update | tojson }}",
+        value_template="{{ value_json['update'] | tojson }}",
     )
     assert "command_topic" not in payloads["update/update"]  # no install from there
+
+
+def test_templates_render_in_home_assistant(make_mqtt_frame: MakeFrame) -> None:
+    """Rendered as Home Assistant does (a sandbox): ``value_json.update`` would
+    be the method of the dictionary, which the sandbox refuses."""
+    environment = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
+    payloads = entities(make_mqtt_frame(mqtt_level="admin", mqtt_photo="1"))
+    templates = [
+        template
+        for payload in payloads.values()
+        for name in ("value_template", "json_attributes_template")
+        if (template := payload.get(name))
+    ]
+    # every key a value of its own, the update and the problems a dictionary
+    state: dict[str, Any] = defaultdict(str)
+    state |= {"update": {"latest_version": "9.0.0"}, "problems": {"a": "b"}}
+
+    rendered = [
+        environment.from_string(text).render(value_json=state) for text in templates
+    ]
+
+    assert '{"latest_version": "9.0.0"}' in rendered
+    assert '{"a": "b"}' in rendered
 
 
 def test_photo_of_an_e_paper_display(make_mqtt_frame: MakeFrame) -> None:
