@@ -39,6 +39,30 @@ def test_menu_without_stats(make_web: MakeWeb) -> None:
     assert context["dark_theme"] is False
 
 
+@pytest.mark.parametrize(
+    ("use_mqtt", "address", "expected"),
+    [
+        ("1", "http://ha.local:8123", "http://ha.local:8123"),
+        ("1", "", ""),  # no link
+        ("0", "http://ha.local:8123", ""),  # not shown in Home Assistant
+    ],
+)
+def test_home_assistant_link(
+    use_mqtt: str, address: str, expected: str, make_web: MakeWeb
+) -> None:
+    web = make_web(use_mqtt=use_mqtt, home_assistant_url=address)
+
+    with web.app.test_request_context():
+        context = web.template_context()
+    page = web.app.test_client().get("/tools").text
+
+    assert context["home_assistant"] == expected
+    assert ('title="Home Assistant"' in page) is bool(expected)
+    if expected:
+        assert f'href="{expected}" target="_blank"' in page
+        assert '<path d="M21.8,13H20V21H13' in page  # the logo, not an empty icon
+
+
 def test_tools_buttons(web: WebUI) -> None:
     page = web.app.test_client().get("/tools").text
 

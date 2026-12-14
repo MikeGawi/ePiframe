@@ -1,6 +1,6 @@
 {#- The page frame of the WebUI: menu, status bar, messages and content.
     Blocks: title, head, content, scripts (and body for pages without the menu). -#}
-{% from "_macros.html" import logo, flashes %}
+{% from "_macros.html" import logo, flashes, home_assistant_icon %}
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="{{ 'dark' if dark_theme else 'light' }}">
 <head>
@@ -38,6 +38,13 @@
 		</ul>
 		<hr/>
 		<ul class="nav nav-pills flex-column">
+			{% if home_assistant %}
+			<li class="nav-item">
+				<a href="{{ home_assistant }}" target="_blank" rel="noopener" class="nav-link link-body-emphasis" title="Home Assistant">
+					{{ home_assistant_icon() }}<span class="d-none d-md-inline ms-2">Home Assistant</span>
+				</a>
+			</li>
+			{% endif %}
 			{% set api_active = request.path == url_for('api_docs') %}
 			<li class="nav-item">
 				<a href="{{ url_for('api_docs') }}" class="nav-link api-menu{{ ' active' if api_active else ' link-body-emphasis' }}"{{ ' aria-current="page"' | safe if api_active }} title="API">

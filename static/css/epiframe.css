@@ -404,3 +404,6 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 	border-color: var(--epf-accent);
 	background: rgba(var(--bs-primary-rgb), .08);
 }
+
+/* an SVG icon among the Bootstrap Icons (the size and the line of their font) */
+.svg-icon { width: 1em; height: 1em; vertical-align: -.125em; }
