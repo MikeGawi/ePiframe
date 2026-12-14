@@ -10,7 +10,8 @@ from typing import Any
 from PIL import Image
 
 from epiframe.config import paths
-from epiframe.core import system
+from epiframe.core import system, wifi
+from epiframe.core.releases import new_release
 from epiframe.display.controller import StateFile
 from epiframe.mqtt.entities import (
     DISPLAY,
@@ -18,11 +19,14 @@ from epiframe.mqtt.entities import (
     INTERVAL,
     OFF,
     ON,
+    SITE,
     is_hdmi,
     photo_format,
 )
 from epiframe.photos.index import PhotoIndex
 from epiframe.service.frame import Frame
+from epiframe.service.health import Health, HealthSource
+from epiframe.version import VERSION
 
 PHOTO = "photo_convert_filename"
 SLOW_EVERY = 60  # seconds between two readings of the system and the display
@@ -46,13 +50,23 @@ def photo_count(path: Path) -> int | None:
         return None
 
 
+def _switch_state(value: bool | None) -> str | None:
+    return None if value is None else ON if value else OFF
+
+
+def wifi_signal() -> int | None:
+    """The signal of the first connected Wi-Fi interface, dBm."""
+    return next(filter(None, map(wifi.signal_level, wifi.interfaces())), None)
+
+
 class FrameState:
     """Reads the state: what the photo change changes always, the rest (it would
     change the message all the time, and costs more) every
     :data:`SLOW_EVERY` seconds."""
 
-    def __init__(self, frame: Frame) -> None:
+    def __init__(self, frame: Frame, health: HealthSource = Health) -> None:
         self.frame = frame
+        self.health = health
         self._slow: State = {}
         self._read_at: float | None = None
 
@@ -62,6 +76,7 @@ class FrameState:
 
     def read(self) -> State:
         changed = self.frame.modified(PHOTO)
+        health = self.health()
         if self._due():
             self._slow = self._read_slow()
             self._read_at = time.monotonic()
@@ -69,6 +84,9 @@ class FrameState:
             "state": self.frame.state,
             "next_update": _time(self.frame.next_update),
             HOLD: ON if self.frame.held else OFF,
+            "internet": _switch_state(health.online),
+            "problem": ON if health.problems else OFF,
+            "problems": health.problems,
             "photo_changed": _time(datetime.fromtimestamp(changed))
             if changed
             else None,
@@ -81,13 +99,30 @@ class FrameState:
     def _read_slow(self) -> State:
         memory = system.memory()
         celsius = system.temperature()
+        load = system.load_average()
         config = self.frame.config
         return {
+            "load": None if load is None else round(load[0], 2),
+            "wifi_signal": wifi_signal(),
+            "update": self._update(),
             "photos": photo_count(Path(config.get("photo_db_file"))),
             "temperature": None if celsius is None else round(celsius, 1),
             "memory": memory.ram.percent if memory else None,
             INTERVAL: round(self.frame.slide_interval / 60),
             **self._display(),
+        }
+
+    def _update(self) -> State:
+        """The update entity: the newest release found by the daily check."""
+        release = (
+            new_release() if self.frame.config.getint("check_new_version") else None
+        )
+        installed = VERSION.removeprefix("v")
+        return {
+            "installed_version": installed,
+            "latest_version": release.tag.removeprefix("v") if release else installed,
+            "title": "ePiframe",
+            "release_url": release.url if release else f"{SITE}/releases",
         }
 
     def _display(self) -> State:

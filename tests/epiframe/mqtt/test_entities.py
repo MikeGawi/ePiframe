@@ -19,8 +19,11 @@ SENSORS = [
     "sensor/photos",
     "sensor/temperature",
     "sensor/memory",
+    "sensor/load",
+    "sensor/wifi_signal",
 ]
 PANEL = ["sensor/full_refreshes", "sensor/partial_refreshes"]
+HEALTH = ["binary_sensor/internet", "binary_sensor/problem", "update/update"]
 
 
 def entities(frame: Frame) -> dict[str, dict[str, Any]]:
@@ -45,6 +48,7 @@ def test_viewer_sees_only_the_sensors(make_mqtt_frame: MakeFrame) -> None:
     assert list(entities(make_mqtt_frame(mqtt_level="viewer"))) == [
         *SENSORS,
         *PANEL,
+        *HEALTH,
     ]
 
 
@@ -52,6 +56,7 @@ def test_control(make_mqtt_frame: MakeFrame) -> None:
     assert list(entities(make_mqtt_frame())) == [
         *SENSORS,
         *PANEL,
+        *HEALTH,
         "button/next",
         "button/longer",
         "switch/hold",
@@ -64,6 +69,7 @@ def test_admin_with_hdmi_and_the_photo(make_mqtt_frame: MakeFrame) -> None:
 
     assert list(entities(frame)) == [
         *SENSORS,
+        *HEALTH,
         "button/next",
         "button/longer",
         "switch/hold",
@@ -129,6 +135,26 @@ def test_payloads(make_mqtt_frame: MakeFrame) -> None:
     has("switch/hold", name="Hold Photo", command_topic="epiframe/abc/command/hold")
     has("number/interval", command_template="{{ value | int }}m", min=3)
     has("image/photo", image_topic="epiframe/abc/photo", content_type="image/jpeg")
+    has("sensor/wifi_signal", device_class="signal_strength", unit_of_measurement="dBm")
+    has(
+        "binary_sensor/internet",
+        device_class="connectivity",
+        payload_on="on",
+        value_template="{{ value_json.internet }}",
+    )
+    has(
+        "binary_sensor/problem",
+        device_class="problem",
+        json_attributes_topic="epiframe/abc/state",
+        json_attributes_template="{{ value_json.problems | tojson }}",
+    )
+    assert "json_attributes_topic" not in payloads["binary_sensor/internet"]
+    has(
+        "update/update",
+        state_topic="epiframe/abc/state",
+        value_template="{{ value_json.update | tojson }}",
+    )
+    assert "command_topic" not in payloads["update/update"]  # no install from there
 
 
 def test_photo_of_an_e_paper_display(make_mqtt_frame: MakeFrame) -> None:

@@ -87,6 +87,7 @@ from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
 from epiframe.service.frame import Care, Frame, Request
+from epiframe.service.health import Health
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -467,7 +468,11 @@ class Service:
         from epiframe.mqtt.client import HomeAssistant  # noqa: PLC0415
 
         log.info(MQTT_START)
-        HomeAssistant(self.frame, self.stopping).run()
+        HomeAssistant(self.frame, self.stopping, health=self.frame_health).run()
+
+    def frame_health(self) -> Health:
+        """The internet connection and the problems, for Home Assistant."""
+        return Health(self.online, self.notifier.problems())
 
     def run_buttons(self) -> None:
         """Run the commands of the buttons on the frame (if enabled) until the

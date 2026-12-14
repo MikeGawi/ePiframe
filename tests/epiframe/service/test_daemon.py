@@ -54,6 +54,7 @@ from epiframe.service.daemon import (
     run,
 )
 from epiframe.service.frame import Care, Frame, Trigger
+from epiframe.service.health import Health
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import Refresher
 from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
@@ -874,9 +875,21 @@ def test_home_assistant(
 
     service.serve_mqtt()
 
-    client.assert_called_once_with(service.frame, service.stopping)
+    client.assert_called_once_with(
+        service.frame, service.stopping, health=service.frame_health
+    )
     client.return_value.run.assert_called_once_with()
     assert MQTT_START in messages(caplog)
+
+
+def test_frame_health(make_service: MakeService) -> None:
+    service = make_service()
+    assert service.frame_health() == Health(None, {})
+
+    service.online = False
+    service.notifier.problem(Kind.PHOTO, "No photos")
+
+    assert service.frame_health() == Health(False, {Kind.PHOTO.problem: "No photos"})
 
 
 def test_home_assistant_disabled(

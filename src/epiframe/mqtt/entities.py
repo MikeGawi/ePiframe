@@ -1,9 +1,11 @@
 """The entities of the frame in Home Assistant (MQTT discovery).
 
 :func:`announcements` makes one retained message per entity: sensors that read
-the state message (:mod:`epiframe.mqtt.state`), a button for every command with
-a WebUI button that ``mqtt_level`` allows (also those of plugins), switches for
-the hold and an HDMI display, the interval and the displayed photo (``mqtt_photo``).
+the state message (:mod:`epiframe.mqtt.state`), binary sensors of the internet
+connection and of the problems, an update entity of the releases, a button for
+every command with a WebUI button that ``mqtt_level`` allows (also those of
+plugins), switches for the hold and an HDMI display, the interval and the
+displayed photo (``mqtt_photo``).
 """
 
 import json
@@ -93,6 +95,35 @@ SENSORS = (
             "entity_category": "diagnostic",
         },
     ),
+    Sensor(
+        "load",
+        "Load",
+        {
+            "state_class": "measurement",
+            "icon": "mdi:gauge",
+            "entity_category": "diagnostic",
+        },
+    ),
+    Sensor(
+        "wifi_signal",
+        "Wi-Fi signal",
+        {
+            "device_class": "signal_strength",
+            "unit_of_measurement": "dBm",
+            "state_class": "measurement",
+            "entity_category": "diagnostic",
+        },
+    ),
+)
+
+# binary sensors for automations: ``on`` = connected / a problem goes on
+BINARY_SENSORS = (
+    Sensor(
+        "internet",
+        "Internet",
+        {"device_class": "connectivity", "entity_category": "diagnostic"},
+    ),
+    Sensor("problem", "Problem", {"device_class": "problem"}),
 )
 
 
@@ -217,6 +248,25 @@ def _sensor(sensor: Sensor, topics: Topics) -> Payload:
     }
 
 
+def _binary_sensor(sensor: Sensor, topics: Topics) -> Payload:
+    payload = {**_sensor(sensor, topics), "payload_on": ON, "payload_off": OFF}
+    if sensor.key == "problem":  # what failed, with the reason
+        payload["json_attributes_topic"] = topics.state
+        payload["json_attributes_template"] = "{{ value_json.problems | tojson }}"
+    return payload
+
+
+def _update(topics: Topics) -> Payload:
+    """The releases (no install from Home Assistant: the update stops the
+    service, see INSTALL.md)."""
+    return {
+        "name": "Software",
+        "state_topic": topics.state,
+        "value_template": "{{ value_json.update | tojson }}",
+        "entity_category": "diagnostic",
+    }
+
+
 def _photo(topics: Topics, config: ValueSource) -> Payload:
     return {
         "name": "Photo",
@@ -234,6 +284,9 @@ def _entities(
     """The ``(platform, key, payload)`` of every entity."""
     for sensor in sensors(config):
         yield "sensor", sensor.key, _sensor(sensor, topics)
+    for sensor in BINARY_SENSORS:
+        yield "binary_sensor", sensor.key, _binary_sensor(sensor, topics)
+    yield "update", "update", _update(topics)
     for command in commands:
         platform, payload = _control(command, topics)
         yield platform, command.name, payload
