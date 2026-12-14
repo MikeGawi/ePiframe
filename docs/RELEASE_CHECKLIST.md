@@ -25,11 +25,16 @@ Release: `vX.Y.Z` · Date: · Tested by:
     - new Python or system packages needed by the libraries (`pyproject.toml`, `install.sh`, the DEB `Depends`)
     - the decision for each library written below: pin moved (then section 2 on a panel of that maker) or kept,
       and why
+- [ ] RapiDoc (the API documentation page, vendored in `static/js/rapidoc-min.js`, version in its first line)
+      checked the same way: what changed since the vendored version (`https://github.com/rapi-doc/RapiDoc/releases`,
+      `npm view rapidoc time`), who publishes it, whether the npm package matches the git tag; move it only to a
+      settled version (then the *API* page checked in the browser), else write down why not
 
-| Library | Pinned commit | Newest commit | Changes that matter | Decision |
+| Library | Pinned commit / version | Newest commit / version | Changes that matter | Decision |
 |---|---|---|---|---|
 | Waveshare e-Paper | | | | |
 | Pimoroni Inky | | | | |
+| RapiDoc | | | | |
 
 - [ ] DEB packages of the commit built (`scripts/build_deb.sh --check-tag vX.Y.Z`, or the CI artifact
       `deb-packages`) and copied to the devices

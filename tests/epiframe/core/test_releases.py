@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,14 @@ from epiframe.config import paths
 from epiframe.core.releases import (
     API_URL,
     CHECK_EVERY,
+    DEB_ANCHOR,
     RETRY_AFTER,
+    UPDATE_ANCHOR,
     Release,
     ReleaseCheck,
     State,
     fetch,
+    install_url,
     is_pre_release,
     new_release,
     newest,
@@ -26,6 +30,8 @@ from epiframe.core.releases import (
     version_key,
 )
 from epiframe.version import VERSION
+
+INSTALL_MD = Path(__file__).resolve().parents[3] / "INSTALL.md"
 
 
 def release(tag: str) -> Release:
@@ -143,6 +149,10 @@ def test_update_hint_install_sh(monkeypatch: pytest.MonkeyPatch) -> None:
     hint = update_hint(release("v2.1.0"))
 
     assert hint.startswith("Update: sudo ./install.sh --update in the ePiframe folder")
+    assert (
+        "(see https://github.com/MikeGawi/ePiframe/blob/v2.1.0/INSTALL.md#update)"
+        in hint
+    )
     assert hint.endswith("/releases/tag/v2.1.0")
 
 
@@ -153,6 +163,34 @@ def test_update_hint_deb(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert hint.startswith("Download the DEB package of v2.1.0 for this device from")
     assert "sudo apt install ./epiframe_<version>_<architecture>.deb" in hint
+    assert hint.endswith(
+        "(see https://github.com/MikeGawi/ePiframe/blob/v2.1.0/INSTALL.md"
+        "#install-the-deb-package)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("deb", "anchor"), [(False, "update"), (True, "install-the-deb-package")]
+)
+def test_install_url(deb: bool, anchor: str) -> None:
+    assert install_url(release("v2.3.0"), deb) == (
+        f"https://github.com/MikeGawi/ePiframe/blob/v2.3.0/INSTALL.md#{anchor}"
+    )
+
+
+def github_anchor(heading: str) -> str:
+    """The anchor GitHub gives a Markdown heading."""
+    text = re.sub(r"[^\w\- ]", "", heading.strip().lower())
+    return text.replace(" ", "-")
+
+
+def test_install_anchors_exist() -> None:
+    """The update links point at headings that INSTALL.md has (renaming one of
+    them breaks the links of the releases after it)."""
+    headings = re.findall(r"^#+ (.+)$", INSTALL_MD.read_text(encoding="utf-8"), re.M)
+    anchors = {github_anchor(heading) for heading in headings}
+
+    assert {UPDATE_ANCHOR, DEB_ANCHOR} <= anchors
 
 
 # ------------------------------------------------------------------- the state

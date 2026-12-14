@@ -88,6 +88,9 @@ def test_tools_update(
     if command:
         assert command in page
     assert ("install.sh" in page) is (release_available and not deb)
+    steps = "https://github.com/MikeGawi/ePiframe/blob/v9.0.0/INSTALL.md#"
+    anchor = "install-the-deb-package" if deb else "update"
+    assert (f'href="{steps}{anchor}"' in page) is release_available
 
 
 def test_stats_choices(client: FlaskClient) -> None:

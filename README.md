@@ -51,6 +51,36 @@ from a web interface, a Telegram bot or a REST API.
 	<img src="docs/assets/frame.webp" alt="ePiframe changing photos on an e-Paper display">
 </p>
 
+### New in 2.3
+
+* **[Home Assistant](INSTALL.md#home-assistant)** - the frame appears by itself through an MQTT broker, with
+  sensors, its health and buttons; or a REST package without a broker.
+* **Settings without the WebUI** - over the REST API (`/api/settings`) and the Telegram bot (`/interval`,
+  `/sleep`, `/filter`, `/weather`).
+* **[Buttons on the frame](INSTALL.md#buttons-on-the-frame)** - up to four push buttons with any display.
+* **Photo schedule** - fixed change times, working hours past midnight and by the sun, *Hold Photo*, the photo
+  kept over a restart, broken photos skipped.
+* **[e-Paper care](INSTALL.md#e-paper-care)** - panel cleaning (also every night), *Clear and Power Off*, a refresh
+  counter; on the Waveshare 7.5" V2 only the corner of the status icons is refreshed.
+* **Faster photo conversion** - three to six times faster on a Raspberry Pi Zero; smooth blurred and automatic
+  photo backgrounds.
+
+### New in 2.2
+
+* **The same commands everywhere** - the WebUI, the REST API and the Telegram bot run the same commands.
+* **User levels** - `viewer`, `control` or `admin` for each user and API key, and the log says who changed what.
+* **Telegram** - buttons under the photo, `/stats` with charts, `/log`, and messages when something goes wrong.
+* **Safe margins** for frames whose mount hides the edges of the display.
+
+### New in 2.1
+
+* **Self-healing** - a service and a hardware watchdog, the Wi-Fi restarted when it stops working, a hung display
+  doesn't block the frame, databases checked after an unclean stop.
+* **`epiframe doctor`** and the *Diagnostics* page - checks of the whole frame with a hint how to fix each problem.
+* **Support bundle** - one file with the diagnostics, the logs and the configuration without secrets, for a bug
+  report.
+* **New version notice** in the WebUI, `epiframe status` and the diagnostics.
+
 ### New in 2.0 🎉
 
 * **Google Drive source** - a Google Drive folder shared with a service account, no Google account login on the
@@ -63,13 +93,6 @@ from a web interface, a Telegram bot or a REST API.
 * **New installer** - one script (`install.sh`) or a DEB package, with `--update` and `--uninstall`.
 * **Plugin API v2** - see [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin).
 * **Python 3.11+** - Raspberry Pi OS Bookworm and Trixie.
-
-<p align="center">
-	<picture>
-		<source media="(prefers-color-scheme: dark)" srcset="docs/assets/web-dark.webp">
-		<img src="docs/assets/web-light.webp" width="800" alt="ePiframe web interface: home, logs, stats, settings, tools, plugins and API pages">
-	</picture>
-</p>
 
 ## Hardware required
 
