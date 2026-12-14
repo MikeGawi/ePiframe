@@ -195,6 +195,12 @@ def _button(command: Command, topics: Topics) -> Payload:
     return payload
 
 
+def _value(key: str, filters: str = "") -> str:
+    """The template of a value of the state: by its key, as ``value_json.update``
+    would be the method of the dictionary (Home Assistant fails then)."""
+    return f"{{{{ value_json['{key}']{filters} }}}}"
+
+
 def _switch(command: str, topics: Topics) -> Payload:
     name, icon = SWITCHES[command]
     return {
@@ -204,7 +210,7 @@ def _switch(command: str, topics: Topics) -> Payload:
         "payload_on": ON,
         "payload_off": OFF,
         "state_topic": topics.state,
-        "value_template": f"{{{{ value_json.{command} }}}}",
+        "value_template": _value(command),
     }
 
 
@@ -215,7 +221,7 @@ def _number(topics: Topics) -> Payload:
         "command_topic": topics.command(INTERVAL),
         "command_template": "{{ value | int }}m",
         "state_topic": topics.state,
-        "value_template": f"{{{{ value_json.{INTERVAL} }}}}",
+        "value_template": _value(INTERVAL),
         "unit_of_measurement": "min",
         "min": SHORTEST_INTERVAL,
         "max": LONGEST_INTERVAL,
@@ -243,7 +249,7 @@ def _sensor(sensor: Sensor, topics: Topics) -> Payload:
     return {
         "name": sensor.name,
         "state_topic": topics.state,
-        "value_template": f"{{{{ value_json.{sensor.key} }}}}",
+        "value_template": _value(sensor.key),
         **sensor.more,
     }
 
@@ -252,7 +258,7 @@ def _binary_sensor(sensor: Sensor, topics: Topics) -> Payload:
     payload = {**_sensor(sensor, topics), "payload_on": ON, "payload_off": OFF}
     if sensor.key == "problem":  # what failed, with the reason
         payload["json_attributes_topic"] = topics.state
-        payload["json_attributes_template"] = "{{ value_json.problems | tojson }}"
+        payload["json_attributes_template"] = _value("problems", " | tojson")
     return payload
 
 
@@ -262,7 +268,7 @@ def _update(topics: Topics) -> Payload:
     return {
         "name": "Software",
         "state_topic": topics.state,
-        "value_template": "{{ value_json.update | tojson }}",
+        "value_template": _value("update", " | tojson"),
         "entity_category": "diagnostic",
     }
 
