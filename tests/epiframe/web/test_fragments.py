@@ -202,7 +202,11 @@ def test_favicons_and_fonts(client: FlaskClient) -> None:
     assert "/static/favicon.png" in page  # browsers without SVG icons
     assert client.get("/static/favicon.svg").status_code == HTTPStatus.OK
     css = client.get("/static/css/epiframe.css").text
-    for font in ("inter-latin-wght-normal", "jetbrains-mono-latin-wght-normal"):
+    for font in (
+        "inter-latin-wght-normal",
+        "jetbrains-mono-latin-wght-normal",
+        "quicksand-latin-wght-normal",
+    ):
         assert f"fonts/{font}.woff2" in css
         assert (
             client.get(f"/static/css/fonts/{font}.woff2").status_code == HTTPStatus.OK
