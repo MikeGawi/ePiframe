@@ -119,8 +119,10 @@ HDMI:
       `mqtt_level=admin` adds *Interval* and *Reboot*, a reboot runs once and the frame comes back from *unavailable*;
       *Load* and *Wi-Fi signal* match `cat /proc/loadavg` and the diagnostics; *Internet* goes off within a minute with
       the router's internet down (the frame stays available), *Problem* turns on after a failed change (an empty photo
-      folder) with the reason in its attributes and off after the next photo; *Software* shows an update on a frame with an
-      older release; `use_mqtt=0` removes it. The REST package of `docs/API.md` works with a `control` key. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
+      folder) with the reason in its attributes and off after the next photo; *Software* shows *Up-to-date* on this
+      release and an update on a frame with an older one (never *unknown*: the Home Assistant log has no *Unable to
+      process payload*); the WebUI menu links to `home_assistant_url` (the logo above API, not with `use_mqtt=0` or an
+      empty address); `use_mqtt=0` removes it. The REST package of `docs/API.md` works with a `control` key. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
 - [ ] Buttons (`use_buttons=1`; a wire between GPIO 5 and the ground works too): a press changes the photo and is in
       the log, also right after a photo change (the display process and the service use the GPIO at the same time); one
       press = one command; `poweroff` only after 3 seconds; `button_d=next` on a Waveshare display is refused (its pin
