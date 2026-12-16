@@ -317,11 +317,18 @@ rest_command:
     headers:
       Authorization: !secret epiframe_authorization
 
-# show a picture saved by Home Assistant, e.g. by the camera.snapshot action
-shell_command:
-  epiframe_show: >-
-    curl -s -F "file=@/config/www/{{ file }}"
-    -H "Authorization: Basic YOUR_KEY" http://192.168.0.123/api/upload_photo
+  # a message for a time (empty time: message_minutes), then the photo again
+  epiframe_message:
+    url: "http://192.168.0.123/api/show_message?text={{ text | urlencode }}&time={{ time | default('') }}"
+    headers:
+      Authorization: !secret epiframe_authorization
+  # a picture saved by Home Assistant in /config/www (e.g. by the camera.snapshot
+  # action) for a time (empty: image_minutes), then the photo again; the frame
+  # downloads it from the address of Home Assistant
+  epiframe_show_image:
+    url: "http://192.168.0.123/api/show_image?url={{ ('http://192.168.0.10:8123/local/' ~ file) | urlencode }}&time={{ time | default('') }}"
+    headers:
+      Authorization: !secret epiframe_authorization
 
 template:
   - button:
@@ -375,8 +382,10 @@ template:
 * `clean` is a command like `next`. `restart`, `reboot`, `poweroff` and `storage` need a key of the `admin` level. The commands of
   plugins are listed by `/api/get_commands`.
 
-An automation that shows who rings at the door (the camera and the button are yours; works with MQTT too when the
-`shell_command` above is set):
+An automation that shows who rings at the door for 2 minutes, then the photo again (the camera and the button are
+yours, `192.168.0.10` in `epiframe_show_image` is the address of Home Assistant; works with MQTT too when the
+`rest_command` above is set). A message works the same way: `rest_command.epiframe_message` with `text` (and `time`),
+or the *Message* text entity of [MQTT](../INSTALL.md#home-assistant) (`text.set_value`):
 
 ```yaml
 automation:
@@ -391,9 +400,10 @@ automation:
           entity_id: camera.door
         data:
           filename: /config/www/door.jpg
-      - action: shell_command.epiframe_show
+      - action: rest_command.epiframe_show_image
         data:
           file: door.jpg
+          time: 2m
 ```
 
 Everybody who can open Home Assistant can read the files in `/config/www`, also without logging in.

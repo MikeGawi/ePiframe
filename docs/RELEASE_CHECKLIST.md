@@ -81,6 +81,11 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       `overlay_interval=1`): a small change (one tile) gets a partial refresh, on `epd7in5_V2` only its box flashes;
       a change over `max_partial_area` percent (e.g. a strip, or `max_partial_area=1`) a full one; with the status
       icons on they stay; a full refresh after `max_partial_refreshes` partial ones of the icons and the overlays
+- [ ] Message on the frame: `/message 5m Obiad gotowy! Zejdźcie na dół` (screen and `message_layout=strip`, light,
+      dark and clear theme): Polish letters, no emoji; *Next update* says *Message until ...*; after 5 minutes the same
+      photo with fresh tiles (a strip often with a partial refresh), its time unchanged; `/resume` and `/next` end it
+      earlier; a restart of the service keeps it; out of the working hours refused with `allow_triggers=0`.
+      `/image 2m <address>` and `show_image` (a Home Assistant snapshot): the image on the whole display, then the photo
 - [ ] 4 grays (`epaper_color=4 grays`, a panel with the 4-gray mode)
 - [ ] A color panel, if available (e.g. 7 colors)
 - [ ] *Clean Display* (Tools): black, white, the same photo again, with its status icons; the photo time doesn't move
