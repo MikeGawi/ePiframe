@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% from "_settings_form.html" import settings_form %}
+{% from "_not_loaded.html" import not_loaded_plugins %}
 {% block title %}Plugins{% endblock %}
 
 {% block content %}
 <div class="plugins">
 {% if not plugins %}
 	<div class="plugins-empty px-3 py-4">
+		{{ not_loaded_plugins(not_loaded) }}
 		<h2 class="h4 mb-2"><i class="bi bi-plug me-2 text-primary"></i>No plugins installed</h2>
 		<p class="text-body-secondary">
 			Plugins add to what the frame does: new photo sources, information drawn on the photos,
@@ -14,7 +16,7 @@
 		<h3 class="h6 mt-4">Installing a plugin</h3>
 		<ol class="mb-4">
 			<li>Find one in the <a href="{{ site }}" target="_blank" rel="noopener">list of ePiframe plugins</a>
-				(it has to support ePiframe 2.0).</li>
+				(it has to support this version of ePiframe: see its <em>ePiframe</em> column).</li>
 			<li>Copy its folder into the plugins folder of the frame:
 				<code class="text-break">{{ directory }}</code></li>
 			<li>If it comes with a <code>requirements.txt</code>, install its Python packages:
@@ -46,6 +48,7 @@
 		</a>
 	</nav>
 	<div class="settings-body px-3 py-3">
+	{{ not_loaded_plugins(not_loaded) }}
 	{% if order is defined %}
 		<p class="text-body-secondary mb-3">
 			The plugins run in this order (e.g. the later one draws over the photo last). Saved at once.

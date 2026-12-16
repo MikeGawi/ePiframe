@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_not_loaded.html" import not_loaded_plugins %}
 {% block title %}Tiles{% endblock %}
 
 {% block content %}
@@ -19,6 +20,7 @@
 		{% endif %}
 	</nav>
 	<div class="settings-body px-3 py-3">
+		{{ not_loaded_plugins(not_loaded) }}
 		<p class="text-body-secondary mb-3">
 			Plugins (and the weather stamp) can draw a tile on the photo: one tile each, in the grid of
 			{{ grid.columns }} &times; {{ grid.rows }} cells of {{ grid.cell }} px

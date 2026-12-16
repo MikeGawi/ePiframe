@@ -1,0 +1,13 @@
+{# The plugins that couldn't be loaded (manager.not_loaded: folder -> reason). #}
+{% macro not_loaded_plugins(not_loaded) %}
+{% if not_loaded %}
+<div class="alert alert-warning py-2 mb-3" role="alert" id="plugins-not-loaded">
+	<i class="bi bi-exclamation-triangle me-1"></i>Not loaded:
+	<ul class="mb-0">
+		{% for folder, reason in not_loaded | dictsort %}
+		<li><code>{{ folder }}</code>: {{ reason }}</li>
+		{% endfor %}
+	</ul>
+</div>
+{% endif %}
+{% endmacro %}

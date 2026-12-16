@@ -360,6 +360,7 @@ def plugins() -> Any:
     if not loaded:
         return render_template(
             "plugins.html",
+            not_loaded=context().frame.plugins.not_loaded,
             plugins=[],
             directory=context().frame.plugins.directory,
             site=PLUGINS_SITE,
@@ -383,6 +384,7 @@ def plugin_settings(folder: str, section: str | None = None) -> Any:
         return redirect(url_for("plugin_settings", folder=folder, section=section))
     return render_template(
         "plugins.html",
+        not_loaded=context().frame.plugins.not_loaded,
         plugins=loaded,
         plugin=plugin,
         section=section,
@@ -415,6 +417,7 @@ def plugin_order() -> Any:
     by_entry = {f"{manager.package}.{plugin.folder}": plugin for plugin in loaded}
     return render_template(
         "plugins.html",
+        not_loaded=context().frame.plugins.not_loaded,
         plugins=loaded,
         order=[OrderEntry(entry, by_entry.get(entry)) for entry in order],
     )

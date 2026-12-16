@@ -125,6 +125,9 @@ class Plugin:
     description: ClassVar[str] = ""
     site: ClassVar[str] = ""
     info: ClassVar[str] = ""
+    # the oldest ePiframe the plugin works with, "MAJOR.MINOR" (e.g. "2.4" for the
+    # tiles); an older ePiframe doesn't load the plugin and says why
+    requires: ClassVar[str] = ""
     # renamed configuration entries (keep old config.cfg files working)
     LEGACY: ClassVar[Sequence[LegacyEntry]] = ()
 

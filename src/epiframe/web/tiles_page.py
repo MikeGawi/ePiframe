@@ -127,6 +127,7 @@ def _page(
     return render_template(
         "tiles.html",
         plugins=frame.plugins.plugins,
+        not_loaded=frame.plugins.not_loaded,
         rows=[Row(source, by_source.get(source.key)) for source in sources],
         grid=tiles.grid,
         problems=tiles.problems if problems is None else problems,
