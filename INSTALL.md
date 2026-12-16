@@ -24,6 +24,7 @@
    * [Buttons on the Frame](#buttons-on-the-frame)
    * [e-Paper Care](#e-paper-care)
    * [Plugins](#plugins)
+      * [Overlays](#overlays)
    * [Update](#update)
       * [New version notice](#new-version-notice)
    * [Uninstalling](#uninstalling)
@@ -328,6 +329,9 @@ To get the needed values:
 * Find the coordinates of the place, e.g. on [Maps.ie](https://www.maps.ie/coordinates.html), and put them in `[Weather]->lat` and `[Weather]->lon`
 * Enable `[Weather]->show_weather=1` and set the other weather stamp options (size, position and color)
 * The weather stamp appears on the photo after the next photo change
+* `[Weather]->weather_refresh` (minutes, `0` by default) refreshes the weather stamp between the photo changes too:
+  only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)). On e-Paper every
+  refresh makes the panel flash, so it is not done more often than `[Display]->overlay_interval`
 
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
 
@@ -624,6 +628,17 @@ To install a plugin:
 
 **_NOTE_** - Plugins that change the photo can overlap each other (e.g. a frame drawn over the information on the photo). Their execution order is kept in `plugins/order.cfg` and can be changed on the *Plugins* page of the WebUI (*Execution order*).
 
+### Overlays
+
+What plugins draw on the converted photo (e.g. a calendar or a clock) and the weather stamp are overlays: ePiframe
+keeps the converted photo without them (`clean_` + `photo_convert_filename`) and puts them on a copy of it. A plugin
+with a schedule gets new data at its times (e.g. every hour, at midnight, at sunset) and when its picture changed,
+only the overlays are put on the photo again: about a second instead of a whole conversion, and the photo and the
+time of the next photo change stay. The changes of all plugins are shown together and only within the working hours.
+On e-Paper (every refresh makes the panel flash) they wait until `[Display]->overlay_interval` minutes (15 by
+default) have passed since the last refresh of the panel; when the next photo change comes sooner, it shows them.
+HDMI shows them at once.
+
 ## Update
 
 **install.sh** - in the ePiframe folder:
@@ -761,7 +776,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.
