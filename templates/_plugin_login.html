@@ -11,6 +11,8 @@
 	<p class="mb-3">
 		{% if token %}
 		<span class="badge rounded-pill bg-success-subtle text-success-emphasis"><i class="bi bi-check-circle me-1"></i>Logged in to {{ name }}</span>
+		{% set ends = login.login_ends() %}
+		{% if ends %}<span class="small text-body-secondary ms-2">until {{ ends.strftime("%d.%m.%Y") }}: {{ name }} asks for a new login then</span>{% endif %}
 		{% else %}
 		<span class="badge rounded-pill text-bg-secondary">Not logged in to {{ name }}</span>
 		{% endif %}

@@ -13,6 +13,7 @@ import os
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -377,6 +378,17 @@ class Frame:
         changes wait meanwhile (see :mod:`epiframe.temporary.model`)."""
         self.temporary_file.save(content)
         self.on_trigger(Trigger.TEMPORARY)
+
+    def extend_temporary(self, owner: str, until: datetime) -> bool:
+        """Show the temporary content of ``owner`` (a plugin folder) until
+        ``until`` instead, without drawing it again; return whether it is still
+        shown (else: another content or none, or it ended, e.g. resumed)."""
+        content = self.temporary
+        now = _now()
+        if content is None or content.owner != owner or not content.active(now):
+            return False
+        self.temporary_file.save(replace(content, until=until))
+        return True
 
     def end_temporary(self) -> None:
         """Forget the temporary content (the photo is shown, or comes now)."""

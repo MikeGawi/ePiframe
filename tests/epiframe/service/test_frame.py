@@ -1,5 +1,6 @@
 import os
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -515,6 +516,30 @@ def test_release_ends_the_temporary_content(
     assert content is not None  # the scheduler puts the photo back
     assert not content.active(datetime.now().astimezone())
     assert triggers == [Trigger.TEMPORARY, Wake.CHECK]
+
+
+def test_extend_temporary(frame: Frame, triggers: list[Request]) -> None:
+    now = datetime.now().astimezone()
+    cover = Content(Kind.IMAGE, now + timedelta(minutes=5), owner="spotify")
+    frame.show_temporary(cover)
+    later = now + timedelta(minutes=30)
+
+    assert frame.extend_temporary("spotify", later)
+    assert frame.temporary == replace(cover, until=later)
+    assert triggers == [Trigger.TEMPORARY]  # not drawn again
+    assert not frame.extend_temporary("other", later)
+
+
+def test_extend_temporary_of_others_or_ended(frame: Frame) -> None:
+    now = datetime.now().astimezone()
+    later = now + timedelta(minutes=30)
+    assert not frame.extend_temporary("spotify", later)  # nothing shown
+    frame.show_temporary(message(now + timedelta(minutes=5)))
+    assert not frame.extend_temporary("spotify", later)  # a message of a user
+    frame.show_temporary(
+        Content(Kind.IMAGE, now - timedelta(seconds=1), owner="spotify")
+    )
+    assert not frame.extend_temporary("spotify", later)  # resumed / over
 
 
 def test_release_without_temporary_content(

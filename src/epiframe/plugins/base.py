@@ -315,5 +315,8 @@ class Plugin:
 
         Return when ``stop`` is set (the service stops), e.g. loop with
         ``while not stop.wait(60): ...``; the service doesn't wait long for it.
-        An exception is logged and ends the thread.
+        An exception is logged and ends the thread. A picture instead of the
+        photo for a time (e.g. the cover of the song playing):
+        ``frame.show_temporary(Content(Kind.IMAGE, until, image=path,
+        owner=self.folder))``, its end moved with ``frame.extend_temporary``.
         """
