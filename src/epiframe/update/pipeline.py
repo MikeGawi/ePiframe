@@ -29,11 +29,12 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
-from epiframe.tiles.compose import FrameTiles, plugin_sources
+from epiframe.tiles.compose import FrameTiles
+from epiframe.tiles.sources import tile_sources
 from epiframe.update import UpdateError
 from epiframe.weather.openweather import Weather, fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
-from epiframe.weather.tile import is_tile, weather_source
+from epiframe.weather.tile import is_tile
 
 WORK_PREFIX = "pre_"  # the copy of the original edited by the plugins
 CLEAN_PREFIX = "clean_"  # the converted photo without the overlays
@@ -180,9 +181,7 @@ class Pipeline:
     def tiles(self, weather: Weather | None = None) -> FrameTiles:
         """The tiles of the layout (``tiles.cfg`` in the plugins folder): of the
         plugins and of the ``weather``."""
-        sources = plugin_sources(self.plugins.with_hook("draw_tile"))
-        if bool(self.config.getint("show_weather")) and is_tile(self.config):
-            sources.append(weather_source(self.config, weather))
+        sources = tile_sources(self.config, self.plugins, weather)
         return FrameTiles(self.config, sources, self.plugins.directory)
 
     def _tiles(self, path: Path, photo: Photo | None, weather: Weather | None) -> None:

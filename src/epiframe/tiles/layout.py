@@ -65,4 +65,5 @@ def write_layout(path: Path, placements: list[Placement]) -> None:
         else:
             lines += [f"column = {placement.column}", f"row = {placement.row}"]
         lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)  # the weather tile, no plugins
     write_text_atomic(path, "\n".join(lines))

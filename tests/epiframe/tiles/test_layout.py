@@ -13,7 +13,7 @@ PLACEMENTS = [
 
 
 def test_write_and_read(tmp_path: Path) -> None:
-    path = tmp_path / "tiles.cfg"
+    path = tmp_path / "plugins" / "tiles.cfg"  # no plugins folder yet
 
     write_layout(path, PLACEMENTS)
 

@@ -56,12 +56,17 @@ class FrameTiles:
     """The tiles of the frame of ``config`` from the layout in ``folder``."""
 
     def __init__(
-        self, config: Settings, sources: list[TileSource], folder: Path
+        self,
+        config: Settings,
+        sources: list[TileSource],
+        folder: Path,
+        layout: list[Placement] | None = None,
     ) -> None:
+        """``layout``: instead of the saved one (a preview)."""
         self.grid = Grid.from_config(config)
         self.orientation = Orientation.from_config(config)
         self.sources = {source.key: source for source in sources}
-        self.layout = read_layout(folder / LAYOUT_FILE)
+        self.layout = read_layout(folder / LAYOUT_FILE) if layout is None else layout
         sizes = {key: source.sizes for key, source in self.sources.items()}
         names = {key: source.name for key, source in self.sources.items()}
         self.problems = problems(self.grid, self.layout, sizes, names)
