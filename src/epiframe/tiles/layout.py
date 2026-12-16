@@ -11,9 +11,11 @@ weather stamp), e.g.::
     size = small
     column = 0
     row = 0
+    theme = clear
 
-Columns and rows count from 0 (the WebUI shows them from 1). A section that
-can't be read is logged and skipped.
+Columns and rows count from 0 (the WebUI shows them from 1); ``theme`` is
+optional (``tile_theme`` without it). A section that can't be read is logged
+and skipped.
 """
 
 import configparser
@@ -22,6 +24,7 @@ from pathlib import Path
 from epiframe.core.files import write_text_atomic
 from epiframe.core.logs import get_logger
 from epiframe.tiles.model import Edge, Placement, TileSize
+from epiframe.tiles.theme import ThemeName
 
 LAYOUT_FILE = "tiles.cfg"
 
@@ -49,11 +52,16 @@ def read_layout(path: Path) -> list[Placement]:
                     section.getint("column", 0),
                     section.getint("row", 0),
                     Edge(section.get("edge", Edge.LEFT)),
+                    _theme(section.get("theme", "")),
                 )
             )
         except ValueError as error:
             log.error(f"Tile of {source} skipped in {path}: {error}")
     return placements
+
+
+def _theme(value: str) -> ThemeName | None:
+    return ThemeName(value) if value else None
 
 
 def write_layout(path: Path, placements: list[Placement]) -> None:
@@ -64,6 +72,8 @@ def write_layout(path: Path, placements: list[Placement]) -> None:
             lines.append(f"edge = {placement.edge}")
         else:
             lines += [f"column = {placement.column}", f"row = {placement.row}"]
+        if placement.theme:
+            lines.append(f"theme = {placement.theme}")
         lines.append("")
     path.parent.mkdir(parents=True, exist_ok=True)  # the weather tile, no plugins
     write_text_atomic(path, "\n".join(lines))

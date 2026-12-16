@@ -1,25 +1,17 @@
 """The weather stamp as a tile of the grid (``position`` = 4 in ``[Weather]``).
 
 A small tile has the icon above the temperature, a wide one both side by side;
-the sizes follow the tile, the colors are those of the stamp (``font_color``
-with the outline in the other one).
+the sizes follow the tile, the look is the tile's theme (``tile_theme``; the
+``font_color`` of the stamp is only for the corner).
 """
 
 from typing import Protocol
 
-from PIL import ImageColor, ImageDraw, ImageFont
-
 from epiframe.tiles.compose import TileSource
 from epiframe.tiles.model import Tile, TileSize
+from epiframe.tiles.paint import Painter
 from epiframe.weather.openweather import Weather
-from epiframe.weather.stamp import (
-    ICONS,
-    STROKE_WIDTH,
-    TEXT_FONT,
-    WEATHER_FONT,
-    FontColor,
-    temperature_text,
-)
+from epiframe.weather.stamp import ICONS, temperature_text
 
 TILE_POSITION = 4  # the position setting: a tile instead of a corner
 TILE_KEY = "epiframe.weather"  # its section in tiles.cfg (no plugin folder has a dot)
@@ -44,42 +36,25 @@ def is_tile(config: Settings) -> bool:
 def weather_source(config: Settings, weather: Weather | None) -> TileSource:
     """The weather tile; without ``weather`` (it couldn't be got) it draws
     nothing."""
-    units, color = config.get("units"), FontColor(config.get("font_color"))
+    units = config.get("units")
 
     def draw(tile: Tile) -> None:
         if weather is not None:
-            draw_weather_tile(tile, weather, units, color)
+            draw_weather_tile(tile, weather, units)
 
     return TileSource(TILE_KEY, TILE_NAME, SIZES, draw)
 
 
-def draw_weather_tile(
-    tile: Tile, weather: Weather, units: str, color: FontColor
-) -> None:
+def draw_weather_tile(tile: Tile, weather: Weather, units: str) -> None:
+    paint = Painter(tile)
+    paint.card()
     glyph = ICONS.get(weather.icon, "")
     text = temperature_text(weather.temperature, units)
-    height = tile.height
-    wide = tile.size is TileSize.WIDE
-    icon_font = ImageFont.truetype(
-        str(WEATHER_FONT), round(height * (WIDE_ICON if wide else SMALL_ICON))
-    )
-    text_font = ImageFont.truetype(
-        str(TEXT_FONT), round(height * (WIDE_TEXT if wide else SMALL_TEXT))
-    )
-    draw = ImageDraw.Draw(tile.image)
-    if wide:
-        places = ((tile.width * 0.3, height / 2), (tile.width * 0.7, height / 2))
+    width, height = tile.width, tile.height
+    if tile.size is TileSize.WIDE:
+        paint.icon((width * 0.3, height / 2), glyph, paint.scaled(WIDE_ICON))
+        place, size = (width * 0.7, height / 2), paint.scaled(WIDE_TEXT)
     else:
-        places = ((tile.width / 2, height * 0.36), (tile.width / 2, height * 0.78))
-    for place, value, font in zip(
-        places, (glyph, text), (icon_font, text_font), strict=True
-    ):
-        draw.text(
-            place,
-            value,
-            font=font,
-            anchor="mm",
-            fill=ImageColor.getrgb(color),
-            stroke_width=STROKE_WIDTH,
-            stroke_fill=ImageColor.getrgb(color.opposite),
-        )
+        paint.icon((width / 2, height * 0.38), glyph, paint.scaled(SMALL_ICON))
+        place, size = (width / 2, height * 0.78), paint.scaled(SMALL_TEXT)
+    paint.text(place, text, size, bold=True, anchor="mm")

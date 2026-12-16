@@ -2,6 +2,7 @@ import pytest
 from PIL import Image
 
 from epiframe.tiles.model import Tile, TileSize
+from epiframe.tiles.theme import BLACK, LIGHT, Palette, Theme, ThemeName
 from epiframe.weather.openweather import Weather
 from epiframe.weather.tile import (
     TILE_KEY,
@@ -14,9 +15,8 @@ SUNNY = Weather(21.4, "01d")
 
 
 class Config:
-    def __init__(self, position: int = TILE_POSITION, color: str = "black") -> None:
+    def __init__(self, position: int = TILE_POSITION) -> None:
         self.values = {"position": str(position), "units": "metric"}
-        self.values["font_color"] = color
 
     def get(self, name: str) -> str:
         return self.values[name]
@@ -25,8 +25,8 @@ class Config:
         return int(self.values[name])
 
 
-def tile(size: TileSize, width: int = 160) -> Tile:
-    return Tile(Image.new("RGB", (width, 160), "white"), size, None, None)
+def tile(size: TileSize, width: int = 160, theme: Theme = LIGHT) -> Tile:
+    return Tile(Image.new("RGB", (width, 160), "white"), size, None, None, theme)
 
 
 def dark(image: Image.Image, box: tuple[int, int, int, int]) -> int:
@@ -54,12 +54,12 @@ def test_wide_tile_has_them_side_by_side() -> None:
     assert dark(wide.image, (160, 0, 320, 160)) > 50
 
 
-def test_white_text_with_a_black_outline() -> None:
-    small = tile(TileSize.SMALL)
+def test_in_the_theme_of_the_tile() -> None:
+    small = tile(TileSize.SMALL, theme=Theme.make(ThemeName.DARK, Palette(BLACK, None)))
 
-    weather_source(Config(color="white"), SUNNY).draw(small)
+    weather_source(Config(), SUNNY).draw(small)
 
-    assert dark(small.image, (0, 0, 160, 160)) > 50  # the outline
+    assert dark(small.image, (0, 0, 160, 160)) > 160 * 160 * 0.7  # a black card
 
 
 def test_no_weather_draws_nothing() -> None:

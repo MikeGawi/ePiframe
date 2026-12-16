@@ -18,6 +18,7 @@ from enum import StrEnum
 from PIL import Image
 
 from epiframe.photos.model import Photo
+from epiframe.tiles.theme import LIGHT, Theme, ThemeName
 
 
 class TileSize(StrEnum):
@@ -64,6 +65,7 @@ class Placement:
     column: int = 0
     row: int = 0
     edge: Edge = Edge.LEFT  # only for a strip
+    theme: ThemeName | None = None  # None: the one of tile_theme
 
     def text(self) -> str:
         """For people: ``wide at column 2, row 1`` or ``strip at the right``."""
@@ -79,13 +81,16 @@ class Tile:
     ``image`` is the tile's part of the upright photo (RGB, with the photo
     behind it, or the background color in a strip): draw on it in place, keep its
     size. ePiframe puts it back on the photo, turned and in the colors of the
-    display.
+    display. Draw with :class:`~epiframe.tiles.paint.Painter`: the ``theme``
+    the user chose, in the colors of the display, and texts that stay readable.
     """
 
     image: Image.Image
     size: TileSize
     edge: Edge | None  # the edge of a strip, None for the other sizes
     photo: Photo | None  # the photo on the frame (None: test-convert, convert)
+    theme: Theme = LIGHT
+    language: str = "en"  # [General] language: epiframe.tiles.names
 
     @property
     def width(self) -> int:

@@ -6,14 +6,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, Self
 
-from PIL import Image, ImageColor, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw
 
+from epiframe import fonts
 from epiframe.processing.orientation import Orientation, Position, SafeMargins
 from epiframe.weather.openweather import Units, Weather, WeatherError
-
-FONTS = Path(__file__).with_name("fonts")
-WEATHER_FONT = FONTS / "weathericons-regular-webfont.ttf"  # Weather Icons (OFL)
-TEXT_FONT = FONTS / "NotoSans-SemiCondensed.ttf"  # Noto Sans (OFL)
 
 MARGIN = 10
 SPACE = 5  # between the icon and the temperature
@@ -144,8 +141,8 @@ def draw_stamp(
     with Image.open(path) as source:
         image = settings.orientation.upright(source)
     draw = ImageDraw.Draw(image)
-    icon_font = ImageFont.truetype(str(WEATHER_FONT), settings.font_size)
-    text_font = ImageFont.truetype(str(TEXT_FONT), settings.font_size)
+    icon_font = fonts.icon_font(settings.font_size)
+    text_font = fonts.text_font(settings.font_size)
     text = temperature_text(weather.temperature, units)
     icon_width = draw.textlength(glyph, font=icon_font)
     width = icon_width + SPACE + draw.textlength(text, font=text_font)

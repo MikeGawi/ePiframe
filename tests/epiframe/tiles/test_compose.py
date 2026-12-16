@@ -11,6 +11,7 @@ from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, TileSource, plugin_sources
 from epiframe.tiles.layout import write_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.theme import ThemeName
 
 PHOTO = Photo("a.jpg", "Local", datetime(2026, 1, 1))
 
@@ -30,6 +31,10 @@ class Config:
             "safe_margin_top": "0",
             "safe_margin_right": "0",
             "safe_margin_bottom": "0",
+            "display_type": "SPI",
+            "epaper_color": "BW",
+            "tile_theme": "light",
+            "language": "en",
         } | values
 
     def get(self, name: str) -> str:
@@ -194,3 +199,22 @@ def test_tile_size_cells() -> None:
     assert [size.cells for size in TileSize] == [(1, 1), (2, 1), (2, 2), (1, 1)]
     assert TileSize.values() == ["small", "wide", "large", "strip"]
     assert Edge.values() == ["left", "top", "right", "bottom"]
+
+
+def test_tiles_get_the_theme_and_the_language(tmp_path: Path) -> None:
+    SEEN.clear()
+    config = Config(tile_theme="dark", language="pl", epaper_color="BW+Red")
+    placements = [Placement("clock", TileSize.SMALL, theme=ThemeName.CLEAR)]
+
+    tiles(tmp_path, placements, config).draw_on(Image.new("RGB", (800, 480)), PHOTO)
+    tiles(tmp_path, [Placement("clock", TileSize.SMALL)], config).draw_on(
+        Image.new("RGB", (800, 480)), PHOTO
+    )
+
+    own, common = SEEN
+    assert (own.theme.name, own.theme.accent, own.language) == (
+        ThemeName.CLEAR,
+        (255, 0, 0),
+        "pl",
+    )
+    assert common.theme.name is ThemeName.DARK

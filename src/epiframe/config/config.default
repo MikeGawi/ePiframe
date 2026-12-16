@@ -47,6 +47,12 @@ drive_subfolders=1
 # Default: metric
 units=metric
 
+# Language of the names of days and months on the tiles (e.g. a calendar):
+# en (English), pl (Polish), de (German), fr (French), es (Spanish), it (Italian),
+# nl (Dutch), pt (Portuguese) or cs (Czech).
+# Default: en
+language=en
+
 # Folder of the downloaded original photo and the converted photo.
 # Default: . (the ePiframe folder)
 photo_convert_path=.
@@ -256,6 +262,12 @@ safe_margin_image=0
 # the WebUI). A multiple of 8, at least 16.
 # Default: empty (about a fifth of the longer side of the display, e.g. 160 at 800x480)
 tile_cell=
+
+# Look of the tiles: light (a white card), dark (a black card) or clear (no card,
+# outlined text on the photo). A tile can have its own on the Tiles page of the
+# WebUI. The colors follow the display (e.g. red on a red e-Paper).
+# Default: light
+tile_theme=light
 
 # Time between photo changes in seconds.
 # Waveshare advises at least 180 seconds between e-Paper refreshes.

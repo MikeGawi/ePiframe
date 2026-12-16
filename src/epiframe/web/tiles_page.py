@@ -22,6 +22,7 @@ from epiframe.tiles.layout import LAYOUT_FILE, read_layout, write_layout
 from epiframe.tiles.model import Edge, Placement, TileSize
 from epiframe.tiles.preview import SAMPLE_WEATHER, preview_png
 from epiframe.tiles.sources import tile_sources
+from epiframe.tiles.theme import ThemeName
 from epiframe.update.pipeline import clean_file
 from epiframe.weather.tile import TILE_KEY
 from epiframe.web.actor import who
@@ -61,6 +62,7 @@ def placements_from(
                     int(form.get(f"column-{key}", "1")) - 1,
                     int(form.get(f"row-{key}", "1")) - 1,
                     Edge(form.get(f"edge-{key}", Edge.LEFT)),
+                    _theme(form.get(f"theme-{key}", "")),
                 )
             )
         except ValueError:
@@ -68,8 +70,14 @@ def placements_from(
     return placements, wrong
 
 
-def _strips(placements: list[Placement]) -> set[Placement]:
-    return {placement for placement in placements if placement.size is TileSize.STRIP}
+def _theme(value: str) -> ThemeName | None:
+    return ThemeName(value) if value else None
+
+
+def _strips(placements: list[Placement]) -> set[tuple[str, Edge]]:
+    """The strips (their edges take a part of the photo; not their themes)."""
+    strips = (one for one in placements if one.size is TileSize.STRIP)
+    return {(strip.source, strip.edge) for strip in strips}
 
 
 def _save(
@@ -126,6 +134,8 @@ def _page(
         weather_key=TILE_KEY,
         sizes=TileSize,
         edges=Edge,
+        themes=ThemeName,
+        theme=frame.config.get("tile_theme"),
     )
 
 
