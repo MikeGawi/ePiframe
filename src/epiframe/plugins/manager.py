@@ -59,6 +59,12 @@ def _older(requires: str, version: str) -> str:
     )
 
 
+def identifier(folder: str) -> str:
+    """A plugin name like ``folder``: without a suffix (``.github``), other
+    characters than letters, digits and ``_`` replaced."""
+    return re.sub(r"\W", "_", folder.split(".", maxsplit=1)[0])
+
+
 class PluginManager:
     """The plugins of ``directory`` (imported as the package ``package``)."""
 
@@ -139,7 +145,7 @@ class PluginManager:
             self._skip(
                 folder,
                 "the name must be a valid Python identifier (letters, digits, _),"
-                f" e.g. rename it to {folder.replace('-', '_')!r}",
+                f" e.g. rename it to {identifier(folder)!r}",
             )
             return None
         try:

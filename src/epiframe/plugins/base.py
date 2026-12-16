@@ -158,7 +158,9 @@ class Plugin:
 
         Entries of the default file that are not listed are plain strings.
         """
-        return [ConfigProperty(ENABLED, PropertyType.BOOLEAN)]
+        # the service starts the service threads (of the enabled plugins) at its start
+        restart = self.implements("service_thread")
+        return [ConfigProperty(ENABLED, PropertyType.BOOLEAN, reset_needed=restart)]
 
     @property
     def enabled(self) -> bool:

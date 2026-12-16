@@ -104,6 +104,7 @@ def test_broken_plugins_are_skipped(
         "failing", source="from epiframe.plugins.base import Plugin\n"
     )  # no name
     write_plugin("bad-name")
+    write_plugin("clone_ePiframe.github")
 
     plugins = manager(plugins_dir)
 
@@ -116,6 +117,7 @@ def test_broken_plugins_are_skipped(
         in caplog.text
     )
     assert "rename it to 'bad_name'" in caplog.text
+    assert "rename it to 'clone_ePiframe'" in caplog.text
     assert set(plugins.not_loaded) == {
         "syntax",
         "old_api",
@@ -123,6 +125,7 @@ def test_broken_plugins_are_skipped(
         "wrong_class",
         "failing",
         "bad-name",
+        "clone_ePiframe.github",
     }
     assert "TypeError" in plugins.not_loaded["wrong_class"]
 
