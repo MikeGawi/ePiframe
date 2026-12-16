@@ -83,7 +83,7 @@ def test_plugin_source_and_postprocessing(frame: Frame) -> None:
     assert report["photo"] == str(photo.resolve())
     assert report["size"] == [800, 480]
     assert report["horizontal"] is True
-    assert Path(report["path"]).name == "photo.bmp"
+    assert Path(report["path"]).name == "new_photo.bmp"
     order = (frame.directory / "plugins" / "order.cfg").read_text().split()
     assert order == ["plugins.old_plugin", "plugins.smoke_source"]
 
