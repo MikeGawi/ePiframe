@@ -224,6 +224,12 @@ Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
 * `network.py`: sessions with time limits and retries, `get_json` / `fetch_json` with `DataCache` (ETag, the last
   data offline), `redact` and `SecretFilter` (on the loggers of the plugins and urllib3).
 * `google.py`: the service account key of Google Drive shared with the plugins, an OAuth client file recognized.
+* `catalog.py`: the plugin catalog (`catalog/plugins.json` of `ePiframe_plugin`), kept in the data folder for offline
+  use; `installer.py`: installs the ZIP archive of a catalog plugin's GitHub repository (checked: one top folder, no
+  paths out of it, no links, sizes, `_plugin.py` and its `requires` read with `ast`), prepared in `.installer` of the
+  plugins folder and swapped in by a rename; an update keeps `config.cfg` and the data files; `.git` folders are
+  refused. The WebUI page is `web/installer_page.py` (*Plugins* → *Install*); packages of `requirements.txt` stay
+  with `install.sh --plugins` / `dpkg-reconfigure` (root).
 * `testing.py`: the pytest plugin for the tests of plugins (`pytest_plugins = ["epiframe.plugins.testing"]`): the
   plugin repository bound as its package (`epiframe_plugin` in `pyproject.toml`), `make_plugin`, `make_photo`,
   `make_tile`, `global_config`, the problems file of the test, `check_plugin` (the generic checks). The plugins run it

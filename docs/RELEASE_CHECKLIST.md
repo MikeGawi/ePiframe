@@ -193,6 +193,9 @@ HDMI:
       keep details with `contrast=0`
 - [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
       display and the whole change; the log has the `Times:` line of each change
+- [ ] Plugin installer (*Plugins* → *Install*): install the Calendar plugin, restart, its settings page; *Update*
+      keeps its `config.cfg` and its cache; *Remove* deletes the folder; offline the kept list with a warning; a
+      `git clone` of a plugin shows "A git checkout" (DEB and install.sh)
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
       (DEB: `dpkg-reconfigure epiframe`), its settings page, its effect on the photo, after a service restart
 - [ ] The service survives a reboot (`sudo reboot`: it starts, the next photo changes on time) and a power cut
