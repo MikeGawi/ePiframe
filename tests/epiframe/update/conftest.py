@@ -70,6 +70,7 @@ def plugins() -> MagicMock:
     mock.with_hook.return_value = []
     mock.enabled.return_value = []
     mock.source_of.return_value = None
+    mock.directory = Path("plugins")  # in the working directory of the test
     return mock
 
 

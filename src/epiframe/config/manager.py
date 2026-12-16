@@ -27,6 +27,7 @@ from epiframe.processing.orientation import (
     check_safe_margins,
 )
 from epiframe.sources.local import create_directory
+from epiframe.tiles import grid
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
 from epiframe.web.extensions import Level
@@ -153,6 +154,7 @@ def _display_settings() -> list[ConfigProperty]:
             for name in SAFE_MARGIN_ENTRIES
         ),
         ConfigProperty("safe_margin_image", BOOLEAN),
+        ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("change_times", not_empty=False, check=rhythm.parse_times),
         ConfigProperty("interval_mult", BOOLEAN),

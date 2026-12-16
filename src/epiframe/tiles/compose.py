@@ -1,0 +1,124 @@
+"""Draws the tiles of the layout on the converted photo.
+
+The photo is turned upright, each tile source draws its tile on its part of it
+(RGB), and the photo goes back to the stored orientation and the colors of the
+converted file (a black and white or a palette BMP keeps its colors: no new
+dithering). A tile that fails is logged and left out; the photo is shown anyway.
+"""
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from PIL import Image
+
+from epiframe.core.logs import get_logger
+from epiframe.photos.model import Photo
+from epiframe.processing.orientation import Orientation, SafeMargins
+from epiframe.tiles.grid import Box, Grid, Settings, problems, valid
+from epiframe.tiles.layout import LAYOUT_FILE, read_layout
+from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+
+if TYPE_CHECKING:
+    from epiframe.plugins.base import Plugin
+
+log = get_logger("tiles")
+
+
+@dataclass(frozen=True)
+class TileSource:
+    """Something that draws a tile: a plugin (``key`` = its folder)."""
+
+    key: str
+    name: str
+    sizes: list[TileSize]
+    draw: Callable[[Tile], None]
+
+
+def plugin_sources(plugins: Iterable["Plugin"]) -> list[TileSource]:
+    """The tile sources of the enabled plugins that draw tiles."""
+    sources = []
+    for plugin in plugins:
+        try:
+            sizes = [TileSize(size) for size in plugin.tile_sizes()]
+        except Exception as error:
+            log.error(f"Plugin {plugin.name} has wrong tile sizes: {error!r}")
+            continue
+        if sizes:
+            sources.append(
+                TileSource(plugin.folder, plugin.name, sizes, plugin.draw_tile)
+            )
+    return sources
+
+
+class FrameTiles:
+    """The tiles of the frame of ``config`` from the layout in ``folder``."""
+
+    def __init__(
+        self, config: Settings, sources: list[TileSource], folder: Path
+    ) -> None:
+        self.grid = Grid.from_config(config)
+        self.orientation = Orientation.from_config(config)
+        self.sources = {source.key: source for source in sources}
+        self.layout = read_layout(folder / LAYOUT_FILE)
+        sizes = {key: source.sizes for key, source in self.sources.items()}
+        names = {key: source.name for key, source in self.sources.items()}
+        self.problems = problems(self.grid, self.layout, sizes, names)
+        self.placements = valid(self.grid, self.layout, sizes)
+
+    def reserved(self) -> SafeMargins:
+        """The edges of the display the strips take from the photo."""
+        return self.grid.reserved(self.placements)
+
+    def draw(self, path: Path, photo: Photo | None) -> None:
+        """Draw the tiles on the converted photo file ``path`` (in place)."""
+        for problem in self.problems:
+            log.warning(f"Tile left out: {problem}")
+        if not self.placements:
+            return
+        with Image.open(path) as stored:
+            mode = stored.mode
+            palette = stored.copy() if mode == "P" else None
+            image = self.orientation.upright(stored).convert("RGB")
+        self.draw_on(image, photo)
+        self.orientation.stored(_in_mode(image, mode, palette)).save(path)
+
+    def draw_on(self, image: Image.Image, photo: Photo | None) -> None:
+        """Draw the tiles on the upright RGB ``image``."""
+        for placement in self.placements:
+            source = self.sources[placement.source]
+            _draw(image, self.grid.box(placement), placement, source, photo)
+
+
+def _draw(
+    image: Image.Image,
+    box: Box,
+    placement: Placement,
+    source: TileSource,
+    photo: Photo | None,
+) -> None:
+    strip = placement.size is TileSize.STRIP
+    edge: Edge | None = placement.edge if strip else None
+    tile = Tile(image.crop(box), placement.size, edge, photo)
+    try:
+        source.draw(tile)
+    except Exception as error:
+        log.error(f"Tile of {source.name} failed: {error!r}")
+        return
+    size = (box[2] - box[0], box[3] - box[1])
+    if tile.image.size != size:
+        log.error(
+            f"Tile of {source.name} left out: it is {tile.image.size}, not {size}"
+        )
+        return
+    image.paste(tile.image.convert("RGB"), box[:2])
+
+
+def _in_mode(image: Image.Image, mode: str, palette: Image.Image | None) -> Image.Image:
+    """``image`` in the colors of the converted file, without dithering."""
+    if palette is not None:
+        return image.quantize(palette=palette, dither=Image.Dither.NONE)
+    if mode == "RGB":
+        return image
+    return image.convert(mode, dither=Image.Dither.NONE)

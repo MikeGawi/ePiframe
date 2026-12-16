@@ -3,7 +3,9 @@
 The conversion: plugins' ``preprocess_photo`` (on a copy of the original, turned
 upright for them) and ImageMagick (turns the photo upright itself) make the clean
 converted photo (``clean_`` + ``photo_convert_filename``); the overlays are put
-on a copy of it: plugins' ``postprocess_photo`` and the weather stamp. A changed
+on a copy of it: plugins' ``postprocess_photo``, the tiles and the weather stamp.
+The strips of tiles take their edges from the photo (it is fitted into the rest).
+A changed
 overlay needs only a new composition (:meth:`Pipeline.compose`), not a new
 conversion. The original file is never changed.
 The photo is shown through the :class:`~epiframe.display.controller.DisplayController`
@@ -27,6 +29,7 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.compose import FrameTiles, plugin_sources
 from epiframe.update import UpdateError
 from epiframe.weather.openweather import fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
@@ -105,6 +108,7 @@ class Pipeline:
         shutil.copyfile(clean, new)
         try:
             self._plugins("postprocess_photo", new, photo)
+            self._tiles(new, photo)
             if bool(self.config.getint("show_weather")):
                 self._weather(new)
             new.replace(target)
@@ -143,7 +147,9 @@ class Pipeline:
             self.magick.convert(
                 str(source),
                 str(target),
-                ConvertSettings.from_config(self.config, self.hdmi),
+                ConvertSettings.from_config(
+                    self.config, self.hdmi, self.tiles().reserved()
+                ),
                 Thumbnails.from_config(self.config) if thumbnails else None,
             )
         except ImageMagickError as error:
@@ -168,6 +174,19 @@ class Pipeline:
             log.info(f"{verb} photo by plugin '{plugin.name}'...")
             getattr(plugin, hook)(self._photo_file(path, photo))
             log.info("Success!")
+
+    def tiles(self) -> FrameTiles:
+        """The tiles of the layout (``tiles.cfg`` in the plugins folder)."""
+        sources = plugin_sources(self.plugins.with_hook("draw_tile"))
+        return FrameTiles(self.config, sources, self.plugins.directory)
+
+    def _tiles(self, path: Path, photo: Photo | None) -> None:
+        tiles = self.tiles()
+        if not (tiles.placements or tiles.problems):
+            return
+        log.info("Drawing the tiles...")
+        tiles.draw(path, photo)
+        log.info("Success!")
 
     def _weather(self, target: Path) -> None:
         # the stamp is optional: any failure is logged, the photo is shown anyway
