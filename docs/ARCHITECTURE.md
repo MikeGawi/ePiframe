@@ -51,7 +51,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 
 | Thread | What it does |
 |---|---|
-| `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). Temporary content (a message, an image from an address; `temporary.json`, drawn by `prepare --temporary` next to the converted photo) holds the scheduled changes and the overlays until its end, then the same photo is shown again with fresh overlays ([`temporary/`](../src/epiframe/temporary/)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
+| `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). Temporary content (a message, an image from an address, a picture of a plugin; `temporary.json`, drawn by `prepare --temporary` next to the converted photo) holds the scheduled changes and the overlays until its end, then the same photo is shown again with fresh overlays ([`temporary/`](../src/epiframe/temporary/)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
 | `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
@@ -235,7 +235,13 @@ Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
   `make_tile`, `global_config`, the problems file of the test, `check_plugin` (the generic checks). The plugins run it
   in the shared workflow of `ePiframe_plugin` (`plugin-ci.yml`).
 * `oauth.py`: the OAuth 2 login with PKCE by a pasted address (no server on the frame), the tokens in
-  `oauth_token.json` of the plugin folder (mode 600), refreshed when they expire.
+  `oauth_token.json` of the plugin folder (mode 600), refreshed when they expire; with the time of the login, so a
+  service whose logins end (`Provider.login_days`, Spotify: 180) gives `login_ends()` and the *Login* tab shows it.
+
+A plugin shows a picture instead of the photo with the temporary content of the core: `frame.show_temporary(Content(
+Kind.IMAGE, until, image=..., owner=<folder>))` from its service thread, `frame.extend_temporary(<folder>, until)`
+moves the end without drawing it again (only its own content, still shown: not a message of a user, not after
+*Resume*). Used by `spotify_ePiframe`.
 
 A plugin's `requires` (e.g. `"2.4"`) is checked before the plugin is created: an older ePiframe skips it
 (`PluginManager.not_loaded`, shown on the *Plugins* page).

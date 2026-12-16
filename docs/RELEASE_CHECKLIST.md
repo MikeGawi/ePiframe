@@ -193,6 +193,11 @@ HDMI:
       keep details with `contrast=0`
 - [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
       display and the whole change; the log has the `Times:` line of each change
+- [ ] Spotify plugin (`spotify_ePiframe`, an app in the Spotify Developer Dashboard with a Premium owner): the *Login*
+      tab (paste the `127.0.0.1` address), `mode=screen` on HDMI and on e-Paper (`play_seconds`, `cover_interval`,
+      back to the same photo `pause_minutes` after the music, a `/message` isn't covered, `/resume` ends the cover
+      until the next song), a speaker in `devices` vs. the phone, `mode=tile` with "Nothing playing", off hours
+      (nothing), the login end shown on the *Login* tab
 - [ ] Plugin installer (*Plugins* → *Install*): install the Calendar plugin, restart, its settings page; *Update*
       keeps its `config.cfg` and its cache; *Remove* deletes the folder; offline the kept list with a warning; a
       `git clone` of a plugin shows "A git checkout" (DEB and install.sh)
