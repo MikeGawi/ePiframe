@@ -40,7 +40,7 @@ POLL = 2  # seconds between two looks at the state of the frame
 KEEPALIVE = 60
 RECONNECT_MAX = 120  # seconds between two attempts to connect, at most
 STOP_WAIT = 2  # seconds for the last message
-ARGUMENT_LIMIT = 100  # characters
+ARGUMENT_LIMIT = 2000  # characters: an address of an image may be long
 QOS = 1  # delivered at least once
 
 log = get_logger("mqtt")

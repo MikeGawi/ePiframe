@@ -1,12 +1,16 @@
 import re
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
 
+from epiframe.config import paths
 from epiframe.processing.imagemagick import ImageMagickError
+from epiframe.processing.orientation import SafeMargins
+from epiframe.temporary.model import Content, ContentFile, Kind, Layout
 from epiframe.update import UpdateError
 from epiframe.update.commands import FileCommands
 from epiframe.update.pipeline import Pipeline
@@ -184,3 +188,56 @@ def test_overlays(make_commands: MakeCommands, magick: MagicMock) -> None:
 def test_calibrate_without_visible_area(make_commands: MakeCommands) -> None:
     with pytest.raises(UpdateError, match="No calibration pattern: the safe margins"):
         make_commands(image_width="100", safe_margin_left="100").calibrate()
+
+
+# --------------------------------------------------------- temporary content
+
+UNTIL = datetime(2030, 1, 1).astimezone()
+
+
+def keep(content: Content) -> None:
+    ContentFile(paths.TEMPORARY_FILE).save(content)
+
+
+def test_temporary_without_content(make_commands: MakeCommands) -> None:
+    with pytest.raises(UpdateError, match="No temporary content to show"):
+        make_commands().temporary()
+
+
+def test_temporary_image(
+    make_commands: MakeCommands, magick: MagicMock, tmp_path: Path
+) -> None:
+    image = add_photo(tmp_path, "temporary_original.jpg")
+    keep(Content(Kind.IMAGE, UNTIL, image=str(image)))
+
+    make_commands().temporary()
+
+    assert Path("temporary_photo.bmp").read_bytes() == image.read_bytes()
+    settings = magick.convert.call_args.args[2]
+    assert magick.convert.call_args.args[3] is None  # no thumbnails
+    assert settings.margins == SafeMargins()  # the whole display, no strips
+    assert not Path("photo.bmp").exists()  # the photo stays
+
+
+@pytest.mark.parametrize("clean", [True, False])
+def test_temporary_message(make_commands: MakeCommands, clean: bool) -> None:
+    commands = make_commands(image_width="100", image_height="60")
+    base = commands.pipeline.clean if clean else commands.pipeline.target
+    Image.new("1", (100, 60), 1).save(base)
+    keep(Content(Kind.MESSAGE, UNTIL, "Hi", Layout.SCREEN))
+
+    commands.temporary()
+
+    with Image.open("temporary_photo.bmp") as picture:
+        assert picture.mode == "1"
+        assert picture.size == (100, 60)
+        assert picture.convert("L").getextrema() == (0, 255)
+    with Image.open(base) as photo:
+        assert photo.convert("L").getextrema() == (255, 255)  # untouched
+
+
+def test_temporary_message_without_a_photo(make_commands: MakeCommands) -> None:
+    keep(Content(Kind.MESSAGE, UNTIL, "Hi"))
+
+    with pytest.raises(UpdateError, match=re.escape("No file: photo.bmp!")):
+        make_commands().temporary()

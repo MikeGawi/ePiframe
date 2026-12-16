@@ -64,6 +64,7 @@ def test_control(make_mqtt_frame: MakeFrame) -> None:
         "button/longer",
         "switch/hold",
         "button/clean",
+        "text/message",
     ]
 
 
@@ -80,6 +81,7 @@ def test_admin_with_hdmi_and_the_photo(make_mqtt_frame: MakeFrame) -> None:
         "button/restart",
         "button/reboot",
         "button/poweroff",
+        "text/message",
         "number/interval",
         "image/photo",
     ]
@@ -203,3 +205,21 @@ def test_commands_of_plugins(
     command = Command(name, "", Level.CONTROL, lambda _: "OK", button=button)
 
     assert names(Commands([command]), make_mqtt_frame()) == expected
+
+
+def test_message_and_image(make_mqtt_frame: MakeFrame) -> None:
+    frame = make_mqtt_frame()
+
+    assert entities(frame)["text/message"] | {"device": None, "origin": None} == {
+        "unique_id": "epiframe_abc_message",
+        "name": "Message",
+        "command_topic": "epiframe/abc/command/message",
+        "max": 255,
+        "icon": "mdi:message-text",
+        "availability_topic": "epiframe/abc/availability",
+        "device": None,
+        "origin": None,
+    }
+    # an automation sends the address of the image: no entity
+    assert "image" in names(frame.commands, frame)
+    assert not [key for key in entities(frame) if key.endswith("/image")]

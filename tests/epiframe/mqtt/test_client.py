@@ -353,9 +353,9 @@ def test_long_argument_is_cut(make_client: MakeClient) -> None:
         argument=client.commands["longer"].argument,
     )
 
-    run_command(client, "longer", b"1\n2 " + b"3" * 200)
+    run_command(client, "longer", b"1\n2 " + b"3" * 2100)
 
-    run.assert_called_once_with("1 2 " + "3" * 96)
+    run.assert_called_once_with("1 2 " + "3" * 1996)
 
 
 def test_error_of_a_command(

@@ -53,6 +53,8 @@ def test_tools_buttons(client: FlaskClient) -> None:
     assert 'id="clean"' in page
     assert '<option value="3h">3 hours</option>' in page  # of the hold
     assert page.count('type="number"') == 1  # of longer
+    assert page.count('type="text"') == 1  # of the message
+    assert 'placeholder="What should the frame show?"' in page
     assert 'hx-get="/api/action=restart"' in page
     assert "hx-confirm=\"Are you sure you want to run 'Reboot'?\"" in page
     assert 'data-done="Power Off: requested."' in page

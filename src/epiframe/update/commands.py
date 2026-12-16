@@ -1,13 +1,17 @@
 """Commands working on single photo files: ``test-convert``, ``test-display``,
-``redisplay``, ``convert``, ``prepare --calibrate`` and ``prepare --overlays``."""
+``redisplay``, ``convert``, ``prepare --calibrate``, ``prepare --overlays`` and
+``prepare --temporary``."""
 
 import shutil
 import tempfile
 from pathlib import Path
 
+from epiframe.config import paths
 from epiframe.display.calibration import calibration_image, save_calibration
 from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
 from epiframe.processing.orientation import Orientation, SafeMargins
+from epiframe.temporary.message import message_picture
+from epiframe.temporary.model import ContentFile, Kind, picture_file
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Originals
 from epiframe.update.pipeline import Pipeline
@@ -54,6 +58,23 @@ class FileCommands:
         if not clean.is_file():  # a calibration pattern, convert=0
             raise UpdateError(f"No converted photo to put the overlays on: {clean}!")
         self.pipeline.compose(clean, self.pipeline.target, None)
+
+    def temporary(self) -> None:
+        """Make the picture of the temporary content (a message on the clean
+        converted photo, or the downloaded image converted for the whole
+        display); the service shows it."""
+        content = ContentFile(paths.TEMPORARY_FILE).read()
+        if content is None:
+            raise UpdateError("No temporary content to show!")
+        target = picture_file(self.pipeline.target)
+        if content.kind is Kind.IMAGE:
+            self.pipeline.convert_plain(existing(Path(content.image)), target)
+            return
+        clean = self.pipeline.clean
+        base = clean if clean.is_file() else existing(self.pipeline.target)
+        message_picture(
+            base, target, content.text, content.layout, self.pipeline.config
+        )
 
     def test_display(self, file: Path | None = None) -> None:
         """Show ``file`` (default: the converted photo) on the display."""

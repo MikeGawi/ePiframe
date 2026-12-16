@@ -1,12 +1,13 @@
 import json
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests_mock
 from flask.testing import FlaskClient
 from PIL import Image
 
@@ -16,6 +17,7 @@ from epiframe.core.system import Memory, Usage
 from epiframe.photos.index import PhotoIndex
 from epiframe.service import unclean
 from epiframe.service.frame import Frame, Trigger
+from epiframe.service.temporary_commands import OFF_HOURS
 from epiframe.sources.local import (
     FOLDER_KEY,
     LOCAL_SOURCE,
@@ -24,6 +26,8 @@ from epiframe.sources.local import (
     SETTINGS_KEY,
 )
 from epiframe.stats.store import MetricsStore
+from epiframe.temporary.model import Kind as ContentKind
+from epiframe.temporary.model import Layout
 from epiframe.version import VERSION
 from epiframe.web.endpoints import BUSY_ERROR, ImageQuery, image_file
 from tests.epiframe.web.conftest import Checker, MakeWeb
@@ -402,6 +406,8 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "reboot",
         "poweroff",
         "storage",
+        "message",
+        "image",
         "weather",
         "filter",
         "interval",
@@ -459,3 +465,106 @@ def test_display_power_wrong(client: FlaskClient, hdmi: MagicMock) -> None:
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
     hdmi.set.assert_not_called()
+
+
+# --------------------------------------------------------- temporary content
+
+
+@pytest.fixture
+def working(frame: Frame) -> Frame:
+    frame.working = lambda now=None: True  # type: ignore[method-assign]
+    return frame
+
+
+def test_show_message(
+    client: FlaskClient, working: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    started = datetime.now().astimezone()
+
+    response = client.get("/api/show_message?text=Dinner&time=30m&layout=strip")
+
+    assert check(response, "/api/show_message") == {"status": "OK"}
+    assert triggers == [Trigger.TEMPORARY]
+    content = working.temporary
+    assert content is not None
+    assert (content.kind, content.text, content.layout) == (
+        ContentKind.MESSAGE,
+        "Dinner",
+        Layout.STRIP,
+    )
+    assert started + timedelta(minutes=29) < content.until
+    assert content.until <= datetime.now().astimezone() + timedelta(minutes=30)
+
+
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("text=", "Missing parameter 'text'"),
+        ("text=Hi&time=soon", "Wrong time 'soon': use e.g. 30m, 2h, 1d or 18:00"),
+        ("text=Hi&layout=box", "Wrong layout 'box', expected screen or strip"),
+        ("text=" + "x" * 201, "The message is longer than 200 characters"),
+    ],
+)
+@pytest.mark.usefixtures("working")
+def test_show_message_wrong(
+    client: FlaskClient, triggers: list[Trigger], check: Checker, query: str, error: str
+) -> None:
+    response = client.get(f"/api/show_message?{query}")
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert check(response, "/api/show_message") == {"error": error}
+    assert triggers == []
+
+
+def test_show_message_off_hours(
+    client: FlaskClient,
+    frame: Frame,
+    check: Checker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame.working = lambda now=None: False  # type: ignore[method-assign]
+    monkeypatch.setattr(Frame, "triggers_enabled", property(lambda self: False))
+
+    response = client.get("/api/show_message?text=Dinner")
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert check(response, "/api/show_message") == {"error": OFF_HOURS}
+
+
+IMAGE_URL = "http://ha.local:8123/local/doorbell.jpg"
+
+
+def test_show_image(
+    client: FlaskClient, working: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    data = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(data, "PNG")
+    with requests_mock.Mocker() as web:
+        web.get(IMAGE_URL, content=data.getvalue())
+        response = client.get(f"/api/show_image?url={IMAGE_URL}&time=2m")
+
+    assert check(response, "/api/show_image") == {"status": "OK"}
+    assert triggers == [Trigger.TEMPORARY]
+    content = working.temporary
+    assert content is not None
+    assert content.kind is ContentKind.IMAGE
+    assert Path(content.image).read_bytes() == data.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("url=", "Missing parameter 'url'"),
+        ("url=file:///etc/passwd", "Not an http or https address: file:///etc/passwd"),
+        (f"url={IMAGE_URL}&time=x", "Wrong time 'x': use e.g. 30m, 2h, 1d or 18:00"),
+    ],
+)
+@pytest.mark.usefixtures("working")
+def test_show_image_wrong(
+    client: FlaskClient, triggers: list[Trigger], check: Checker, query: str, error: str
+) -> None:
+    response = client.get(f"/api/show_image?{query}")
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert check(response, "/api/show_image") == {"error": error}
+    assert triggers == []

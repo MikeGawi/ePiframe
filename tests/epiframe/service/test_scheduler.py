@@ -21,9 +21,13 @@ from epiframe.service.scheduler import (
     SLEEP_NOTICE_EVERY,
     SLEEPING,
     STARTING,
+    TEMPORARY,
+    TEMPORARY_ENDED,
+    TEMPORARY_OFF_HOURS,
     TRIGGERED,
     PhotoScheduler,
 )
+from epiframe.temporary.model import Content, Kind
 from tests.epiframe.service.conftest import MakeFrame
 
 HDMI = {"display_type": "HDMI", "control_display_power": "1"}
@@ -684,3 +688,175 @@ def test_check_wakes_the_scheduler_once(make_scheduler: MakeScheduler) -> None:
     assert scheduler._asked() is True
     scheduler.wait(None)
     assert scheduler._asked() is False
+
+
+# --------------------------------------------------------- temporary content
+
+
+def with_message(scheduler: PhotoScheduler, until: datetime) -> Content:
+    content = Content(Kind.MESSAGE, until, "Dinner")
+    scheduler.frame.temporary_file.save(content)
+    return content
+
+
+def test_temporary_content_is_shown(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.frame.timetable.changed = NOW
+    content = with_message(scheduler, NOW + timedelta(hours=1))
+
+    scheduler.task(Trigger.TEMPORARY, now=NOW)
+
+    assert starts == [("prepare", "--temporary")]
+    assert scheduler.frame.timetable.changed == NOW  # the photo keeps its time
+    assert scheduler.frame.temporary == content
+    assert TEMPORARY.format("message", "2026-12-09 13:00") in messages(caplog)
+    hdmi(scheduler.frame).set.assert_called_with(True)
+
+
+def test_temporary_content_that_fails(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler()
+    with_message(scheduler, NOW + timedelta(hours=1))
+    starts.shown = False
+
+    scheduler.task(Trigger.TEMPORARY, now=NOW)
+
+    assert scheduler.frame.temporary is None  # the photo stays
+
+
+@pytest.mark.parametrize("until", [None, NOW])
+def test_no_temporary_content_to_show(
+    make_scheduler: MakeScheduler, starts: Starts, until: datetime | None
+) -> None:
+    scheduler = make_scheduler()
+    if until:
+        with_message(scheduler, until)  # ended
+
+    scheduler.task(Trigger.TEMPORARY, now=NOW)
+
+    assert starts == []
+
+
+def test_temporary_content_off_hours(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(working=False, allow_triggers="0")
+    with_message(scheduler, NOW + timedelta(hours=1))
+
+    scheduler.task(Trigger.TEMPORARY, now=NOW)
+
+    assert starts == []
+    assert scheduler.frame.temporary is None
+    assert TEMPORARY_OFF_HOURS.format("message") in messages(caplog)
+
+
+def test_temporary_content_off_hours_stays_on(
+    make_scheduler: MakeScheduler, starts: Starts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduler = make_scheduler(working=False, allow_triggers="1")
+    clock = MagicMock(return_value=1000.0)
+    monkeypatch.setattr("epiframe.service.scheduler.time.monotonic", clock)
+    with_message(scheduler, NOW + timedelta(minutes=10))
+    power = hdmi(scheduler.frame).set
+
+    scheduler.task(Trigger.TEMPORARY, now=NOW)
+    clock.return_value += 599
+    scheduler.task(now=NOW + timedelta(seconds=599))
+
+    assert starts == [("prepare", "--temporary")]
+    power.assert_called_once_with(True)
+    clock.return_value += 1
+    scheduler.task(now=NOW + timedelta(seconds=599))  # its screen time is over
+    power.assert_called_with(False)
+
+
+def test_photo_changes_wait_for_the_temporary_content(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.frame.timetable.changed = NOW - timedelta(hours=1)  # due
+    with_message(scheduler, NOW + timedelta(hours=1))
+
+    scheduler.task(now=NOW)
+    scheduler.task(Trigger.OVERLAYS, now=NOW)
+
+    assert starts == []
+    assert scheduler.pause(NOW) == CHECK
+    assert scheduler.pause(NOW + timedelta(minutes=59, seconds=50)) == 10
+
+
+def test_photo_asked_for_ends_the_temporary_content(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler()
+    with_message(scheduler, NOW + timedelta(hours=1))
+
+    scheduler.task(Trigger.NEXT_PHOTO, now=NOW)
+
+    assert starts == [("prepare",)]
+    assert scheduler.frame.temporary is None
+
+
+def test_the_photo_comes_back(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(slide_interval="3600")
+    scheduler.frame.timetable.changed = NOW - timedelta(minutes=30)
+    scheduler.frame.clean_photo = lambda: True  # type: ignore[method-assign]
+    with_message(scheduler, NOW)
+
+    scheduler.task(now=NOW)
+
+    assert starts == [("prepare", "--overlays")]
+    assert scheduler.frame.temporary is None
+    assert scheduler.frame.timetable.changed == NOW - timedelta(minutes=30)
+    assert TEMPORARY_ENDED.format("message") in messages(caplog)
+    assert scheduler.pause(NOW) == CHECK  # the photo's time again
+
+
+@pytest.mark.parametrize(("clean", "shown"), [(False, True), (True, False)])
+def test_the_photo_comes_back_without_new_overlays(
+    make_scheduler: MakeScheduler,
+    starts: Starts,
+    cares: MagicMock,
+    clean: bool,
+    shown: bool,
+) -> None:
+    scheduler = make_scheduler(slide_interval="3600")
+    scheduler.frame.timetable.changed = NOW
+    scheduler.frame.clean_photo = lambda: clean  # type: ignore[method-assign]
+    starts.shown = shown
+    with_message(scheduler, NOW)
+
+    scheduler.task(now=NOW)
+
+    cares.assert_called_once_with(Care.SHOW)
+
+
+def test_the_next_photo_when_its_time_has_passed(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.frame.timetable.changed = NOW - timedelta(hours=1)
+    with_message(scheduler, NOW)
+
+    scheduler.task(now=NOW)
+
+    assert starts == [("prepare",)]
+    assert scheduler.frame.temporary is None
+
+
+def test_the_photo_comes_back_in_the_off_hours(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(working=False, slide_interval="300")
+    scheduler.frame.timetable.changed = NOW - timedelta(hours=1)  # due
+    scheduler.frame.clean_photo = lambda: True  # type: ignore[method-assign]
+    with_message(scheduler, NOW)
+
+    scheduler.task(now=NOW)
+
+    assert starts == [("prepare", "--overlays")]  # not a new photo at night

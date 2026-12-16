@@ -1,6 +1,7 @@
 """The REST API of ePiframe (``/api/...``); the WebUI pages use it too."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,12 @@ from epiframe.service.commands import (
     run_by,
 )
 from epiframe.service.frame import Frame
+from epiframe.service.temporary_commands import (
+    layout_of,
+    show_image,
+    show_message,
+    until_of,
+)
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
 from epiframe.version import VERSION
@@ -221,10 +228,10 @@ def run_action(name: str, argument: str = "") -> None:
         raise refused_error(refused) from refused
 
 
-def refused_error(refused: Refused) -> ApiError:
+def refused_error(refused: Refused, parameter: str = "argument") -> ApiError:
     """400 for a missing or wrong argument, 409 when the frame can't run it now."""
     if isinstance(refused, MissingArgument):
-        return ApiError("Missing parameter 'argument'")
+        return ApiError(f"Missing parameter {parameter!r}")
     if isinstance(refused, InvalidArgument):
         return ApiError(refused.message)
     return ApiError(refused.message, CONFLICT)
@@ -329,6 +336,85 @@ def display_power(path: PowerPath) -> Done:
     return DONE
 
 
+# ------------------------------------------------------------ temporary content
+
+TIME_DOC = (
+    "How long: 30m, 2h, 1d, or until a time, e.g. 18:00; empty: {} minutes (setting)"
+)
+
+
+@dataclass(frozen=True)
+class MessageQuery:
+    text: str = field(
+        metadata=doc("The message, at most 200 characters (emoji are left out)")
+    )
+    time: str = field(default="", metadata=doc(TIME_DOC.format("message_minutes")))
+    layout: str = field(
+        default="",
+        metadata=doc(
+            "screen (the whole display) or strip (at the bottom of the photo);"
+            " empty: message_layout (setting)"
+        ),
+    )
+
+
+@api(
+    "Show message",
+    description="Shows the text on the frame instead of the photo for a time; the"
+    " scheduled photo changes wait, then the same photo comes back. resume or next"
+    " ends it earlier. Refused (409) out of the working hours when allow_triggers"
+    " is off.",
+    query=MessageQuery,
+    response=Done,
+    errors=(BAD_REQUEST, CONFLICT),
+    level=Level.CONTROL,
+    changes=True,
+)
+def show_message_endpoint(query: MessageQuery) -> Done:
+    now = datetime.now().astimezone()
+    audit(who(), f"message {query.text!r}")
+    try:
+        until = until_of(query.time, now)
+        show_message(context().frame, query.text, until, layout_of(query.layout))
+    except Refused as refused:
+        raise refused_error(refused, "text") from refused
+    return DONE
+
+
+@dataclass(frozen=True)
+class ImageAddressQuery:
+    url: str = field(
+        metadata=doc(
+            "The http(s) address of a JPEG, PNG, GIF, WebP or BMP image (at most"
+            " 10 MB, downloaded within 15 s), e.g. a camera snapshot"
+        )
+    )
+    time: str = field(default="", metadata=doc(TIME_DOC.format("image_minutes")))
+
+
+@api(
+    "Show image",
+    description="Downloads the image and shows it on the whole frame instead of"
+    " the photo for a time; the scheduled photo changes wait, then the same photo"
+    " comes back. resume or next ends it earlier. 400 when the image can't be"
+    " downloaded or isn't one; 409 out of the working hours when allow_triggers"
+    " is off.",
+    query=ImageAddressQuery,
+    response=Done,
+    errors=(BAD_REQUEST, CONFLICT),
+    level=Level.CONTROL,
+    changes=True,
+)
+def show_image_endpoint(query: ImageAddressQuery) -> Done:
+    now = datetime.now().astimezone()
+    audit(who(), f"image {query.url!r}")
+    try:
+        show_image(context().frame, query.url, until_of(query.time, now))
+    except Refused as refused:
+        raise refused_error(refused, "url") from refused
+    return DONE
+
+
 # ------------------------------------------------------------------ the document
 
 
@@ -354,6 +440,8 @@ ROUTES = (
     Route("/api/get_commands", get_commands),
     Route("/api/display_power=", display_power_state),
     Route("/api/display_power=<power>", display_power),
+    Route("/api/show_message", show_message_endpoint),
+    Route("/api/show_image", show_image_endpoint),
     *settings_endpoints.ROUTES,
     Route("/api/openapi.json", openapi),
 )
