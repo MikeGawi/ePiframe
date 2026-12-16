@@ -11,8 +11,8 @@
 - the changes wait until the overlays may be put on the photo
   (:attr:`~epiframe.service.frame.Trigger.OVERLAYS`): within the working hours,
   not during a photo change, on e-Paper ``overlay_interval`` minutes after the
-  last refresh of the panel and only if the next photo change doesn't come
-  sooner (it shows the changes too). All changes go in one refresh.
+  last refresh of the panel and not when the next photo change comes within
+  :data:`SOON` (it shows the changes too). All changes go in one refresh.
 """
 
 import threading
@@ -28,6 +28,7 @@ from epiframe.update.pipeline import clean_file
 CHECK = 30  # seconds between two looks
 PHOTO = "photo_convert_filename"
 MINUTE = 60  # seconds
+SOON = timedelta(minutes=2)  # a photo change so near shows the changes itself
 
 log = get_logger("service")
 
@@ -156,12 +157,12 @@ class OverlayRefresh:
         return frame.working(now) and not frame.busy
 
     def _rested(self, now: datetime) -> bool:
-        """Whether the panel may be refreshed: the gap since the last refresh and
-        before the next photo change."""
+        """Whether the panel may be refreshed: the gap since the last refresh,
+        and the next photo change not within :data:`SOON` (HDMI: not at all)."""
         gap = self._gap()
         following = self.frame.next_update
         rested = now.timestamp() - self._last() >= gap.total_seconds()
-        return rested and (following is None or following - now > gap)
+        return rested and (following is None or following - now > min(gap, SOON))
 
     def _gap(self) -> timedelta:
         """The shortest time between two refreshes of the panel."""

@@ -654,7 +654,7 @@ with a schedule gets new data at its times (e.g. every hour, at midnight, at sun
 only the overlays are put on the photo again: about a second instead of a whole conversion, and the photo and the
 time of the next photo change stay. The changes of all plugins are shown together and only within the working hours.
 On e-Paper (every refresh makes the panel flash) they wait until `[Display]->overlay_interval` minutes (15 by
-default) have passed since the last refresh of the panel; when the next photo change comes sooner, it shows them.
+default) have passed since the last refresh of the panel; when the next photo change comes within 2 minutes, it shows them.
 HDMI shows them at once.
 
 On a black and white Waveshare panel with the partial refresh (see the status icons in [Service control](#service-control)) a small change
