@@ -12,7 +12,7 @@ Each tile source (a plugin, the weather stamp) has one tile at most, and two
 tiles never share a cell.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from PIL import Image
@@ -81,8 +81,10 @@ class Tile:
     ``image`` is the tile's part of the upright photo (RGB, with the photo
     behind it, or the background color in a strip): draw on it in place, keep its
     size. ePiframe puts it back on the photo, turned and in the colors of the
-    display. Draw with :class:`~epiframe.tiles.paint.Painter`: the ``theme``
-    the user chose, in the colors of the display, and texts that stay readable.
+    display: without dithering (texts stay sharp), apart from the ``pictures``
+    (boxes in the tile, :meth:`~epiframe.tiles.paint.Painter.picture`). Draw
+    with :class:`~epiframe.tiles.paint.Painter`: the ``theme`` the user chose,
+    in the colors of the display, and texts that stay readable.
     """
 
     image: Image.Image
@@ -91,6 +93,8 @@ class Tile:
     photo: Photo | None  # the photo on the frame (None: test-convert, convert)
     theme: Theme = LIGHT
     language: str = "en"  # [General] language: epiframe.tiles.names
+    # left, top, right, bottom in the tile: dithered like the photo
+    pictures: list[tuple[int, int, int, int]] = field(default_factory=list)
 
     @property
     def width(self) -> int:

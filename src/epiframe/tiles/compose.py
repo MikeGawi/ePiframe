@@ -3,7 +3,8 @@
 The photo is turned upright, each tile source draws its tile on its part of it
 (RGB), and the photo goes back to the stored orientation and the colors of the
 converted file (a black and white or a palette BMP keeps its colors: no new
-dithering). A tile that fails is logged and left out; the photo is shown anyway.
+dithering, apart from the pictures in the tiles: ``Tile.pictures``). A tile
+that fails is logged and left out; the photo is shown anyway.
 """
 
 from collections.abc import Callable, Iterable
@@ -104,15 +105,23 @@ class FrameTiles:
             mode = stored.mode
             palette = stored.copy() if mode == "P" else None
             image = self.orientation.upright(stored).convert("RGB")
-        self.draw_on(image, photo)
-        self.orientation.stored(in_mode(image, mode, palette)).save(path)
+        pictures = self.draw_on(image, photo)
+        converted = in_mode(image, mode, palette)
+        for box in pictures:
+            part = in_mode(image.crop(box), mode, palette, dither=True)
+            converted.paste(part, box[:2])
+        self.orientation.stored(converted).save(path)
 
-    def draw_on(self, image: Image.Image, photo: Photo | None) -> None:
-        """Draw the tiles on the upright RGB ``image``."""
+    def draw_on(self, image: Image.Image, photo: Photo | None) -> list[Box]:
+        """Draw the tiles on the upright RGB ``image``; return the boxes of their
+        pictures (in ``image``)."""
+        pictures: list[Box] = []
         for placement in self.placements:
             box = self.grid.box(placement)
             tile = self._tile(image.crop(box), placement, photo)
-            _draw(image, box, tile, self.sources[placement.source])
+            if _draw(image, box, tile, self.sources[placement.source]):
+                pictures += [_moved(picture, box) for picture in tile.pictures]
+        return pictures
 
     def _tile(
         self, image: Image.Image, placement: Placement, photo: Photo | None
@@ -124,25 +133,47 @@ class FrameTiles:
         return Tile(image, placement.size, edge, photo, theme, language)
 
 
-def _draw(image: Image.Image, box: Box, tile: Tile, source: TileSource) -> None:
+def _draw(image: Image.Image, box: Box, tile: Tile, source: TileSource) -> bool:
+    """Draw ``tile`` into ``box`` of ``image``; return whether it is there."""
     try:
         source.draw(tile)
     except Exception as error:
         log.error(f"Tile of {source.name} failed: {error!r}")
-        return
+        return False
     size = (box[2] - box[0], box[3] - box[1])
     if tile.image.size != size:
         log.error(
             f"Tile of {source.name} left out: it is {tile.image.size}, not {size}"
         )
-        return
+        return False
     image.paste(tile.image.convert("RGB"), box[:2])
+    return True
 
 
-def in_mode(image: Image.Image, mode: str, palette: Image.Image | None) -> Image.Image:
-    """``image`` in the colors of the converted file, without dithering."""
+def _moved(picture: Box, tile: Box) -> Box:
+    """``picture`` (in the tile) in the photo, cut to the tile."""
+    left, top, right, bottom = tile
+    x0, y0, x1, y1 = picture
+    return (
+        min(max(left + x0, left), right),
+        min(max(top + y0, top), bottom),
+        min(max(left + x1, left), right),
+        min(max(top + y1, top), bottom),
+    )
+
+
+def in_mode(
+    image: Image.Image,
+    mode: str,
+    palette: Image.Image | None,
+    *,
+    dither: bool = False,
+) -> Image.Image:
+    """``image`` in the colors of the converted file (without dithering unless
+    ``dither``)."""
+    method = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
     if palette is not None:
-        return image.quantize(palette=palette, dither=Image.Dither.NONE)
+        return image.quantize(palette=palette, dither=method)
     if mode == "RGB":
         return image
-    return image.convert(mode, dither=Image.Dither.NONE)
+    return image.convert(mode, dither=method)

@@ -13,6 +13,7 @@ from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, TileSource, plugin_sources
 from epiframe.tiles.layout import write_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.paint import Painter
 from epiframe.tiles.theme import ThemeName
 
 PHOTO = Photo("a.jpg", "Local", datetime(2026, 1, 1))
@@ -91,6 +92,35 @@ def test_draws_in_the_mode_of_the_file(tmp_path: Path, mode: str) -> None:
     assert SEEN[0].size is TileSize.SMALL
     assert (SEEN[0].edge, SEEN[0].photo) == (None, PHOTO)
     assert (SEEN[0].width, SEEN[0].height) == (160, 160)
+
+
+def with_picture(tile: Tile) -> None:
+    ImageDraw.Draw(tile.image).rectangle((0, 0, tile.width, tile.height), "gray")
+    Painter(tile).picture(Image.new("RGB", (10, 10), "gray"), (0, 0, 80, 80))
+    tile.pictures.append((150, 150, 400, 400))  # out of the tile: cut to it
+
+
+@pytest.mark.parametrize("mode", ["1", "P"])
+def test_only_the_pictures_are_dithered(tmp_path: Path, mode: str) -> None:
+    path = tmp_path / "photo.bmp"
+    white = Image.new("RGB", (800, 480), "white")
+    white.putpixel((799, 0), (0, 0, 0))
+    stored = white.convert("P", palette=Image.Palette.ADAPTIVE, colors=2)
+    (stored if mode == "P" else white.convert(mode)).save(path)
+    sources = [TileSource("cover", "Cover", [TileSize.SMALL], with_picture)]
+    write_layout(tmp_path / "tiles.cfg", [Placement("cover", TileSize.SMALL)])
+
+    FrameTiles(Config(), sources, tmp_path).draw(path, PHOTO)
+
+    with Image.open(path) as result:
+        rgb = result.convert("RGB")
+    picture = {color for _, color in rgb.crop((0, 0, 80, 80)).getcolors() or []}
+    assert picture == {(0, 0, 0), (255, 255, 255)}  # gray: dots of both
+    flat = {color for _, color in rgb.crop((90, 0, 150, 80)).getcolors() or []}
+    assert len(flat) == 1  # the rest of the tile: one color, sharp
+    corner = {color for _, color in rgb.crop((150, 150, 160, 160)).getcolors() or []}
+    assert len(corner) == 2
+    assert rgb.getpixel((170, 170)) == (255, 255, 255)  # outside: the photo
 
 
 def test_vertical_frame(tmp_path: Path) -> None:
