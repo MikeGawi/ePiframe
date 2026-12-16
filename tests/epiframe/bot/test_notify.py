@@ -265,7 +265,7 @@ def test_send_message() -> None:
     with patch("telebot.TeleBot") as bot:
         notify.send_message(TOKEN, 5, "hello")
 
-    bot.assert_called_once_with(TOKEN)
+    bot.assert_called_once_with(TOKEN, threaded=False)
     bot.return_value.send_message.assert_called_once_with(5, "hello")
 
 

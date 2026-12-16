@@ -85,7 +85,8 @@ Send = Callable[[str, int, str], None]  # (token, chat id, text)
 
 
 def send_message(token: str, chat_id: int, text: str) -> None:
-    telebot.TeleBot(token).send_message(chat_id, text)
+    # no worker threads: they would stay behind after every message
+    telebot.TeleBot(token, threaded=False).send_message(chat_id, text)
 
 
 @dataclass
