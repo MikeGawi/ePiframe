@@ -77,6 +77,10 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       minutes); the exclamation mark after a failed change (e.g. an empty photo folder) and gone after the next
       good one; a full refresh after `max_partial_refreshes`. On `epd7in5_V2` only the corner of the icons flashes;
       no gray traces stay where an icon was; also on a vertical frame and in another corner (`icons_position`)
+- [ ] Overlays with the partial refresh (a tile of a plugin with a schedule, or `weather_refresh`, and
+      `overlay_interval=1`): a small change (one tile) gets a partial refresh, on `epd7in5_V2` only its box flashes;
+      a change over `max_partial_area` percent (e.g. a strip, or `max_partial_area=1`) a full one; with the status
+      icons on they stay; a full refresh after `max_partial_refreshes` partial ones of the icons and the overlays
 - [ ] 4 grays (`epaper_color=4 grays`, a panel with the 4-gray mode)
 - [ ] A color panel, if available (e.g. 7 colors)
 - [ ] *Clean Display* (Tools): black, white, the same photo again, with its status icons; the photo time doesn't move

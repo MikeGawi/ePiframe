@@ -644,6 +644,15 @@ On e-Paper (every refresh makes the panel flash) they wait until `[Display]->ove
 default) have passed since the last refresh of the panel; when the next photo change comes sooner, it shows them.
 HDMI shows them at once.
 
+On a black and white Waveshare panel with the partial refresh (see the status icons in [Service control](#service-control)) a small change
+of the overlays gets a partial refresh: when the box around the changed pixels is at most
+`[Display]->max_partial_area` percent of the panel (30 by default). On `epd7in5_V2` only that box flashes, other
+panels refresh the whole frame without the flashing of a full refresh. A larger change, a color or 4-gray panel and
+`max_partial_area=0` get the full refresh. The partial refreshes of the overlays count to
+`[Display]->max_partial_refreshes` together with those of the status icons: then a full refresh clears the ghosting.
+Panels whose partial refresh needs the full one to prepare it use it only without `fast_refresh` or with the status
+icons on.
+
 ### Tiles
 
 Plugins that support it (and the weather stamp) draw a **tile** in a grid on the photo, like the widgets of a phone's
