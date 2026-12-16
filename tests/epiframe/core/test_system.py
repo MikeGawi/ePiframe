@@ -260,6 +260,16 @@ def test_run_failure_without_message(caplog: pytest.LogCaptureFixture) -> None:
     assert "failed: exit code 3" in caplog.text
 
 
+@pytest.mark.parametrize("stopped_too", [True, False])
+def test_run_ended_by_the_service_stop(
+    caplog: pytest.LogCaptureFixture, stopped_too: bool
+) -> None:
+    command = [sys.executable, "-c", "import os, signal; os.kill(os.getpid(), 15)"]
+
+    assert system.run(command, stopped_too=stopped_too) is stopped_too
+    assert ("exit code -15" in caplog.text) is not stopped_too
+
+
 def test_run_missing_command(caplog: pytest.LogCaptureFixture, tmp_path: Path) -> None:
     assert system.run([str(tmp_path / "missing"), "x"]) is False
     assert f"Can't run {tmp_path / 'missing'} x" in caplog.text
