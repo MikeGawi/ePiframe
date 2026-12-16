@@ -306,6 +306,14 @@ control_display_power=1
 # Default: 1 (on)
 allow_triggers=1
 
+# Shortest time between two refreshes of the overlays (plugins with a schedule,
+# the weather stamp) on an e-Paper display, in minutes. A changed overlay waits for
+# it; when the next photo change comes sooner, the photo change shows it. HDMI
+# shows a changed overlay at once.
+; Every refresh of an e-Paper panel makes it flash.
+# Default: 15
+overlay_interval=15
+
 [Image]
 
 # Convert the photos for the display.
@@ -468,6 +476,12 @@ font=20
 # Font color of the weather stamp: white or black (the outline has the other color).
 # Default: white
 font_color=white
+
+# Refresh the weather stamp between the photo changes every this many minutes,
+# 0: only with the photo change. On e-Paper not more often than overlay_interval
+# ([Display]).
+# Default: 0 (only with the photo change)
+weather_refresh=0
 
 [Telegram bot]
 

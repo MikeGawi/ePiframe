@@ -25,6 +25,8 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (photo changes meanwhile use the photos indexed so far); the job has no time
   limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
   and resumes (local folder) or starts over (Drive) later;
+- the refresh of the plugins with a schedule and of the weather stamp, which puts
+  the changed overlays on the photo (:mod:`epiframe.service.overlays`);
 - the service threads of the plugins (``Plugin.service_thread``);
 - the systemd watchdog (:mod:`epiframe.service.watchdog`, when the unit asks
   for it): it tells systemd that the service is alive only while :meth:`Service.health`
@@ -88,6 +90,7 @@ from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
 from epiframe.service.frame import Care, Frame, Request, Trigger
 from epiframe.service.health import Health
+from epiframe.service.overlays import OverlayRefresh
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -327,6 +330,7 @@ class Service:
             self._spawn(
                 "cleaning", lambda: self._repeat(cleaning.check, "nightly cleaning")
             )
+            self._spawn("overlays", OverlayRefresh(self.frame, self.stopping).run)
         self._spawn("network", self.watch_network)
         self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):

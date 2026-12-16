@@ -66,6 +66,7 @@ def test_new_config_is_the_default(config_file: Path) -> None:
         "position",
         "font",
         "font_color",
+        "weather_refresh",
     ]
     assert config.getint("use_local") == 1
     assert config.get("units") == "metric"

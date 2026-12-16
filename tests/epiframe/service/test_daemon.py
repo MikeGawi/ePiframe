@@ -299,13 +299,16 @@ def test_storage_stays_on_when_the_clearing_fails(
     assert "Error cleaning the display: SPI" in messages(caplog)
 
 
-def test_cleaning_only_with_the_schedule(make_service: MakeService) -> None:
+def test_cleaning_and_overlays_only_with_the_schedule(
+    make_service: MakeService,
+) -> None:
     service = make_service(PARTS["telegram"])
 
     service.start()
     service.shutdown()
 
     assert "cleaning" not in [thread.name for thread in service.threads]
+    assert "overlays" not in [thread.name for thread in service.threads]
 
 
 def test_photo_change_times_go_to_the_next_sample(
@@ -734,6 +737,7 @@ def test_run_serves_the_webui_until_stopped(
         "mqtt",
         "buttons",
         "cleaning",
+        "overlays",
         "network",
         "releases",
     ]
