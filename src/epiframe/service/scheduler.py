@@ -13,6 +13,9 @@ the bot or the API come from other threads; they only wake the scheduler, so the
 photo changes are always run by its thread, one at a time (1.x ran them in the
 caller's thread). A request that comes while a photo change runs waits for it and
 runs right after it (1.x stopped the running one; several requests count as one).
+The overlays again (:attr:`~epiframe.service.frame.Trigger.OVERLAYS`, a plugin's
+picture changed) never replace a photo change, nor move the next one; they are put
+on the photo only within the working hours (a photo change puts them on anyway).
 
 Care for the display (:class:`~epiframe.service.frame.Care`) runs in the same
 thread, so it never meets a photo change; it doesn't move the next one.
@@ -40,6 +43,7 @@ RESUMED = PREFIX + "The photo on the display stays until its time"
 NEXT = PREFIX + "Next update scheduled at {}"
 ON_HOLD = PREFIX + "The photo is on hold until it is resumed"
 NO_NEXT = PREFIX + "No next update scheduled (check start_times and change_times)"
+OVERLAYS = PREFIX + "Putting the overlays on the photo again"
 
 log = get_logger("service")
 
@@ -88,13 +92,13 @@ class PhotoScheduler:
     def trigger(self, trigger: Request) -> None:
         """Change the photo, care for the display or check the timetable now (the
         frame's ``on_trigger``)."""
-        if trigger is not Wake.CHECK:
+        if trigger not in (Wake.CHECK, Trigger.OVERLAYS):
             log.info(TRIGGERED)
         with self._wake:
             if isinstance(trigger, Wake):
                 self._check = True
             elif isinstance(trigger, Trigger):
-                self._trigger = trigger
+                self._trigger = _stronger(self._trigger, trigger)
             elif self._care is not Care.STORAGE:  # nothing replaces a power off
                 self._care = trigger
             self._wake.notify()
@@ -193,10 +197,23 @@ class PhotoScheduler:
         self.frame.refresh()
         now = now or _now()
         self.announce(now)
+        overlays = trigger is Trigger.OVERLAYS
+        photo = None if overlays else trigger
         if self.frame.working(now):
-            self.work(trigger or self.due(now))
+            self.work_with(photo or self.due(now), overlays=overlays)
         else:
-            self.rest(trigger)
+            self.rest(photo)
+
+    def work_with(self, photo: Trigger | None, *, overlays: bool) -> None:
+        """Within the working hours: a photo change puts the overlays on too."""
+        self.work(photo)
+        if overlays and photo is None:
+            self.overlays()
+
+    def overlays(self) -> None:
+        """Put the overlays on the photo again; the next change stays."""
+        log.info(OVERLAYS)
+        self.start_refresh(Trigger.OVERLAYS.arguments)
 
     def due(self, now: datetime) -> Trigger | None:
         """The photo change the schedule wants now."""
@@ -260,3 +277,10 @@ class PhotoScheduler:
         when = self.frame.next_update
         never = ON_HOLD if self.frame.held else NO_NEXT
         log.info(NEXT.format(timestamp_text(when)) if when else never)
+
+
+def _stronger(waiting: Trigger | None, new: Trigger) -> Trigger:
+    """The request to keep of two: the overlays never replace a photo change."""
+    if new is Trigger.OVERLAYS and waiting is not None:
+        return waiting
+    return new

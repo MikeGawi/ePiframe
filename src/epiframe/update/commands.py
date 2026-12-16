@@ -1,5 +1,5 @@
 """Commands working on single photo files: ``test-convert``, ``test-display``,
-``redisplay``, ``convert`` and ``prepare --calibrate``."""
+``redisplay``, ``convert``, ``prepare --calibrate`` and ``prepare --overlays``."""
 
 import shutil
 import tempfile
@@ -47,6 +47,14 @@ class FileCommands:
             raise UpdateError(f"No file: {pattern}!")
         return newest
 
+    def overlays(self) -> None:
+        """Put the overlays on the clean converted photo again (the picture of a
+        plugin changed): no new conversion."""
+        clean = self.pipeline.clean
+        if not clean.is_file():  # a calibration pattern, convert=0
+            raise UpdateError(f"No converted photo to put the overlays on: {clean}!")
+        self.pipeline.compose(clean, self.pipeline.target, None)
+
     def test_display(self, file: Path | None = None) -> None:
         """Show ``file`` (default: the converted photo) on the display."""
         self.pipeline.show(existing(file or self.pipeline.target))
@@ -58,8 +66,10 @@ class FileCommands:
 
     def calibrate(self) -> None:
         """Make the pattern of the display safe area the converted photo (and its
-        thumbnail); the service shows it, the next photo change replaces it."""
+        thumbnail); the service shows it, the next photo change replaces it (no
+        overlays are put on it)."""
         config = self.pipeline.config
+        self.pipeline.clean.unlink(missing_ok=True)
         size = (config.getint("image_width"), config.getint("image_height"))
         try:
             image = calibration_image(
@@ -88,5 +98,7 @@ class FileCommands:
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory, source.name)
             shutil.copyfile(source, copy)
-            self.pipeline.convert(copy, target, None, thumbnails=False)
+            converted = Path(directory, target.name)  # its clean photo stays there
+            self.pipeline.convert(copy, converted, None, thumbnails=False)
+            shutil.move(converted, target)
         return target

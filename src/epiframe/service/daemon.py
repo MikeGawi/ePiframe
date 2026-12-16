@@ -86,7 +86,7 @@ from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
-from epiframe.service.frame import Care, Frame, Request
+from epiframe.service.frame import Care, Frame, Request, Trigger
 from epiframe.service.health import Health
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
@@ -226,7 +226,8 @@ class Service:
         with self.frame.changing():
             self.publish(busy=True)
             try:
-                self.icons(on=(Icon.BUSY,))
+                if tuple(arguments) != Trigger.OVERLAYS.arguments:  # ~1 s, no icon
+                    self.icons(on=(Icon.BUSY,))
                 return self.updated(self.refresher.run(arguments, interval))
             finally:
                 self.update_deadline = None

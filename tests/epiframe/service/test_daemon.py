@@ -229,6 +229,19 @@ def test_start_update(
     display.show.assert_called_once_with(Path("photo.bmp"))
 
 
+def test_overlays_without_the_busy_icon(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.OVERLAYS.arguments)) is True
+
+    display.change_icons.assert_not_called()  # it takes a second
+    display.show.assert_called_once_with(Path("photo.bmp"))
+
+
 def test_clean_the_display(
     make_service: MakeService, display: MagicMock, tmp_path: Path
 ) -> None:

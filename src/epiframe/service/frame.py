@@ -49,6 +49,8 @@ class Trigger(Enum):
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
+    # the overlays again (a plugin's picture changed): the photo and its time stay
+    OVERLAYS = ("prepare", "--overlays")
 
     @property
     def arguments(self) -> tuple[str, ...]:

@@ -393,6 +393,8 @@ def test_update_needs_a_valid_config(update: MagicMock, frame_folder: Path) -> N
         (Trigger.REDISPLAY.arguments, "test_convert", ()),
         # the safe area pattern as the converted photo, the service shows it
         (Trigger.CALIBRATE.arguments, "calibrate", ()),
+        # the overlays on the clean converted photo, the service shows it
+        (Trigger.OVERLAYS.arguments, "overlays", ()),
     ],
 )
 @pytest.mark.usefixtures("plugins")
