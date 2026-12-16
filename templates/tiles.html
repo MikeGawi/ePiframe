@@ -10,7 +10,10 @@
 			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
 		</a>
 		{% endfor %}
-		<a class="nav-link ms-auto active" href="{{ url_for('tiles_page') }}" aria-current="page">
+		<a class="nav-link ms-auto" href="{{ url_for('plugin_install') }}">
+			<i class="bi bi-download me-1"></i>Install
+		</a>
+		<a class="nav-link active" href="{{ url_for('tiles_page') }}" aria-current="page">
 			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
 		</a>
 		{% if plugins %}

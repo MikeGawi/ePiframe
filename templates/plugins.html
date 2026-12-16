@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="plugins">
-{% if not plugins %}
+{% if not plugins and not install_page %}
 	<div class="plugins-empty px-3 py-4">
 		{{ not_loaded_plugins(not_loaded) }}
 		<h2 class="h4 mb-2"><i class="bi bi-plug me-2 text-primary"></i>No plugins installed</h2>
@@ -13,7 +13,10 @@
 			Plugins add to what the frame does: new photo sources, information drawn on the photos,
 			buttons on the Tools page or whole new pages of this WebUI. Anybody can write one.
 		</p>
-		<h3 class="h6 mt-4">Installing a plugin</h3>
+		<a class="btn btn-primary mb-4" href="{{ url_for('plugin_install') }}">
+			<i class="bi bi-download me-1"></i>Install a plugin
+		</a>
+		<h3 class="h6">Installing a plugin by hand</h3>
 		<ol class="mb-4">
 			<li>Find one in the <a href="{{ site }}" target="_blank" rel="noopener">list of ePiframe plugins</a>
 				(it has to support this version of ePiframe: see its <em>ePiframe</em> column).</li>
@@ -40,16 +43,23 @@
 			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
 		</a>
 		{% endfor %}
-		<a class="nav-link ms-auto" href="{{ url_for('tiles_page') }}">
+		<a class="nav-link ms-auto{{ ' active' if install_page }}" href="{{ url_for('plugin_install') }}"{{ ' aria-current="page"' | safe if install_page }}>
+			<i class="bi bi-download me-1"></i>Install
+		</a>
+		<a class="nav-link" href="{{ url_for('tiles_page') }}">
 			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
 		</a>
+		{% if plugins %}
 		<a class="nav-link{{ ' active' if order is defined }}" href="{{ url_for('plugin_order') }}"{{ ' aria-current="page"' | safe if order is defined }}>
 			<i class="bi bi-sort-down me-1"></i>Execution order
 		</a>
+		{% endif %}
 	</nav>
 	<div class="settings-body px-3 py-3">
 	{{ not_loaded_plugins(not_loaded) }}
-	{% if order is defined %}
+	{% if install_page %}
+		{% include "_plugin_install.html" %}
+	{% elif order is defined %}
 		<p class="text-body-secondary mb-3">
 			The plugins run in this order (e.g. the later one draws over the photo last). Saved at once.
 		</p>
