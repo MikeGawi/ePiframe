@@ -121,6 +121,18 @@ def test_show_runs_a_process_and_logs_its_output(
     assert {record.name for record in caplog.records} == {"epiframe.display"}
 
 
+def test_show_overlays(
+    caplog: pytest.LogCaptureFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    make().show(Path("photo.bmp"), overlays=True)
+
+    assert messages(caplog)[-1] == (
+        f"arguments: ['show', '{tmp_path / 'photo.bmp'}', '--overlays']"
+    )
+
+
 def test_icon_changes_get_less_time(monkeypatch: pytest.MonkeyPatch) -> None:
     # a short refresh, and the photo change waits for the busy icon
     assert process.ICON_TIMEOUT == process.ICON_LOCK_TIMEOUT + 60 == 120
@@ -373,7 +385,9 @@ def test_main_show(
 ) -> None:
     assert process.main(["show", "/frame/photo.bmp"]) == 0
 
-    controller.return_value.show.assert_called_once_with(Path("/frame/photo.bmp"))
+    controller.return_value.show.assert_called_once_with(
+        Path("/frame/photo.bmp"), overlays=False
+    )
     # the configuration of the frame
     assert controller.call_args.args[0]().get("display_type")
     # a refresh that has started finishes when systemd stops the service
@@ -383,6 +397,14 @@ def test_main_show(
     # a driver waiting for the panel in a loop doesn't starve the service
     priorities.assert_called_once_with(process.NICE)
     assert process.NICE == 10
+
+
+def test_main_show_overlays(controller: MagicMock) -> None:
+    assert process.main(["show", "/frame/photo.bmp", "--overlays"]) == 0
+
+    controller.return_value.show.assert_called_once_with(
+        Path("/frame/photo.bmp"), overlays=True
+    )
 
 
 def test_main_without_lower_priority(

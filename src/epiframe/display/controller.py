@@ -19,6 +19,15 @@ state file; ``display_shown.png`` is the image on the panel now). Every
 ends the busy icon and the error; the other icons are drawn on it before its
 full refresh (also on displays without the partial refresh).
 
+Changed overlays (tiles, the weather stamp: ``show(file, overlays=True)``) on a
+black and white e-Paper panel with the partial refresh: when the box around the
+changed pixels is at most ``max_partial_area`` percent of the panel, the new
+image is shown with a partial refresh (``epd7in5_V2`` flashes only that box,
+other panels refresh the whole frame without the flashing of a full refresh); a
+larger change, colors and grays get the full refresh. The partial refreshes of
+the overlays and of the icons share the ``max_partial_refreshes`` count. The
+image on the panel is kept for it also without the icons.
+
 Care for an e-Paper panel: :meth:`DisplayController.clean` shows black, white and
 then the photo again (it clears the ghosting), :meth:`DisplayController.clear`
 leaves the panel white (for storage). The state also counts all refreshes of the
@@ -40,7 +49,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from epiframe.config import paths
 from epiframe.config.property import ValueSource
@@ -49,7 +58,7 @@ from epiframe.core.logs import get_logger
 from epiframe.display.base import Capability, Display, DisplayError
 from epiframe.display.factory import create_display
 from epiframe.display.icons import Icon, IconSettings, draw_icons
-from epiframe.display.options import DisplayType
+from epiframe.display.options import DisplayType, partial_overlays
 from epiframe.display.system import spi_enabled
 
 # seconds: a refresh takes up to about a minute (large multicolor panels), a
@@ -220,14 +229,16 @@ class DisplayController:
     def _file(self, name: str) -> Path:
         return self.state.path.with_name(name)
 
-    def show(self, file: Path) -> None:
-        """Show the image ``file``; raise ``DisplayError`` (no SPI, display busy)
-        or the error of the display driver."""
+    def show(self, file: Path, *, overlays: bool = False) -> None:
+        """Show the image ``file`` (``overlays``: the shown photo with changed
+        overlays, a small change gets a partial refresh); raise ``DisplayError``
+        (no SPI, display busy) or the error of the display driver."""
         config = self.settings()
         self._check_spi(config)
         log.info("Sending to display...")
         with display_lock(self.lock_file or paths.DISPLAY_LOCK_FILE):
-            self._refresh(config, file)
+            if not (overlays and self._show_overlays(config, file)):
+                self._refresh(config, file)
         log.info("Success!")  # a hung refresh shows as a missing line
 
     def clean(self, file: Path | None) -> None:
@@ -324,7 +335,8 @@ class DisplayController:
         icons = IconSettings.from_config(config)
         display = self.factory(config, fast)
         wanted = state.icons & icons.enabled
-        display.show(self._with_icons(file, icons, wanted))
+        kept = partial_overlays(config) and Capability.PARTIAL in display.capabilities
+        display.show(self._with_icons(file, icons, wanted, kept=kept))
         # a display without the fast refresh did a standard one
         fast = fast and Capability.FAST_FULL in display.capabilities
         state.fast_refreshes = state.fast_refreshes + 1 if fast else 0
@@ -343,17 +355,26 @@ class DisplayController:
         self.state.save(state)
 
     def _with_icons(
-        self, file: Path, icons: IconSettings, wanted: frozenset[Icon]
+        self,
+        file: Path,
+        icons: IconSettings,
+        wanted: frozenset[Icon],
+        *,
+        kept: bool,
     ) -> Path:
         """The image to show: ``file``, or its copy with the ``wanted`` icons.
 
         With icons enabled the photo is kept for the later partial refreshes;
-        without, the old copies are removed (they would be out of date).
+        without, the old copies are removed (they would be out of date), only
+        the shown image is ``kept`` for the partial refresh of the overlays.
         """
         frame, shown = self._file(FRAME_FILE), self._file(SHOWN_FILE)
         if not icons.enabled:
-            for path in (frame, shown):
-                path.unlink(missing_ok=True)
+            frame.unlink(missing_ok=True)
+            if kept:
+                _load(file).save(shown)
+            else:
+                shown.unlink(missing_ok=True)
             return file
         with Image.open(file) as source:
             source.load()
@@ -370,16 +391,62 @@ class DisplayController:
         state: DisplayState,
         wanted: frozenset[Icon],
     ) -> None:
-        frame, shown, following = (
-            self._file(name) for name in (FRAME_FILE, SHOWN_FILE, NEXT_FILE)
-        )
+        frame = self._file(FRAME_FILE)
         if not frame.exists():
             return  # no photo shown with icons enabled yet: the next one has them
         display = self.factory(config, False)
         if Capability.PARTIAL not in display.capabilities:
             return  # the icons come with the next photo
         with Image.open(frame) as photo:
-            draw_icons(photo, wanted, icons).save(following)
+            self._show_next(display, config, state, draw_icons(photo, wanted, icons))
+        state.shown = wanted
+
+    def _show_overlays(self, config: ValueSource, file: Path) -> bool:
+        """Show ``file``, the shown photo with changed overlays, with a partial
+        refresh; return ``False`` when it needs the full refresh: no partial
+        refresh of the overlays here (:func:`partial_overlays`), or the change
+        is larger than ``max_partial_area`` percent of the panel."""
+        display = self._overlays_display(config)
+        if display is None:
+            return False
+        state = self.state.read()
+        state.icons -= ENDED_BY_PHOTO
+        icons = IconSettings.from_config(config)
+        wanted = state.icons & icons.enabled
+        photo = _load(file)
+        image = draw_icons(photo, wanted, icons)
+        area = changed_area(image, self._file(SHOWN_FILE))
+        if area > config.getint("max_partial_area"):
+            log.info(f"The overlays changed {area:.0f} % of the panel: full refresh")
+            return False
+        if icons.enabled:
+            photo.save(self._file(FRAME_FILE))
+        if area:
+            log.info(f"The overlays changed {area:.0f} % of the panel: partial refresh")
+            self._show_next(display, config, state, image)
+        state.shown = wanted
+        self.state.save(state)
+        return True
+
+    def _overlays_display(self, config: ValueSource) -> Display | None:
+        """The display for the partial refresh of the overlays, ``None``: not
+        here, or no image on the panel to compare with."""
+        if not (partial_overlays(config) and self._file(SHOWN_FILE).is_file()):
+            return None
+        display = self.factory(config, False)
+        return display if Capability.PARTIAL in display.capabilities else None
+
+    def _show_next(
+        self,
+        display: Display,
+        config: ValueSource,
+        state: DisplayState,
+        image: Image.Image,
+    ) -> None:
+        """Show ``image`` with a partial refresh (a full one after
+        ``max_partial_refreshes``) and keep it as the shown image."""
+        following, shown = self._file(NEXT_FILE), self._file(SHOWN_FILE)
+        image.save(following)
         try:
             self._update(display, config, state, following, shown)
         except BaseException:
@@ -388,7 +455,6 @@ class DisplayController:
             raise
         # a copy: the display may still read the file (HDMI: fbi starts detached)
         shutil.copyfile(following, shown)
-        state.shown = wanted
 
     def _update(
         self,
@@ -411,3 +477,23 @@ class DisplayController:
             partial = 1
         if not DisplayType.is_hdmi(config.get("display_type")):
             state.count(full, partial)
+
+
+def _load(path: Path) -> Image.Image:
+    with Image.open(path) as image:
+        image.load()
+    return image
+
+
+def changed_area(image: Image.Image, shown: Path) -> float:
+    """The percent of the panel taken by the smallest box around the pixels of
+    ``image`` that differ from the image file ``shown`` (100: another size)."""
+    with Image.open(shown) as before:
+        if before.size != image.size:
+            return 100.0
+        difference = ImageChops.difference(image.convert("RGB"), before.convert("RGB"))
+    box = difference.getbbox()
+    if box is None:
+        return 0.0
+    left, top, right, bottom = box
+    return 100 * (right - left) * (bottom - top) / (image.width * image.height)

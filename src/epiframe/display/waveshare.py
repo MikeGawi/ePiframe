@@ -277,7 +277,7 @@ class Options(TypedDict, total=False):
 
     clear: bool
     fast: bool
-    icons: bool
+    partial: bool
 
 
 def gray4_buffer(image: Image.Image, width: int, height: int) -> bytes:
@@ -391,8 +391,10 @@ def _load_image(path: Path | str) -> Image.Image:
 
 class WaveshareDisplay:
     """Shows photos on a Waveshare e-Paper panel with a full refresh (``fast``:
-    the fast full refresh, if the panel has it; ``icons``: the status icons are
-    used, the partial refresh needs the full refresh to prepare it)."""
+    the fast full refresh, if the panel has it; ``partial``: the partial refresh
+    is used (status icons, overlays), on panels that need it the full refresh
+    prepares it). A panel that needs it and isn't prepared has no
+    :attr:`Capability.PARTIAL`."""
 
     def __init__(
         self,
@@ -401,7 +403,7 @@ class WaveshareDisplay:
         clear: bool = False,
         fast: bool = False,
         *,
-        icons: bool = False,
+        partial: bool = False,
     ):
         if Capability.FULL not in driver.capabilities:
             raise DisplayError(
@@ -413,7 +415,7 @@ class WaveshareDisplay:
         self._clear = clear
         recipe = driver.partial
         self._gray4 = self._use_gray4(color)
-        self._base = icons and recipe is not None and recipe.base and not self._gray4
+        self._base = partial and recipe is not None and recipe.base and not self._gray4
         self._fast = self._use_fast(fast)
 
     def _use_gray4(self, color: ColorMode) -> bool:
@@ -452,9 +454,16 @@ class WaveshareDisplay:
 
     @property
     def capabilities(self) -> frozenset[Capability]:
-        if self._gray4:  # the partial refresh is black and white only
-            return self._driver.capabilities - {Capability.PARTIAL}
-        return self._driver.capabilities
+        if self._partial_ready():
+            return self._driver.capabilities
+        return self._driver.capabilities - {Capability.PARTIAL}
+
+    def _partial_ready(self) -> bool:
+        """Whether the partial refresh may be used: it is black and white only,
+        and the full refresh must have filled the "old image" memory of the panel
+        where it needs it."""
+        recipe = self._driver.partial
+        return not self._gray4 and (recipe is None or not recipe.base or self._base)
 
     @property
     def refreshes(self) -> int:

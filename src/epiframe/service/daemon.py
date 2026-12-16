@@ -229,9 +229,11 @@ class Service:
         with self.frame.changing():
             self.publish(busy=True)
             try:
-                if tuple(arguments) != Trigger.OVERLAYS.arguments:  # ~1 s, no icon
+                overlays = tuple(arguments) == Trigger.OVERLAYS.arguments
+                if not overlays:  # ~1 s, no icon
                     self.icons(on=(Icon.BUSY,))
-                return self.updated(self.refresher.run(arguments, interval))
+                code = self.refresher.run(arguments, interval)
+                return self.updated(code, overlays=overlays)
             finally:
                 self.update_deadline = None
                 self.publish()
@@ -267,9 +269,9 @@ class Service:
         elif photo is not None:
             self.display.show(photo)
 
-    def updated(self, code: int | None) -> bool:
-        """Show the photo prepared by the update that ended with exit ``code``;
-        return whether it is shown."""
+    def updated(self, code: int | None, *, overlays: bool = False) -> bool:
+        """Show the photo prepared by the update that ended with exit ``code``
+        (``overlays``: only its overlays changed); return whether it is shown."""
         if code != 0:
             self.failed(
                 self.refresher.problem
@@ -282,7 +284,8 @@ class Service:
             return False
         started = time.monotonic()
         try:
-            self.display.show(photo)  # ends the busy icon and the error
+            # ends the busy icon and the error
+            self.display.show(photo, overlays=overlays)
         except Exception as error:  # a vendor driver must not end the service
             log.error(f"Error sending photo to display: {error}")
             self.failed(f"the display: {error}")

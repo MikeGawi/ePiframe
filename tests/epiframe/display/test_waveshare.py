@@ -374,7 +374,7 @@ def test_load_fast(library: Path, photo: Path) -> None:
 
 
 def test_load_icons(library: Path) -> None:
-    display = WaveshareDisplay.load("epdfake", ColorMode.BW, library, icons=True)
+    display = WaveshareDisplay.load("epdfake", ColorMode.BW, library, partial=True)
 
     assert display._base is False  # no partial refresh
 
@@ -629,7 +629,7 @@ def test_icons_use_the_base_refresh(
     epd = PartialEpd()
     driver = partial_driver(PartialRecipe(Style.FRAME, base=True), epd)
 
-    WaveshareDisplay(driver, ColorMode.BW, icons=True).show(photo)
+    WaveshareDisplay(driver, ColorMode.BW, partial=True).show(photo)
 
     assert epd.calls == ["init", ("display_Base", "buffer-RGB-(255, 0, 0)"), "sleep"]
 
@@ -653,7 +653,7 @@ def test_icons_need_the_standard_refresh(
     epd = PartialEpd()
     driver = partial_driver(PartialRecipe(Style.FRAME, base=True), epd)
 
-    WaveshareDisplay(driver, ColorMode.BW, fast=True, icons=True).show(photo)
+    WaveshareDisplay(driver, ColorMode.BW, fast=True, partial=True).show(photo)
 
     assert epd.calls[0] == "init"
     assert caplog.messages == [NO_FAST_WITH_ICONS]
@@ -665,7 +665,7 @@ def test_icons_dont_stop_the_fast_refresh_without_base(
     epd = PartialEpd()
     driver = partial_driver(PartialRecipe(Style.WINDOW), epd)
 
-    WaveshareDisplay(driver, ColorMode.BW, fast=True, icons=True).show(photo)
+    WaveshareDisplay(driver, ColorMode.BW, fast=True, partial=True).show(photo)
 
     assert epd.calls[0] == "init_fast"
 
@@ -788,7 +788,7 @@ def test_full_refresh_of_real_drivers(name: str, photo: Path) -> None:
 def test_partial_refresh_of_real_drivers(
     name: str, photo: Path, frames: tuple[Path, Path]
 ) -> None:
-    display, epd = recorded_display(name, icons=True)
+    display, epd = recorded_display(name, partial=True)
 
     assert Capability.PARTIAL in display.capabilities
     display.show(photo)
@@ -801,6 +801,15 @@ def test_partial_refresh_of_real_drivers(
     assert set(methods) & set(ALIASES["display_partial"])
 
 
+@pytest.mark.parametrize("name", sorted(PARTIAL_DRIVERS))
+def test_partial_refresh_needs_the_prepared_panel(name: str) -> None:
+    display, _ = recorded_display(name)
+
+    # the "old image" memory isn't filled by the full refresh
+    prepared = not PARTIAL_DRIVERS[name].base
+    assert (Capability.PARTIAL in display.capabilities) is prepared
+
+
 @pytest.mark.parametrize(
     "name",
     sorted(
@@ -811,7 +820,7 @@ def test_partial_refresh_of_real_drivers(
     ),
 )
 def test_gray4_refresh_of_real_drivers(name: str, photo: Path) -> None:
-    display, epd = recorded_display(name, ColorMode.GRAY4, icons=True)
+    display, epd = recorded_display(name, ColorMode.GRAY4, partial=True)
 
     display.show(photo)  # every call fits the real signature
 
@@ -1004,7 +1013,7 @@ def test_gray4_has_no_partial_refresh(
     driver = partial_driver(PartialRecipe(Style.FRAME, base=True), epd)
     assert Capability.PARTIAL in driver.capabilities
 
-    display = WaveshareDisplay(driver, ColorMode.GRAY4, icons=True)
+    display = WaveshareDisplay(driver, ColorMode.GRAY4, partial=True)
     display.show(photo)
 
     assert Capability.PARTIAL not in display.capabilities

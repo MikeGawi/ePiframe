@@ -179,6 +179,7 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty("control_display_power", BOOLEAN, **hdmi),
         ConfigProperty("allow_triggers", BOOLEAN),
         ConfigProperty("overlay_interval", INTEGER, min_value=1, **spi),
+        ConfigProperty("max_partial_area", INTEGER, min_value=0, max_value=100, **spi),
     ]
 
 

@@ -226,7 +226,7 @@ def test_start_update(
     # a hanging update is stopped after the slide interval
     refresher.run.assert_called_once_with(("prepare", "--again"), 600)
     display.change_icons.assert_called_once_with((Icon.BUSY,), ())
-    display.show.assert_called_once_with(Path("photo.bmp"))
+    display.show.assert_called_once_with(Path("photo.bmp"), overlays=False)
 
 
 def test_overlays_without_the_busy_icon(
@@ -239,7 +239,8 @@ def test_overlays_without_the_busy_icon(
     assert service.start_update(list(Trigger.OVERLAYS.arguments)) is True
 
     display.change_icons.assert_not_called()  # it takes a second
-    display.show.assert_called_once_with(Path("photo.bmp"))
+    # a small change of the overlays may get a partial refresh
+    display.show.assert_called_once_with(Path("photo.bmp"), overlays=True)
 
 
 def test_clean_the_display(
@@ -377,7 +378,9 @@ def test_busy_until_the_display_shows_the_photo(
         return 0
 
     refresher.run.side_effect = run
-    display.show.side_effect = lambda path: seen.append(("show", service.frame.busy))
+    display.show.side_effect = lambda path, **_: seen.append(
+        ("show", service.frame.busy)
+    )
 
     service.start_update(("prepare",))
 
@@ -413,7 +416,7 @@ def test_prepared_photo_is_shown(
 
     service.updated(0)
 
-    display.show.assert_called_once_with(Path("photo.bmp"))
+    display.show.assert_called_once_with(Path("photo.bmp"), overlays=False)
 
 
 def test_failed_update_shows_nothing(
