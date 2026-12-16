@@ -23,7 +23,7 @@ from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Request
 from epiframe.users.store import Users
 from epiframe.version import VERSION
-from epiframe.web import auth, csrf, fragments, pages, tiles_page
+from epiframe.web import auth, csrf, fragments, oauth_page, pages, tiles_page
 from epiframe.web.actor import who
 from epiframe.web.api import (
     API_PREFIX,
@@ -114,6 +114,7 @@ class WebUI:
         pages.register(self.app)
         fragments.register(self.app)
         tiles_page.register(self.app)
+        oauth_page.register(self.app)
         self._drive_setup()
         for route in ROUTES:
             self.add_route(route)

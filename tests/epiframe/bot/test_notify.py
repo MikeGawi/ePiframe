@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -7,6 +8,7 @@ from telebot.apihelper import ApiTelegramException
 
 from epiframe.bot import notify
 from epiframe.bot.notify import UNCLEAN_STOP, Incident, Kind, Notifier, heading
+from epiframe.plugins.problems import PluginState, ProblemStore
 
 TOKEN = "123456:SECRET-token"  # noqa: S105 (fake)
 MORNING = datetime(2026, 12, 8, 7, 0)
@@ -272,3 +274,74 @@ def test_send_message() -> None:
 @pytest.fixture(autouse=True)
 def warnings(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING, logger="epiframe")
+
+
+class PluginProblems:
+    def __init__(self) -> None:
+        self.states: dict[str, PluginState] = {}
+
+    def __call__(self) -> dict[str, PluginState]:
+        return dict(self.states)
+
+
+def test_plugin_problem_after_its_time(
+    frame: FakeFrame, clock: Clock, sent: list[tuple[str, int, str]]
+) -> None:
+    states = PluginProblems()
+    notifier = Notifier(
+        frame, lambda *args: sent.append(args), clock, "f", plugin_problems=states
+    )
+    states.states["cal"] = PluginState("Calendar", "No connection", MORNING)
+    notifier.flush()
+    clock.advance(60)
+    notifier.flush()
+    notifier.flush()  # announced once
+    del states.states["cal"]
+    notifier.flush()
+
+    assert texts(sent) == [
+        "ePiframe (f)\n\N{WARNING SIGN}\N{VARIATION SELECTOR-16} plugin Calendar:"
+        " No connection",
+        "ePiframe (f)\n\N{WHITE HEAVY CHECK MARK} plugin Calendar works again",
+    ]
+
+
+def test_plugin_problem_shown_at_once(frame: FakeFrame) -> None:
+    states = PluginProblems()
+    notifier = Notifier(frame, MagicMock(), host="f", plugin_problems=states)
+    states.states["cal"] = PluginState("Calendar", "No connection", MORNING)
+    notifier.problem(Kind.PHOTO, "offline")
+
+    assert notifier.problems() == {
+        Kind.PHOTO.problem: "offline",
+        "plugin Calendar": "No connection",
+    }
+
+
+def test_plugin_problems_forgotten_when_off(
+    frame: FakeFrame, clock: Clock, sent: list[tuple[str, int, str]]
+) -> None:
+    states = PluginProblems()
+    notifier = Notifier(
+        frame, lambda *args: sent.append(args), clock, "f", plugin_problems=states
+    )
+    states.states["cal"] = PluginState("Calendar", "x", MORNING, timedelta())
+    notifier.flush()
+    frame.notify_chat_id = ""
+    notifier.flush()
+    frame.notify_chat_id = "5"
+    notifier.flush()  # announced again: the chat was off
+
+    assert len(sent) == 2
+
+
+def test_plugin_problems_from_the_store(frame: FakeFrame) -> None:
+    ProblemStore().report(PluginRef(), "x")
+
+    assert Notifier(frame, MagicMock(), host="f").problems() == {"plugin Calendar": "x"}
+
+
+@dataclass(frozen=True)
+class PluginRef:
+    folder: str = "calendar"
+    name: str = "Calendar"

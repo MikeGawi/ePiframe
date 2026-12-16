@@ -8,6 +8,7 @@ import pytest
 from epiframe.photos.model import Photo
 from epiframe.plugins import manager as manager_module
 from epiframe.plugins.manager import PluginManager, needs_newer
+from epiframe.plugins.network import SecretFilter
 from epiframe.version import UNKNOWN_VERSION
 from tests.epiframe.plugins.conftest import DEFAULT_CONFIG, GlobalConfig, WritePlugin
 
@@ -40,6 +41,7 @@ def test_discovery_in_name_order(plugins_dir: Path, write_plugin: WritePlugin) -
         f"{plugins_dir.name}.{f}" for f in ("alpha", "beta", "gamma")
     ]
     assert plugins.plugins[0].logger.name == "epiframe.plugins.alpha"
+    assert any(isinstance(f, SecretFilter) for f in plugins.plugins[0].logger.filters)
     assert plugins.plugins[0].path == plugins_dir / "alpha"
 
 

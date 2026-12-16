@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from epiframe.plugins.problems import ProblemStore
 from epiframe.plugins.schedule import Schedule
 from epiframe.service.frame import Frame, Request, Trigger
 from epiframe.service.overlays import CHECK, OverlayRefresh
@@ -216,6 +217,20 @@ def test_a_failed_refresh_is_logged(
 
     assert "Refresh of plugin Clock failed: OSError('no network')" in caplog.messages
     assert asked(triggers) == 0
+    state = ProblemStore().problems()["clock"]
+    assert (state.problem, state.by_core) == (
+        "Refresh failed: OSError('no network')",
+        True,
+    )
+
+
+def test_a_working_refresh_ends_its_problem(frame: Frame) -> None:
+    plugin = plugin_of(frame)
+    ProblemStore().report(plugin, "Refresh failed: x", by_core=True)
+
+    OverlayRefresh(frame, threading.Event()).step(NOW)
+
+    assert ProblemStore().problems() == {}
 
 
 def test_weather_refresh(make_frame: MakeFrame, triggers: list[Request]) -> None:

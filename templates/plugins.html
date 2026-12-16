@@ -101,19 +101,29 @@
 				{% if plugin.info %}<div><dt>Info</dt><dd class="plugin-text">{{ plugin.info }}</dd></div>{% endif %}
 			</dl>
 		</section>
-		{% if sections | length > 1 %}
+		{% set has_login = plugin.implements("oauth_login") %}
+		{% if sections | length > 1 or has_login %}
 		<nav class="section-tabs section-tabs-sub nav nav-underline flex-nowrap mb-2" aria-label="Sections">
 			{% for name in sections %}
 			<a class="nav-link{{ ' active' if name == section }}" href="{{ url_for('plugin_settings', folder=plugin.folder, section=name) }}"{{ ' aria-current="page"' | safe if name == section }}>{{ name }}</a>
 			{% endfor %}
+			{% if has_login %}
+			<a class="nav-link{{ ' active' if login_page }}" href="{{ url_for('plugin_login', folder=plugin.folder) }}"{{ ' aria-current="page"' | safe if login_page }}>
+				<i class="bi bi-box-arrow-in-right me-1"></i>Login
+			</a>
+			{% endif %}
 		</nav>
 		{% endif %}
+		{% if login_page %}
+		{% include "_plugin_login.html" %}
+		{% else %}
 		{% if unsaved %}
 		<div class="alert alert-info d-flex align-items-center gap-2 py-2" role="status">
 			<i class="bi bi-info-circle"></i><span>Some changes are not saved yet: <strong>Save</strong> keeps them, <strong>Discard changes</strong> drops them.</span>
 		</div>
 		{% endif %}
 		{{ settings_form(form, reset_needed, unsaved) }}
+		{% endif %}
 	{% endif %}
 	</div>
 {% endif %}

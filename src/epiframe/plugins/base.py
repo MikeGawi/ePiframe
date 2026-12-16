@@ -20,18 +20,27 @@ overrides:
 - :meth:`Plugin.schedule` / :meth:`Plugin.refresh` — new data at given times
   (in the service): a changed picture puts the overlays on the photo again;
 - :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
+
+:meth:`Plugin.oauth_login` — a login to a service with OAuth 2 on the plugin
+page of the WebUI (:mod:`epiframe.plugins.oauth`).
+
+Helpers (not hooks): :meth:`Plugin.report_problem` / :meth:`Plugin.report_success`
+— the plugin's problems in the diagnostics, Home Assistant and the Telegram
+notifications.
 """
 
 import logging
 import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
 from epiframe.photos.model import Photo
+from epiframe.plugins.problems import NOTIFY_AFTER, ProblemStore
 from epiframe.plugins.schedule import Schedule
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
@@ -39,6 +48,7 @@ from epiframe.tiles.model import Tile, TileSize
 from epiframe.web.extensions import Action, Route, Website
 
 if TYPE_CHECKING:
+    from epiframe.plugins.oauth import OAuthLogin
     from epiframe.service.frame import Frame
 
 CONFIG_FILE = "config.cfg"
@@ -57,6 +67,7 @@ HOOKS = (
     "schedule",
     "refresh",
     "service_thread",
+    "oauth_login",
 )
 
 
@@ -234,9 +245,42 @@ class Plugin:
         folder. The changed pictures of all plugins are put on the photo together,
         within the working hours, on e-Paper not more often than every
         ``overlay_interval`` minutes; the photo itself and the time of the next
-        photo change stay. An exception is logged.
+        photo change stay. An exception is logged and reported as a problem of
+        the plugin (:meth:`report_problem`) until a refresh works again.
         """
         return False
+
+    # ------------------------------------------------------------------- login
+
+    def oauth_login(self) -> "OAuthLogin | None":
+        """The OAuth 2 login of the plugin (e.g. to Spotify):
+        ``OAuthLogin(Provider(...), self.path)``, its app's settings from
+        :attr:`config`; ``None``: not now (e.g. no client ID yet). The plugin
+        page of the WebUI gets a *Login* tab; get the token with
+        ``login.access_token()`` (``LoginNeeded``: report it as a problem)."""
+        return None
+
+    # ---------------------------------------------------------------- problems
+
+    def report_problem(
+        self, problem: str, *, notify_after: timedelta = NOTIFY_AFTER
+    ) -> None:
+        """The plugin has ``problem`` (e.g. "No connection to the API", "The login
+        has expired: log in again on the plugin page"); it goes on until
+        :meth:`report_success`.
+
+        It is shown at once in the diagnostics, ``epiframe doctor`` and the
+        problem entity of Home Assistant; a Telegram message comes when it has
+        lasted ``notify_after`` (an hour: a short outage sends nothing;
+        ``timedelta()``: at once, for what doesn't end by itself). Usable in
+        every hook, in the service and in the photo update.
+        """
+        ProblemStore().report(self, problem, notify_after=notify_after)
+
+    def report_success(self) -> None:
+        """The plugin works (e.g. its data was read): a problem ends, and the
+        time of this success is shown with the next one."""
+        ProblemStore().succeeded(self)
 
     # ------------------------------------------------------------------ WebUI
 

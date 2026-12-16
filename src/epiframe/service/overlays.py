@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from epiframe.core.logs import get_logger
 from epiframe.core.sun import Place
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.problems import ProblemStore
 from epiframe.service.frame import Frame
 from epiframe.update.pipeline import clean_file
 
@@ -87,7 +88,9 @@ class OverlayRefresh:
             changed = bool(plugin.refresh(self.frame))
         except Exception as error:
             log.error(f"Refresh of plugin {plugin.name} failed: {error!r}")
+            ProblemStore().report(plugin, f"Refresh failed: {error!r}", by_core=True)
             return False
+        ProblemStore().succeeded(plugin, by_core=True)
         if changed:
             log.info(f"Plugin {plugin.name}: the picture changed")
         return changed

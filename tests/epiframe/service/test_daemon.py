@@ -31,6 +31,7 @@ from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.mqtt.client import HomeAssistant
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.problems import ProblemStore
 from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
     BOT_START,
@@ -1076,6 +1077,9 @@ def test_plugin_threads(
     assert "Service thread of plugin Clock failed: RuntimeError('no clock')" in (
         caplog.text
     )
+    assert ProblemStore().problems()["clock"].problem == (
+        "Its service thread failed: RuntimeError('no clock')"
+    )
     assert [thread.name for thread in service.threads][-2:] == [
         "plugin clock",
         "plugin clock",
@@ -1395,3 +1399,19 @@ def test_notification_error_is_logged(
     assert messages(caplog) == [
         "Error sending the Telegram notifications! broken config"
     ]
+
+
+def test_problems_of_other_plugins_forgotten_at_the_start(
+    make_service: MakeService, plugins: MagicMock
+) -> None:
+    ProblemStore().report(plugin(lambda frame, stop: None), "x")
+    kept = plugin(lambda frame, stop: None)
+    kept.folder = "kept"
+    ProblemStore().report(kept, "y")
+    plugins.return_value.enabled.return_value = [kept]
+    service = make_service(PARTS["web"])
+
+    service.start()
+    service.shutdown()
+
+    assert list(ProblemStore().problems()) == ["kept"]

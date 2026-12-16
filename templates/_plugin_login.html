@@ -1,0 +1,57 @@
+{# The OAuth 2 login of a plugin (epiframe.web.oauth_page), inside plugins.html. #}
+<section class="plugin-login" aria-label="Login">
+{% if login is none %}
+	<div class="alert alert-warning" role="status">
+		<i class="bi bi-exclamation-triangle me-1"></i>The login isn't possible yet: fill in the settings of the plugin
+		(e.g. the client ID of its app) and save them; see the log if it stays so.
+	</div>
+{% else %}
+	{% set name = login.provider.name %}
+	{% set token = login.token %}
+	<p class="mb-3">
+		{% if token %}
+		<span class="badge rounded-pill bg-success-subtle text-success-emphasis"><i class="bi bi-check-circle me-1"></i>Logged in to {{ name }}</span>
+		{% else %}
+		<span class="badge rounded-pill text-bg-secondary">Not logged in to {{ name }}</span>
+		{% endif %}
+	</p>
+	<ol class="mb-3">
+		<li class="mb-2">
+			In the app of {{ name }}, the <em>Redirect URI</em> must be
+			<code class="text-break">{{ login.provider.redirect_uri }}</code>.
+		</li>
+		<li class="mb-2">
+			<form method="POST" action="" target="_blank" class="d-inline">
+				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+				<button class="btn btn-sm btn-primary" type="submit" name="action" value="start">
+					<i class="bi bi-box-arrow-up-right me-1"></i>Open the login page of {{ name }}
+				</button>
+			</form>
+			and log in there (a new tab).
+		</li>
+		<li>
+			The new tab then shows an error page (the address is on your computer, not on the frame): copy the
+			<strong>whole address</strong> of that page and paste it here.
+			<form method="POST" action="" class="mt-2 d-flex flex-wrap gap-2">
+				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+				<label class="visually-hidden" for="oauth-address">The address after the login</label>
+				<input class="form-control flex-grow-1" style="min-width: 16rem" type="url" id="oauth-address"
+					name="address" required maxlength="4000" autocomplete="off"
+					placeholder="{{ login.provider.redirect_uri }}?code=...">
+				<button class="btn btn-primary" type="submit" name="action" value="finish">
+					<i class="bi bi-box-arrow-in-right me-1"></i>Log in
+				</button>
+			</form>
+		</li>
+	</ol>
+	{% if token %}
+	<form method="POST" action="">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		<button class="btn btn-outline-danger" type="submit" name="action" value="logout"
+			data-confirm="Log out of {{ name }}? The plugin stops working until the next login.">
+			<i class="bi bi-box-arrow-right me-1"></i>Log out
+		</button>
+	</form>
+	{% endif %}
+{% endif %}
+</section>

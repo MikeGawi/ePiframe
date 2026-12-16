@@ -7,7 +7,7 @@ language needs: "15 grudnia" (Polish and Czech change the month), "15. Dezember"
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -161,6 +161,18 @@ LANGUAGES = {
     ),
 }
 DEFAULT = "en"
+# a picture made of the last data (no connection): "as of 15 Dec 18:00"
+AS_OF = {
+    "en": "as of {when}",
+    "pl": "stan na {when}",
+    "de": "Stand {when}",
+    "fr": "données du {when}",
+    "es": "datos de {when}",
+    "it": "dati del {when}",
+    "nl": "stand {when}",
+    "pt": "dados de {when}",
+    "cs": "stav k {when}",
+}
 
 
 def language(code: str) -> Language:
@@ -200,3 +212,15 @@ def day_label(day: date, today: date, code: str, short: bool = False) -> str:
     if day == today + timedelta(days=1):
         return names.tomorrow
     return day_name(day, code, short)
+
+
+def time_text(moment: datetime) -> str:
+    """``18:05``, ``9:30`` (24 hours, no leading zero)."""
+    return f"{moment.hour}:{moment.minute:02}"
+
+
+def as_of_text(moment: datetime, code: str) -> str:
+    """``as of 15 Dec 18:00``: the time of the data drawn (from a cache)."""
+    names = language(code)
+    day = names.date.format(day=moment.day, month=month_name(moment, code, True))
+    return AS_OF.get(code, AS_OF[DEFAULT]).format(when=f"{day} {time_text(moment)}")

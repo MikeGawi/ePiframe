@@ -13,6 +13,7 @@ from epiframe.core import releases, system, wifi
 from epiframe.core.network import CONNECTIVITY_TIMEOUT, CONNECTIVITY_URL, check_internet
 from epiframe.diagnostics.model import Finding, error, ok, skipped, warning
 from epiframe.display import process as display_process
+from epiframe.plugins.problems import PluginState, ProblemStore
 from epiframe.service import unclean
 from epiframe.version import VERSION
 
@@ -272,3 +273,27 @@ def web_login(config: ConfigManager) -> Finding:
         "No users: anybody in the network can use the WebUI and the API",
         USERS_HINT,
     )
+
+
+PLUGINS_HINT = (
+    "See the settings of the plugin and the log (Log page); the plugin may say"
+    " what to do in the problem itself."
+)
+WHEN = "%d.%m %H:%M"
+
+
+def plugin_problem_text(state: PluginState) -> str:
+    """``Calendar: no connection (since 14.12 10:05, worked 14.12 09:00)``."""
+    times = [f"since {state.since.strftime(WHEN)}"] if state.since else []
+    if state.success:
+        times.append(f"worked {state.success.strftime(WHEN)}")
+    when = f" ({', '.join(times)})" if times else ""
+    return f"{state.name}: {state.problem}{when}"
+
+
+def plugins(config: ConfigManager) -> Finding:
+    """The problems the plugins reported (the service, the photo update)."""
+    problems = ProblemStore().problems().values()
+    if not problems:
+        return ok("No problem reported")
+    return warning("; ".join(map(plugin_problem_text, problems)), PLUGINS_HINT)
