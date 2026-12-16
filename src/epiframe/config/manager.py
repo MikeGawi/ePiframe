@@ -28,6 +28,7 @@ from epiframe.processing.orientation import (
 )
 from epiframe.sources.local import create_directory
 from epiframe.tiles import grid
+from epiframe.weather import tile as weather_tile
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
 from epiframe.web.extensions import Level
@@ -258,7 +259,7 @@ def _weather_settings() -> list[ConfigProperty]:
             "position",
             INTEGER,
             dependency="show_weather",
-            possible=Position.values(),
+            possible=[*Position.values(), weather_tile.TILE_POSITION],
         ),
         ConfigProperty("font", INTEGER, dependency="show_weather", min_value=8),
         ConfigProperty(

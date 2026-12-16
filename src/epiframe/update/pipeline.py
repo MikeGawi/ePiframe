@@ -31,8 +31,9 @@ from epiframe.processing.imagemagick import (
 from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, plugin_sources
 from epiframe.update import UpdateError
-from epiframe.weather.openweather import fetch_weather
+from epiframe.weather.openweather import Weather, fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
+from epiframe.weather.tile import is_tile, weather_source
 
 WORK_PREFIX = "pre_"  # the copy of the original edited by the plugins
 CLEAN_PREFIX = "clean_"  # the converted photo without the overlays
@@ -108,9 +109,10 @@ class Pipeline:
         shutil.copyfile(clean, new)
         try:
             self._plugins("postprocess_photo", new, photo)
-            self._tiles(new, photo)
-            if bool(self.config.getint("show_weather")):
-                self._weather(new)
+            weather = self._weather()
+            self._tiles(new, photo, weather)
+            if weather is not None and not is_tile(self.config):
+                self._stamp(new, weather)
             new.replace(target)
         finally:
             new.unlink(missing_ok=True)
@@ -175,21 +177,27 @@ class Pipeline:
             getattr(plugin, hook)(self._photo_file(path, photo))
             log.info("Success!")
 
-    def tiles(self) -> FrameTiles:
-        """The tiles of the layout (``tiles.cfg`` in the plugins folder)."""
+    def tiles(self, weather: Weather | None = None) -> FrameTiles:
+        """The tiles of the layout (``tiles.cfg`` in the plugins folder): of the
+        plugins and of the ``weather``."""
         sources = plugin_sources(self.plugins.with_hook("draw_tile"))
+        if bool(self.config.getint("show_weather")) and is_tile(self.config):
+            sources.append(weather_source(self.config, weather))
         return FrameTiles(self.config, sources, self.plugins.directory)
 
-    def _tiles(self, path: Path, photo: Photo | None) -> None:
-        tiles = self.tiles()
+    def _tiles(self, path: Path, photo: Photo | None, weather: Weather | None) -> None:
+        tiles = self.tiles(weather)
         if not (tiles.placements or tiles.problems):
             return
         log.info("Drawing the tiles...")
         tiles.draw(path, photo)
         log.info("Success!")
 
-    def _weather(self, target: Path) -> None:
-        # the stamp is optional: any failure is logged, the photo is shown anyway
+    def _weather(self) -> Weather | None:
+        """The weather for the stamp or its tile (``None``: off, or it couldn't be
+        got: logged, the photo is shown anyway)."""
+        if not bool(self.config.getint("show_weather")):
+            return None
         log.info("Getting weather data...")
         try:
             weather = fetch_weather(
@@ -198,17 +206,25 @@ class Pipeline:
                 self.config.get("lon"),
                 self.config.get("units"),
             )
-            log.info("Success!")
-            log.info("Putting weather stamp...")
+        except Exception as error:
+            log.error(f"Fail! {error}")
+            return None
+        log.info("Success!")
+        return weather
+
+    def _stamp(self, target: Path, weather: Weather) -> None:
+        log.info("Putting weather stamp...")
+        try:
             draw_stamp(
                 str(target),
                 weather,
                 self.config.get("units"),
                 StampSettings.from_config(self.config),
             )
-            log.info("Success!")
         except Exception as error:
             log.error(f"Fail! {error}")
+            return
+        log.info("Success!")
 
     # ----------------------------------------------------------------- display
 

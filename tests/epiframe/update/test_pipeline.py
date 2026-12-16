@@ -243,6 +243,23 @@ def test_weather_error_is_logged(
     assert pipeline.target.exists()
 
 
+def test_stamp_error_is_logged(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = make_pipeline(show_weather="1", apikey="key", lat="53.2", lon="7.7")
+    Image.new("RGB", (200, 100), "white").save(original, format="BMP")
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER | {"weather": [{"icon": "99x"}]})
+        pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert caplog.messages[-2:] == [
+        "Putting weather stamp...",
+        "Fail! Unknown weather icon '99x'",
+    ]
+    assert pipeline.target.exists()
+
+
 # ------------------------------------------------------------------- compose
 
 
@@ -323,6 +340,35 @@ def test_tiles_on_the_photo_and_a_strip_beside_it(
     with Image.open(pipeline.clean) as clean:
         assert clean.getpixel((700, 100)) == (255, 255, 255)
     assert caplog.messages[-2:] == ["Drawing the tiles...", "Success!"]
+
+
+@pytest.mark.parametrize("status", [200, 500])
+def test_weather_tile_instead_of_the_stamp(
+    make_pipeline: MakePipeline,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+) -> None:
+    Path("plugins").mkdir()
+    write_layout(
+        Path("plugins", "tiles.cfg"),
+        [Placement("epiframe.weather", TileSize.SMALL, column=4, row=0)],
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pipeline = make_pipeline(
+        show_weather="1", apikey="key", lat="53.2", lon="7.7", position="4"
+    )
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER, status_code=status)
+        pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert "Putting weather stamp..." not in caplog.messages
+    assert "Drawing the tiles..." in caplog.messages
+    with Image.open(pipeline.target) as shown:
+        tile = shown.convert("L").crop((640, 0, 800, 160))
+        drawn = sum(tile.histogram()[:128]) > 0
+    assert drawn is (status == 200)  # no weather: an empty tile
 
 
 def test_no_tiles_no_drawing(

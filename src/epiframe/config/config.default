@@ -471,7 +471,8 @@ lat=
 # Default: empty
 lon=
 
-# Corner of the weather stamp: 0 left-top, 1 right-top, 2 left-bottom, 3 right-bottom.
+# Corner of the weather stamp: 0 left-top, 1 right-top, 2 left-bottom, 3 right-bottom,
+# or 4: a tile of the grid (its size and place on the Tiles page of the WebUI).
 # Default: 0 (left-top)
 position=0
 
