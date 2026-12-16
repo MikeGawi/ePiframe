@@ -229,6 +229,9 @@ HDMI:
 
 - [ ] `v2` merged into `master` (for `v2.0.0`; the alphas are released from `v2`)
 - [ ] GitHub release published with the tag `vX.Y.Z` (pre-release for alpha / beta) and the release notes
+- [ ] A new version (`vX.Y.0`) has its announcement: the release creates a discussion in *Announcements*
+      (*Create a discussion for this release*, or `gh release create ... --discussion-category Announcements`);
+      after a release without it: `gh release edit vX.Y.Z --discussion-category Announcements`
 - [ ] The release workflow attached `epiframe_<version>_armhf.deb`, `_arm64.deb`, `_amd64.deb` and
       `openapi.json` to the release
 - [ ] The README install command (`wget .../master/install.sh` + `sudo bash install.sh`) installs this release
