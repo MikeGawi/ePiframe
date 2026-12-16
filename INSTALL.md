@@ -628,6 +628,9 @@ To install a plugin:
 
 **_NOTE_** - ePiframe 2.0 uses the Plugin API v2: plugins written for ePiframe 1.x must be updated (a plugin that can't be loaded is skipped with an error in the log, the frame keeps working).
 
+**_NOTE_** - A plugin can need a newer ePiframe (e.g. 2.4 for the [tiles](#tiles)): the *ePiframe* column of the plugin
+list says which. An older ePiframe doesn't load it and says why in the log and on the *Plugins* page: update ePiframe.
+
 **_NOTE_** - Plugins that change the photo can overlap each other (e.g. a frame drawn over the information on the photo). Their execution order is kept in `plugins/order.cfg` and can be changed on the *Plugins* page of the WebUI (*Execution order*).
 
 ### Overlays
@@ -657,6 +660,12 @@ of a plugin that is turned off stays there and comes back with it.
 
 The weather stamp becomes a tile with `[Weather]->position=4` (small: the icon above the temperature; wide: side by
 side, both as big as the tile allows); `0`-`3` keep it in a corner as before.
+
+All tiles have one look, `[Display]->tile_theme`: `light` (a white card), `dark` (a black card) or `clear` (no card,
+white text outlined in black, right on the photo); a tile can have its own theme on the *Tiles* page. The colors follow
+the display: what stands out (today, a count) is red on a red or a color e-Paper, yellow on a yellow one, gray on a
+4-gray one, and the tiles use only colors the display has (they are not dithered). Names of days and months (e.g. in a
+calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt` or `cs`.
 
 ## Update
 
