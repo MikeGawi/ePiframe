@@ -81,7 +81,8 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       `overlay_interval=1`): a small change (one tile) gets a partial refresh, on `epd7in5_V2` only its box flashes;
       a change over `max_partial_area` percent (e.g. a strip, or `max_partial_area=1`) a full one; with the status
       icons on they stay; a full refresh after `max_partial_refreshes` partial ones of the icons and the overlays
-- [ ] Message on the frame: `/message 5m Obiad gotowy! Zejdźcie na dół` (screen and `message_layout=strip`, light,
+- [ ] Message on the frame: `/message 5m Obiad gotowy! Zejdźcie na dół` (screen and `message_layout=strip` with 1 and 2
+      `message_strip_rows`: the tiles above the strip stay; light,
       dark and clear theme): Polish letters, no emoji; *Next update* says *Message until ...*; after 5 minutes the same
       photo with fresh tiles (a strip often with a partial refresh), its time unchanged; `/resume` and `/next` end it
       earlier; a restart of the service keeps it; out of the working hours refused with `allow_triggers=0`.

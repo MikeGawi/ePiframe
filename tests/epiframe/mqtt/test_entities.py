@@ -63,8 +63,8 @@ def test_control(make_mqtt_frame: MakeFrame) -> None:
         "button/next",
         "button/longer",
         "switch/hold",
-        "button/clean",
         "text/message",
+        "button/clean",
     ]
 
 
@@ -77,11 +77,11 @@ def test_admin_with_hdmi_and_the_photo(make_mqtt_frame: MakeFrame) -> None:
         "button/next",
         "button/longer",
         "switch/hold",
+        "text/message",
         "switch/display",
         "button/restart",
         "button/reboot",
         "button/poweroff",
-        "text/message",
         "number/interval",
         "image/photo",
     ]

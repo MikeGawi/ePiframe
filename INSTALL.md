@@ -796,7 +796,8 @@ fresh tiles), or the next one when its time has passed.
   (`/message 30m ...`, `/message 2h ...`, `/message 18:00 ...`: for that time, as for `/hold`), `show_message` in the
   [API](#api) (also with the layout), the *Message* text in [Home Assistant](#home-assistant). Up to 200 characters
   with the letters of all European languages; emoji and symbols are left out. `[Display]->message_layout`: `screen`
-  (big text on the whole display, default) or `strip` (a strip at the bottom of the photo), in the look of the tiles
+  (big text on the whole display without the tiles, default) or `strip` (a strip at the bottom of the photo,
+  `[Display]->message_strip_rows` rows of the grid of tiles high (1); the tiles above it stay), in the look of the tiles
   (`tile_theme`). It stays for `[Display]->message_minutes` (60) when no time is given.
 * **An image from an address:** `/image http://...` in the bot (`/image 2m http://...`: for 2 minutes), `show_image` in
   the API: a JPEG, PNG, GIF, WebP or BMP image of an `http` or `https` address (at most 10 MB, downloaded within 15

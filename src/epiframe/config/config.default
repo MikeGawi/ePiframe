@@ -258,22 +258,29 @@ safe_margin_bottom=0
 safe_margin_image=0
 
 # Size of a cell of the grid of tiles in pixels (plugins and the weather stamp can
-# draw tiles of 1, 2 or 4 cells, or a strip along an edge; see the Tiles page of
+# draw tiles of 1, 2 or 4 cells, or a strip along an edge; see Plugins -> Tiles in
 # the WebUI). A multiple of 8, at least 16.
 # Default: empty (about a fifth of the longer side of the display, e.g. 160 at 800x480)
 tile_cell=
 
 # Look of the tiles: light (a white card), dark (a black card) or clear (no card,
-# outlined text on the photo). A tile can have its own on the Tiles page of the
+# outlined text on the photo). A tile can have its own in Plugins -> Tiles of the
 # WebUI. The colors follow the display (e.g. red on a red e-Paper).
 # Default: light
 tile_theme=light
 
 # Look of a message on the frame (/message in the Telegram bot, show_message in the
-# API, the Message text in Home Assistant): screen (big text on the whole display) or
-# strip (a strip at the bottom of the photo). In the look of tile_theme.
+# API, the Message text in Home Assistant): screen (big text on the whole display, no
+# tiles) or strip (a strip at the bottom of the photo, the tiles above it stay). In the
+# look of tile_theme.
 # Default: screen
 message_layout=screen
+
+# Height of the message strip in rows of the grid of tiles (tile_cell), at the bottom
+# of the grid. The tiles above the strip stay on the photo.
+# Value from 1 to 6.
+# Default: 1
+message_strip_rows=1
 
 # How long a message stays on the frame in minutes when the command gives no time
 # (e.g. /message 2h Dinner is ready). The scheduled photo changes wait meanwhile,
@@ -514,7 +521,7 @@ lat=
 lon=
 
 # Corner of the weather stamp: 0 left-top, 1 right-top, 2 left-bottom, 3 right-bottom,
-# or 4: a tile of the grid (its size and place on the Tiles page of the WebUI).
+# or 4: a tile of the grid (its size and place in Plugins -> Tiles of the WebUI).
 # Default: 0 (left-top)
 position=0
 

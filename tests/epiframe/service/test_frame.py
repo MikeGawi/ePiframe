@@ -579,5 +579,6 @@ def test_clean_photo(photos: Frame, tmp_path: Path) -> None:
 def test_temporary_commands_are_there(frame: Frame) -> None:
     names = [command.name for command in frame.commands]
 
-    assert names.index("message") == names.index("storage") + 1
-    assert "image" in names
+    # right after Hold Photo: on the Tools page under its button
+    assert names.index("message") == names.index("hold") + 1
+    assert names.index("image") == names.index("hold") + 2

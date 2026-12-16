@@ -1,8 +1,10 @@
 """Draws a message: big text on the whole screen, or a strip at the bottom of the
 photo.
 
-The message is drawn on the clean converted photo (the photo shows through the
-clear theme and around the strip) with the drawing kit of the tiles: the tile
+The whole screen is drawn on the clean converted photo (the photo shows through
+the clear theme), the strip on the photo with its overlays (the tiles above it
+stay): ``message_strip_rows`` rows of the grid of tiles high, at its bottom. The
+message is drawn with the drawing kit of the tiles: the tile
 theme in the colors of the display, the bundled fonts with the letters of all
 European languages, the text as big as it fits, within the safe margins. Emoji
 and other symbols the fonts don't have are left out.
@@ -18,11 +20,12 @@ from epiframe.config.property import ValueSource
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.temporary.model import Layout
 from epiframe.tiles.compose import in_mode
+from epiframe.tiles.grid import Grid, cell_setting
 from epiframe.tiles.model import Tile, TileSize
 from epiframe.tiles.paint import ELLIPSIS, MIN_TEXT, Painter, shorten
 from epiframe.tiles.theme import Theme
 
-STRIP = 0.3  # the height of the strip, of the display's
+STRIP = 0.3  # the height of the strip without a grid of tiles, of the display's
 LARGEST = 1 / 3  # the biggest text on the whole screen, of the height
 LARGEST_IN_STRIP = 0.6  # of the height of the strip
 SHRINK = 0.92  # the next smaller text size tried
@@ -108,14 +111,35 @@ def _height(font: ImageFont.FreeTypeFont, lines: int) -> int:
     return _step(font) * lines
 
 
-def draw_message(
-    image: Image.Image, text: str, layout: Layout, theme: Theme, margins: SafeMargins
+def strip_box(
+    size: tuple[int, int], margins: SafeMargins, rows: int, cell: int | None = None
+) -> tuple[int, int, int, int]:
+    """The strip: the bottom ``rows`` rows of the grid of tiles (of ``cell``
+    pixels), across the safe area; without a grid a part of its height."""
+    left, top, right, bottom = margins.bounds(size)
+    grid = Grid.make(size, margins, cell)
+    if not grid.rows:
+        return left, bottom - round((bottom - top) * STRIP), right, bottom
+    grid_bottom = grid.top + grid.rows * grid.cell
+    return left, grid_bottom - min(rows, grid.rows) * grid.cell, right, grid_bottom
+
+
+def draw_message(  # noqa: PLR0913 (the strip: its rows and the cell)
+    image: Image.Image,
+    text: str,
+    layout: Layout,
+    theme: Theme,
+    margins: SafeMargins,
+    *,
+    rows: int = 1,
+    cell: int | None = None,
 ) -> None:
-    """Draw ``text`` on the upright RGB ``image`` (in place)."""
-    left, top, right, bottom = margins.bounds(image.size)
+    """Draw ``text`` on the upright RGB ``image`` (in place); the strip is
+    ``rows`` rows of the grid of tiles of ``cell`` pixels high."""
     if layout is Layout.STRIP:
-        top = bottom - round((bottom - top) * STRIP)
-    box = (left, top, right, bottom)
+        box = strip_box(image.size, margins, rows, cell)
+    else:
+        box = margins.bounds(image.size)
     tile = Tile(image.crop(box), TileSize.LARGE, None, None, theme)
     paint = Painter(tile)
     if layout is Layout.STRIP:
@@ -152,5 +176,7 @@ def message_picture(
         palette = stored.copy() if mode == "P" else None
         image = orientation.upright(stored).convert("RGB")
     theme = Theme.from_config(config)
-    draw_message(image, text, layout, theme, SafeMargins.from_config(config))
+    margins = SafeMargins.from_config(config)
+    rows, cell = config.getint("message_strip_rows"), cell_setting(config)
+    draw_message(image, text, layout, theme, margins, rows=rows, cell=cell)
     orientation.stored(in_mode(image, mode, palette)).save(target)

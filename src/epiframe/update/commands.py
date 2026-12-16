@@ -11,7 +11,7 @@ from epiframe.display.calibration import calibration_image, save_calibration
 from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.temporary.message import message_picture
-from epiframe.temporary.model import ContentFile, Kind, picture_file
+from epiframe.temporary.model import ContentFile, Kind, Layout, picture_file
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Originals
 from epiframe.update.pipeline import Pipeline
@@ -60,9 +60,10 @@ class FileCommands:
         self.pipeline.compose(clean, self.pipeline.target, None)
 
     def temporary(self) -> None:
-        """Make the picture of the temporary content (a message on the clean
-        converted photo, or the downloaded image converted for the whole
-        display); the service shows it."""
+        """Make the picture of the temporary content (a message on the whole
+        screen on the clean converted photo, a strip on the photo with its
+        overlays, or the downloaded image converted for the whole display); the
+        service shows it."""
         content = ContentFile(paths.TEMPORARY_FILE).read()
         if content is None:
             raise UpdateError("No temporary content to show!")
@@ -71,7 +72,9 @@ class FileCommands:
             self.pipeline.convert_plain(existing(Path(content.image)), target)
             return
         clean = self.pipeline.clean
-        base = clean if clean.is_file() else existing(self.pipeline.target)
+        # the strip keeps the overlays: on the photo with them
+        on_overlays = content.layout is Layout.STRIP or not clean.is_file()
+        base = existing(self.pipeline.target) if on_overlays else clean
         message_picture(
             base, target, content.text, content.layout, self.pipeline.config
         )

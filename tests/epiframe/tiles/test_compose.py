@@ -37,6 +37,7 @@ class Config:
             "epaper_color": "BW",
             "tile_theme": "light",
             "language": "en",
+            "message_strip_rows": "1",
         } | values
 
     def get(self, name: str) -> str:
