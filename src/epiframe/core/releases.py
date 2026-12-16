@@ -30,8 +30,9 @@ TIMEOUT = 15  # seconds
 CHECK_EVERY = 24 * 3600  # seconds between the checks
 RETRY_AFTER = 3600  # seconds after a failed check
 DEB_CONFIG_DIR = "/etc/epiframe"  # the configuration folder of the DEB package
-# the update steps of a release: INSTALL.md at its tag (GitHub anchors of the headings)
-INSTALL_URL = "https://github.com/MikeGawi/ePiframe/blob/{tag}/INSTALL.md#{anchor}"
+# the update steps: INSTALL.md on the docs site (it shows master, the newest
+# release, which is the one offered); anchors of the headings as the site makes them
+INSTALL_URL = "https://mikegawi.github.io/ePiframe/install/#{anchor}"
 UPDATE_ANCHOR = "update"  # ## Update
 DEB_ANCHOR = "install-the-deb-package"  # ### Install the DEB package
 
@@ -118,17 +119,16 @@ def deb_installed() -> bool:
     return Path(paths.CONFIG_FILE).parent == Path(DEB_CONFIG_DIR)
 
 
-def install_url(release: Release, deb: bool) -> str:
-    """The update steps in INSTALL.md of ``release`` (install.sh or the DEB
-    package), so that they fit the release and not the running version."""
-    anchor = DEB_ANCHOR if deb else UPDATE_ANCHOR
-    return INSTALL_URL.format(tag=release.tag, anchor=anchor)
+def install_url(deb: bool) -> str:
+    """The update steps in INSTALL.md on the docs site (install.sh or the DEB
+    package)."""
+    return INSTALL_URL.format(anchor=DEB_ANCHOR if deb else UPDATE_ANCHOR)
 
 
 def update_hint(release: Release) -> str:
     """How to update to ``release`` (install.sh or the DEB package)."""
     deb = deb_installed()
-    steps = install_url(release, deb)
+    steps = install_url(deb)
     if deb:
         return (
             f"Download the DEB package of {release.tag} for this device from"

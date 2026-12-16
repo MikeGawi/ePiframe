@@ -127,7 +127,7 @@ def tools() -> Any:
         commands=listed,
         power_off=power_off,
         release=release,
-        steps=install_url(release, deb) if release else "",
+        steps=install_url(deb),
         deb=deb,
         admin=allowed(Level.ADMIN),
     )
