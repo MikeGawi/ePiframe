@@ -61,14 +61,21 @@ def hide_token(text: str, token: str) -> str:
     return text.replace(token, HIDDEN) if token else text
 
 
-def connect(token: str, timeout: float = CONNECTION_TIMEOUT) -> telebot.TeleBot:
+def connect(
+    token: str, timeout: float = CONNECTION_TIMEOUT, *, threaded: bool = False
+) -> telebot.TeleBot:
     """Return a bot for ``token`` that Telegram accepted.
+
+    ``threaded``: the bot gets a pool of worker threads for its handlers, only
+    for the bot that polls (pyTelegramBotAPI starts the pool with the bot and
+    never ends it: a bot made for a check or one message would leave two
+    threads behind every time).
 
     A malformed token raises ``ValueError``; no connection or a token refused by
     Telegram raise ``Warning`` (a configuration warning, the network may be down).
     The messages never contain the token.
     """
-    bot = telebot.TeleBot(token)
+    bot = telebot.TeleBot(token, threaded=threaded)
     error = check_internet(API_URL, timeout)
     if error:
         raise Warning(error)
@@ -172,7 +179,7 @@ class TelegramBot:
         frame.refresh()
         self.frame = frame
         self.token = frame.token
-        self.bot = bot or connect(self.token)
+        self.bot = bot or connect(self.token, threaded=True)
         self.commands = Commands(frame)
         self.bot.set_update_listener(self.handle)
         self.bot.register_callback_query_handler(self.handle_press, func=every_press)
