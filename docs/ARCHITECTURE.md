@@ -111,7 +111,8 @@ sequenceDiagram
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
-   (`clean_photo.bmp`), then the overlays on a copy of it: the plugins' `postprocess_photo`, the weather stamp
+   (`clean_photo.bmp`; a strip of tiles takes its edge from the photo), then the overlays on a copy of it: the
+   plugins' `postprocess_photo`, the tiles ([`tiles/`](../src/epiframe/tiles/)), the weather stamp
    ([`weather/`](../src/epiframe/weather/)). `prepare --overlays` repeats only this step (a plugin's picture
    changed). After a failed conversion the
    next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
@@ -200,6 +201,7 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
+| `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg` |
 | `schedule`, `refresh` | service (`overlays` thread) | `refresh` once at the start, then at the times of `schedule`; a changed picture puts the overlays on the photo again |
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
@@ -240,4 +242,5 @@ a template and a tutorial.
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
 | `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
-| `plugins/` | The Plugin API v2 base class and the plugin manager. |
+| `plugins/` | The Plugin API v2 base class, the plugin manager and the schedule of the plugins' refresh. |
+| `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page. |
