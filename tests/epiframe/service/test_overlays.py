@@ -129,21 +129,26 @@ def test_a_photo_change_sooner_than_the_interval(
     assert asked(triggers) == 1  # the overlays don't wait for it
 
 
-def test_hdmi_at_once(make_frame: MakeFrame, triggers: list[Request]) -> None:
-    frame = make_frame(display_type="HDMI")
+def test_hdmi_waits_for_the_interval_too(
+    make_frame: MakeFrame, triggers: list[Request]
+) -> None:
+    frame = make_frame(display_type="HDMI", overlay_interval="5")
     plugin_of(frame)
-    shown(0)
-    frame.next_update = NOW + timedelta(minutes=1)
+    shown(4)
+    refresh = OverlayRefresh(frame, threading.Event())
 
-    OverlayRefresh(frame, threading.Event()).step(NOW)
+    refresh.step(NOW)
+    assert asked(triggers) == 0
 
+    refresh.step(NOW + timedelta(minutes=1))
     assert asked(triggers) == 1
 
 
+@pytest.mark.parametrize("display", ["SPI", "HDMI"])
 def test_off_waits_for_the_photo_changes(
-    make_frame: MakeFrame, triggers: list[Request]
+    make_frame: MakeFrame, triggers: list[Request], display: str
 ) -> None:
-    frame = make_frame(overlay_interval="0")
+    frame = make_frame(overlay_interval="0", display_type=display)
     plugin = plugin_of(frame)
     shown(60)
 

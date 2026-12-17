@@ -332,8 +332,8 @@ To get the needed values:
   makes it a [tile](#tiles))
 * The weather stamp appears on the photo after the next photo change
 * `[Weather]->weather_refresh` (minutes, `0` by default) refreshes the weather stamp between the photo changes too:
-  only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)). On e-Paper every
-  refresh makes the panel flash, so it is not done more often than `[Display]->overlay_interval`
+  only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)), not more often
+  than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
 
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
 
@@ -654,10 +654,10 @@ keeps the converted photo without them (`clean_` + `photo_convert_filename`) and
 with a schedule gets new data at its times (e.g. every hour, at midnight, at sunset) and when its picture changed,
 only the overlays are put on the photo again: about a second instead of a whole conversion, and the photo and the
 time of the next photo change stay. The changes of all plugins are shown together and only within the working hours.
-On e-Paper (every refresh makes the panel flash) they wait until `[Display]->overlay_interval` minutes (15 by
-default) have passed since the last refresh of the panel; when the next photo change comes within 2 minutes, it shows them.
-With `overlay_interval=0` the panel is refreshed only at the photo changes: they show the new data of the plugins.
-HDMI shows them at once.
+They wait until `[Display]->overlay_interval` minutes (15 by default; on e-Paper every refresh makes the panel flash)
+have passed since the last refresh of the display; when the next photo change comes within 2 minutes, it shows them.
+`overlay_interval=1` shows them almost at once (e.g. on HDMI). With `overlay_interval=0` the display is refreshed only
+at the photo changes: they show the new data of the plugins.
 
 On a black and white Waveshare panel with the partial refresh (see the status icons in [Service control](#service-control)) a small change
 of the overlays gets a partial refresh: when the box around the changed pixels is at most

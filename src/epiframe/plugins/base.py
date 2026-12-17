@@ -245,10 +245,11 @@ class Plugin:
         It runs in a thread of the service; the drawing (:meth:`postprocess_photo`)
         runs in the photo update process: keep the data in a file in the plugin's
         folder. The changed pictures of all plugins are put on the photo together,
-        within the working hours, on e-Paper not more often than every
-        ``overlay_interval`` minutes; the photo itself and the time of the next
-        photo change stay. An exception is logged and reported as a problem of
-        the plugin (:meth:`report_problem`) until a refresh works again.
+        within the working hours, not more often than every
+        ``overlay_interval`` minutes (0: only with the next photo); the photo
+        itself and the time of the next photo change stay. An exception is
+        logged and reported as a problem of the plugin (:meth:`report_problem`)
+        until a refresh works again.
         """
         return False
 
