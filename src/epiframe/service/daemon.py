@@ -25,6 +25,8 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (photo changes meanwhile use the photos indexed so far); the job has no time
   limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
   and resumes (local folder) or starts over (Drive) later;
+- the refresh of the plugins with a schedule and of the weather stamp, which puts
+  the changed overlays on the photo (:mod:`epiframe.service.overlays`);
 - the service threads of the plugins (``Plugin.service_thread``);
 - the systemd watchdog (:mod:`epiframe.service.watchdog`, when the unit asks
   for it): it tells systemd that the service is alive only while :meth:`Service.health`
@@ -86,8 +88,9 @@ from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
-from epiframe.service.frame import Care, Frame, Request
+from epiframe.service.frame import Care, Frame, Request, Trigger
 from epiframe.service.health import Health
+from epiframe.service.overlays import OverlayRefresh
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -226,7 +229,8 @@ class Service:
         with self.frame.changing():
             self.publish(busy=True)
             try:
-                self.icons(on=(Icon.BUSY,))
+                if tuple(arguments) != Trigger.OVERLAYS.arguments:  # ~1 s, no icon
+                    self.icons(on=(Icon.BUSY,))
                 return self.updated(self.refresher.run(arguments, interval))
             finally:
                 self.update_deadline = None
@@ -326,6 +330,7 @@ class Service:
             self._spawn(
                 "cleaning", lambda: self._repeat(cleaning.check, "nightly cleaning")
             )
+            self._spawn("overlays", OverlayRefresh(self.frame, self.stopping).run)
         self._spawn("network", self.watch_network)
         self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):

@@ -147,6 +147,8 @@ dmypy.json
 /stats.db-journal
 /origphoto_thumb.*
 /photo.bmp
+/clean_photo.bmp
+/new_photo.bmp
 /photo_thumb.jpg
 /list.pickle
 

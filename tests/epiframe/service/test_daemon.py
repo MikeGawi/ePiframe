@@ -229,6 +229,19 @@ def test_start_update(
     display.show.assert_called_once_with(Path("photo.bmp"))
 
 
+def test_overlays_without_the_busy_icon(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.OVERLAYS.arguments)) is True
+
+    display.change_icons.assert_not_called()  # it takes a second
+    display.show.assert_called_once_with(Path("photo.bmp"))
+
+
 def test_clean_the_display(
     make_service: MakeService, display: MagicMock, tmp_path: Path
 ) -> None:
@@ -286,13 +299,16 @@ def test_storage_stays_on_when_the_clearing_fails(
     assert "Error cleaning the display: SPI" in messages(caplog)
 
 
-def test_cleaning_only_with_the_schedule(make_service: MakeService) -> None:
+def test_cleaning_and_overlays_only_with_the_schedule(
+    make_service: MakeService,
+) -> None:
     service = make_service(PARTS["telegram"])
 
     service.start()
     service.shutdown()
 
     assert "cleaning" not in [thread.name for thread in service.threads]
+    assert "overlays" not in [thread.name for thread in service.threads]
 
 
 def test_photo_change_times_go_to_the_next_sample(
@@ -721,6 +737,7 @@ def test_run_serves_the_webui_until_stopped(
         "mqtt",
         "buttons",
         "cleaning",
+        "overlays",
         "network",
         "releases",
     ]

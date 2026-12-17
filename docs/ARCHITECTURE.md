@@ -44,6 +44,7 @@ flowchart LR
     scheduler -->|photo, icons| display(["display process"])
     network["network thread<br/>internet check"] -->|offline icon| display
     indexer["indexer thread"] -->|epiframe index, nice 19| indexing(["background indexing"])
+    overlays["overlays thread<br/>plugin refresh"] -->|overlays again| scheduler
 ```
 
 Rectangles are threads of the service, rounded boxes its child processes; the other threads are in the table.
@@ -56,6 +57,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
 | `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
 | `buttons` | The push buttons on the frame when `use_buttons` is on: `gpiozero` watches the pins, this thread runs the commands one after another. ([`buttons/watcher.py`](../src/epiframe/buttons/watcher.py)) |
+| `overlays` | Calls `refresh` of the plugins with a `schedule` (once at the start, then at their times) and, when a picture changed or the weather stamp is due (`weather_refresh`), asks the scheduler to put the overlays on the photo again: within the working hours, on e-Paper not more often than `overlay_interval`, not when the next photo change comes sooner. That runs `epiframe prepare --overlays` (no busy icon) and doesn't move the next photo change. ([`overlays.py`](../src/epiframe/service/overlays.py)) |
 | `cleaning` | Asks the scheduler for the nightly cleaning of an e-Paper panel (`nightly_cleaning`). ([`cleaning.py`](../src/epiframe/service/cleaning.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
@@ -86,7 +88,7 @@ sequenceDiagram
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
-    U->>U: preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U->>U: preprocess_photo, ImageMagick (clean_photo.bmp),<br/>postprocess_photo, weather stamp
     U-->>S: exit code 0, photo.bmp ready
     S->>D: show photo.bmp
     D->>D: display lock, init, full refresh, sleep
@@ -108,8 +110,10 @@ sequenceDiagram
    tries at most. The hot word of the photo's description sets how much longer it stays.
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
-   [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)), the plugins'
-   `postprocess_photo`, the weather stamp ([`weather/`](../src/epiframe/weather/)). After a failed conversion the
+   [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
+   (`clean_photo.bmp`), then the overlays on a copy of it: the plugins' `postprocess_photo`, the weather stamp
+   ([`weather/`](../src/epiframe/weather/)). `prepare --overlays` repeats only this step (a plugin's picture
+   changed). After a failed conversion the
    next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
    settings: after two such failures the index skips them for 30 days or until their file changes.
 7. The service shows the converted photo through a display process, which also ends the busy and the error
@@ -195,7 +199,8 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index |
 | `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
-| `postprocess_photo` | photo update | after ImageMagick, before the weather stamp |
+| `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
+| `schedule`, `refresh` | service (`overlays` thread) | `refresh` once at the start, then at the times of `schedule`; a changed picture puts the overlays on the photo again |
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
 | `service_thread` | service | when the service starts, until it stops |

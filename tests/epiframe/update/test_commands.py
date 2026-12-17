@@ -103,6 +103,7 @@ def test_convert(
 
     assert target == tmp_path / "a.b.bmp"  # 1.x: "ab.bmp"
     assert target.read_bytes() == content
+    assert not (tmp_path / "clean_a.b.bmp").exists()  # only the frame keeps one
     assert source.read_bytes() == content  # 1.x turned the source itself
     assert magick.convert.call_args.args[0] != str(source)  # a copy is converted
     assert magick.convert.call_args.args[3] is None  # no thumbnails
@@ -155,6 +156,29 @@ def test_calibrate(
     with Image.open("photo_thumb.jpg") as thumbnail:
         assert max(thumbnail.size) <= 200
     assert not Path(".photo.bmp").exists()
+
+
+def test_calibrate_gets_no_overlays(make_commands: MakeCommands) -> None:
+    commands = make_commands()
+    commands.pipeline.clean.write_bytes(b"clean")
+
+    commands.calibrate()
+
+    assert not commands.pipeline.clean.exists()
+    with pytest.raises(UpdateError, match="No converted photo to put the overlays on"):
+        commands.overlays()
+    assert Path("photo.bmp").exists()  # the pattern stays
+
+
+def test_overlays(make_commands: MakeCommands, magick: MagicMock) -> None:
+    commands = make_commands()
+    commands.pipeline.clean.write_bytes(b"clean")
+    commands.pipeline.target.write_bytes(b"old")
+
+    commands.overlays()
+
+    assert commands.pipeline.target.read_bytes() == b"clean"
+    magick.convert.assert_not_called()
 
 
 def test_calibrate_without_visible_area(make_commands: MakeCommands) -> None:

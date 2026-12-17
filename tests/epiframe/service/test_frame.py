@@ -450,3 +450,14 @@ def test_commands_are_made_once(frame: Frame) -> None:
 
     assert frame.commands is commands
     assert [command.name for command in commands][:2] == ["next", "longer"]
+
+
+def test_overlays_keep_the_display_time(
+    frame: Frame, triggers: list[Trigger], tmp_path: Path
+) -> None:
+    (tmp_path / "time").write_text("3")
+
+    frame.overlays()
+
+    assert triggers == [Trigger.OVERLAYS]
+    assert frame.multiplier.read() == 3

@@ -172,6 +172,7 @@ def _display_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("control_display_power", BOOLEAN, **hdmi),
         ConfigProperty("allow_triggers", BOOLEAN),
+        ConfigProperty("overlay_interval", INTEGER, min_value=1, **spi),
     ]
 
 
@@ -262,6 +263,9 @@ def _weather_settings() -> list[ConfigProperty]:
             "font_color",
             dependency="show_weather",
             possible=FontColor.values(),
+        ),
+        ConfigProperty(
+            "weather_refresh", INTEGER, dependency="show_weather", min_value=0
         ),
     ]
 

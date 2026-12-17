@@ -49,6 +49,8 @@ class Trigger(Enum):
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
+    # the overlays again (a plugin's picture changed): the photo and its time stay
+    OVERLAYS = ("prepare", "--overlays")
 
     @property
     def arguments(self) -> tuple[str, ...]:
@@ -342,6 +344,11 @@ class Frame:
     def redisplay(self) -> None:
         """Convert and show the downloaded photo again (e.g. a new one uploaded)."""
         self._trigger(Trigger.REDISPLAY)
+
+    def overlays(self) -> None:
+        """Put the overlays on the photo again (a plugin's picture changed); the
+        photo, its display time and the next change stay."""
+        self.on_trigger(Trigger.OVERLAYS)
 
     def calibrate(self) -> None:
         """Show the pattern of the safe area (safe_margin_* settings) until the

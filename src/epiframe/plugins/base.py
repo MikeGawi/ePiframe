@@ -15,6 +15,8 @@ overrides:
 - :meth:`Plugin.extend_api` / :meth:`Plugin.add_action` /
   :meth:`Plugin.add_website` — REST API endpoints, WebUI tool buttons and WebUI
   pages with menu entries;
+- :meth:`Plugin.schedule` / :meth:`Plugin.refresh` — new data at given times
+  (in the service): a changed picture puts the overlays on the photo again;
 - :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
 """
 
@@ -28,6 +30,7 @@ from typing import TYPE_CHECKING, ClassVar, Protocol
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
 from epiframe.photos.model import Photo
+from epiframe.plugins.schedule import Schedule
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
 from epiframe.web.extensions import Action, Route, Website
@@ -46,6 +49,8 @@ HOOKS = (
     "extend_api",
     "add_website",
     "add_action",
+    "schedule",
+    "refresh",
     "service_thread",
 )
 
@@ -179,7 +184,33 @@ class Plugin:
         """Edit the original photo (before the conversion for the display)."""
 
     def postprocess_photo(self, photo: PhotoFile) -> None:
-        """Edit the converted photo (just before it is shown)."""
+        """Edit the converted photo (just before it is shown): an overlay.
+
+        It is drawn on a copy of the clean converted photo, at every photo change
+        and again when a plugin's :meth:`refresh` says its picture changed.
+        """
+
+    # ---------------------------------------------------------------- schedule
+
+    def schedule(self) -> Schedule | None:
+        """When the service calls :meth:`refresh`, e.g.
+        ``Schedule(every=timedelta(hours=1))`` or ``Schedule(at=("0:00",
+        "sunset"))``: once at the start of the service, then at these times.
+        ``None``: never (e.g. turned off in the plugin's settings)."""
+        return None
+
+    def refresh(self, frame: "Frame") -> bool:
+        """Get new data at the times of :meth:`schedule`; return whether the
+        picture of the plugin changed.
+
+        It runs in a thread of the service; the drawing (:meth:`postprocess_photo`)
+        runs in the photo update process: keep the data in a file in the plugin's
+        folder. The changed pictures of all plugins are put on the photo together,
+        within the working hours, on e-Paper not more often than every
+        ``overlay_interval`` minutes; the photo itself and the time of the next
+        photo change stay. An exception is logged.
+        """
+        return False
 
     # ------------------------------------------------------------------ WebUI
 

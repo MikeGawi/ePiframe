@@ -16,6 +16,7 @@ from epiframe.service.scheduler import (
     CHECK,
     NO_NEXT,
     ON_HOLD,
+    OVERLAYS,
     RESUMED,
     SLEEP_NOTICE_EVERY,
     SLEEPING,
@@ -267,6 +268,73 @@ def test_trigger_arguments(make_scheduler: MakeScheduler, starts: Starts) -> Non
     scheduler.task(Trigger.REDISPLAY)
 
     assert starts == [("prepare", "--again")]
+
+
+def test_overlays_keep_the_next_change(
+    make_scheduler: MakeScheduler, starts: Starts, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.frame.timetable.changed = NOW
+    scheduler.task(now=NOW)
+    following = scheduler.frame.next_update
+
+    scheduler.task(Trigger.OVERLAYS, now=NOW + timedelta(minutes=1))
+
+    assert starts == [("prepare", "--overlays")]
+    assert scheduler.frame.timetable.changed == NOW
+    assert scheduler.frame.next_update == following
+    assert OVERLAYS in messages(caplog)
+    assert STARTING not in messages(caplog)
+
+
+def test_a_due_photo_puts_the_overlays_on_anyway(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(slide_interval="300")
+    scheduler.frame.timetable.changed = NOW
+
+    scheduler.task(Trigger.OVERLAYS, now=NOW + timedelta(minutes=5))
+
+    assert starts == [("prepare",)]
+
+
+def test_no_overlays_in_the_off_hours(
+    make_scheduler: MakeScheduler, starts: Starts
+) -> None:
+    scheduler = make_scheduler(working=False, allow_triggers="1")
+
+    scheduler.task(Trigger.OVERLAYS)
+
+    assert starts == []
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        (Trigger.NEXT_PHOTO, Trigger.OVERLAYS),
+        (Trigger.OVERLAYS, Trigger.NEXT_PHOTO),
+    ],
+)
+def test_overlays_never_replace_a_photo_change(
+    make_scheduler: MakeScheduler, order: tuple[Trigger, Trigger]
+) -> None:
+    scheduler = make_scheduler()
+
+    for trigger in order:
+        scheduler.trigger(trigger)
+
+    assert scheduler.wait(0) == (False, Trigger.NEXT_PHOTO)
+
+
+def test_overlays_are_no_activity(
+    make_scheduler: MakeScheduler, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = make_scheduler()
+
+    scheduler.trigger(Trigger.OVERLAYS)
+
+    assert scheduler.wait(0) == (False, Trigger.OVERLAYS)
+    assert TRIGGERED not in messages(caplog)
 
 
 def test_off_hours(

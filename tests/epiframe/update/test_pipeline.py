@@ -19,7 +19,7 @@ from epiframe.processing.imagemagick import (
 )
 from epiframe.processing.orientation import SafeMargins
 from epiframe.update import UpdateError
-from epiframe.update.pipeline import WORK_PREFIX, Pipeline
+from epiframe.update.pipeline import NEW_PREFIX, WORK_PREFIX, Pipeline, clean_file
 from epiframe.weather.openweather import API_URL
 from tests.epiframe.update.conftest import add_photo, make_plugin
 
@@ -52,9 +52,10 @@ def test_convert(
     pipeline.convert(original, pipeline.target, PHOTO)
 
     assert pipeline.target.read_bytes() == original.read_bytes()
+    assert pipeline.clean.read_bytes() == original.read_bytes()
     magick.convert.assert_called_once_with(
         str(original),  # no plugin edits it: no copy
-        "photo.bmp",
+        "clean_photo.bmp",
         ConvertSettings.from_config(pipeline.config, hdmi=False),
         Thumbnails.from_config(pipeline.config),
     )
@@ -168,10 +169,13 @@ def test_plugins(
 
     pre, post = received
     assert pre.path == original.with_name(f"{WORK_PREFIX}origphoto.jpg")
-    assert post.path == pipeline.target
+    assert post.path == pipeline.target.with_name(f"{NEW_PREFIX}photo.bmp")
     assert (pre.photo, pre.width, pre.height) == (PHOTO, 800, 480)
     assert (pre.horizontal, pre.rotation, pre.image_magick) == (False, 270, magick)
     assert pipeline.target.read_bytes().startswith(b"edited edited ")
+    assert pipeline.clean.read_bytes().startswith(b"edited ")  # no overlays
+    assert not pipeline.clean.read_bytes().startswith(b"edited edited ")
+    assert not post.path.exists()
     assert original.read_bytes() == content  # the plugins edit a copy
     assert "Preprocessing photo by plugin 'Clock'..." in caplog.messages
     assert "Postprocessing photo by plugin 'Clock'..." in caplog.messages
@@ -236,6 +240,54 @@ def test_weather_error_is_logged(
     assert pipeline.target.exists()
 
 
+# ------------------------------------------------------------------- compose
+
+
+def overlay(photo: PhotoFile) -> None:
+    photo.path.write_bytes(photo.path.read_bytes() + b" overlay")
+
+
+def test_compose_puts_the_overlays_on_the_clean_photo(
+    make_pipeline: MakePipeline, plugins: MagicMock, magick: MagicMock
+) -> None:
+    plugins.with_hook.side_effect = lambda hook: (
+        [make_plugin(postprocess_photo=overlay)] if hook == "postprocess_photo" else []
+    )
+    pipeline = make_pipeline()
+    pipeline.clean.write_bytes(b"clean")
+    pipeline.target.write_bytes(b"clean overlay")
+
+    pipeline.compose(pipeline.clean, pipeline.target, None)
+    pipeline.compose(pipeline.clean, pipeline.target, None)
+
+    assert pipeline.target.read_bytes() == b"clean overlay"  # never twice
+    assert pipeline.clean.read_bytes() == b"clean"
+    magick.convert.assert_not_called()
+    assert not Path(f"{NEW_PREFIX}photo.bmp").exists()
+
+
+def test_a_failed_composition_leaves_the_shown_photo(
+    make_pipeline: MakePipeline, plugins: MagicMock
+) -> None:
+    def broken(photo: PhotoFile) -> None:
+        raise ValueError("broken")
+
+    plugins.with_hook.side_effect = lambda hook: [make_plugin(postprocess_photo=broken)]
+    pipeline = make_pipeline()
+    pipeline.clean.write_bytes(b"clean")
+    pipeline.target.write_bytes(b"shown")
+
+    with pytest.raises(ValueError, match="broken"):
+        pipeline.compose(pipeline.clean, pipeline.target, None)
+
+    assert pipeline.target.read_bytes() == b"shown"
+    assert not pipeline.target.with_name(f"{NEW_PREFIX}photo.bmp").exists()
+
+
+def test_clean_file() -> None:
+    assert clean_file(Path("/a/photo.bmp")) == Path("/a/clean_photo.bmp")
+
+
 # ------------------------------------------------------------------- prepare
 
 
@@ -259,8 +311,11 @@ def test_prepare_without_conversion(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     pipeline = make_pipeline(convert="0")
+    pipeline.clean.write_bytes(b"of the photo before")
 
     pipeline.prepare(original, PHOTO)
+
+    assert not pipeline.clean.exists()  # no overlays on a photo shown as is
 
     assert pipeline.target.read_bytes() == original.read_bytes()
     magick.convert.assert_not_called()

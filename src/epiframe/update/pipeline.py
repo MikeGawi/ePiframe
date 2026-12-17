@@ -1,8 +1,11 @@
 """Converts the original photo for the display and shows it.
 
 The conversion: plugins' ``preprocess_photo`` (on a copy of the original, turned
-upright for them), ImageMagick (turns the photo upright itself), plugins'
-``postprocess_photo`` and the weather stamp. The original file is never changed.
+upright for them) and ImageMagick (turns the photo upright itself) make the clean
+converted photo (``clean_`` + ``photo_convert_filename``); the overlays are put
+on a copy of it: plugins' ``postprocess_photo`` and the weather stamp. A changed
+overlay needs only a new composition (:meth:`Pipeline.compose`), not a new
+conversion. The original file is never changed.
 The photo is shown through the :class:`~epiframe.display.controller.DisplayController`
 (manual commands; the service shows the photos of its updates itself).
 """
@@ -29,6 +32,8 @@ from epiframe.weather.openweather import fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
 
 WORK_PREFIX = "pre_"  # the copy of the original edited by the plugins
+CLEAN_PREFIX = "clean_"  # the converted photo without the overlays
+NEW_PREFIX = "new_"  # the composition until it replaces the shown photo
 
 log = get_logger("update")
 
@@ -57,6 +62,11 @@ class Pipeline:
         )
 
     @property
+    def clean(self) -> Path:
+        """The clean converted photo of :attr:`target` (no overlays)."""
+        return clean_file(self.target)
+
+    @property
     def hdmi(self) -> bool:
         return DisplayType.is_hdmi(self.config.get("display_type"))
 
@@ -71,6 +81,7 @@ class Pipeline:
         log.info(
             "Conversion disabled by the 'convert' setting: the photo is shown as is"
         )
+        self.clean.unlink(missing_ok=True)  # no overlays on it
         shutil.copyfile(original, self.target)
 
     # -------------------------------------------------------------- conversion
@@ -78,14 +89,27 @@ class Pipeline:
     def convert(
         self, source: Path, target: Path, photo: Photo | None, thumbnails: bool = True
     ) -> None:
-        """Convert ``source`` to ``target``; raise ``UpdateError`` on failure."""
+        """Convert ``source`` to ``target`` with the overlays, keep the clean
+        conversion next to it; raise ``UpdateError`` on failure."""
+        clean = clean_file(target)
         if self.plugins.with_hook("preprocess_photo"):
-            self._convert_preprocessed(source, target, photo, thumbnails)
+            self._convert_preprocessed(source, clean, photo, thumbnails)
         else:
-            self._convert(source, target, thumbnails)
-        self._plugins("postprocess_photo", target, photo)
-        if bool(self.config.getint("show_weather")):
-            self._weather(target)
+            self._convert(source, clean, thumbnails)
+        self.compose(clean, target, photo)
+
+    def compose(self, clean: Path, target: Path, photo: Photo | None) -> None:
+        """Put the overlays on a copy of the ``clean`` converted photo and make it
+        ``target`` (replaced at once: the display may be reading it)."""
+        new = target.with_name(NEW_PREFIX + target.name)
+        shutil.copyfile(clean, new)
+        try:
+            self._plugins("postprocess_photo", new, photo)
+            if bool(self.config.getint("show_weather")):
+                self._weather(new)
+            new.replace(target)
+        finally:
+            new.unlink(missing_ok=True)
 
     def _convert_preprocessed(
         self, source: Path, target: Path, photo: Photo | None, thumbnails: bool
@@ -175,3 +199,8 @@ class Pipeline:
             self.display.show(file)
         except Exception as error:
             raise UpdateError(f"Error sending photo to display: {error}") from error
+
+
+def clean_file(target: Path) -> Path:
+    """The clean converted photo kept for the converted ``target``."""
+    return target.with_name(CLEAN_PREFIX + target.name)
