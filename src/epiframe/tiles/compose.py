@@ -19,6 +19,7 @@ from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.tiles.grid import Box, Grid, Settings, problems, valid
 from epiframe.tiles.layout import LAYOUT_FILE, read_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.theme import Theme
 
 if TYPE_CHECKING:
     from epiframe.plugins.base import Plugin
@@ -63,6 +64,7 @@ class FrameTiles:
         layout: list[Placement] | None = None,
     ) -> None:
         """``layout``: instead of the saved one (a preview)."""
+        self.config = config
         self.grid = Grid.from_config(config)
         self.orientation = Orientation.from_config(config)
         self.sources = {source.key: source for source in sources}
@@ -92,20 +94,21 @@ class FrameTiles:
     def draw_on(self, image: Image.Image, photo: Photo | None) -> None:
         """Draw the tiles on the upright RGB ``image``."""
         for placement in self.placements:
-            source = self.sources[placement.source]
-            _draw(image, self.grid.box(placement), placement, source, photo)
+            box = self.grid.box(placement)
+            tile = self._tile(image.crop(box), placement, photo)
+            _draw(image, box, tile, self.sources[placement.source])
+
+    def _tile(
+        self, image: Image.Image, placement: Placement, photo: Photo | None
+    ) -> Tile:
+        strip = placement.size is TileSize.STRIP
+        edge: Edge | None = placement.edge if strip else None
+        theme = Theme.from_config(self.config, placement.theme)
+        language = self.config.get("language")
+        return Tile(image, placement.size, edge, photo, theme, language)
 
 
-def _draw(
-    image: Image.Image,
-    box: Box,
-    placement: Placement,
-    source: TileSource,
-    photo: Photo | None,
-) -> None:
-    strip = placement.size is TileSize.STRIP
-    edge: Edge | None = placement.edge if strip else None
-    tile = Tile(image.crop(box), placement.size, edge, photo)
+def _draw(image: Image.Image, box: Box, tile: Tile, source: TileSource) -> None:
     try:
         source.draw(tile)
     except Exception as error:

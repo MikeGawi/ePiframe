@@ -478,6 +478,24 @@ def test_no_plugins(client: FlaskClient, frame: Frame) -> None:
     assert "js/jquery" not in page
 
 
+def test_plugins_that_arent_loaded_are_listed(make_web: MakeWeb) -> None:
+    web = make_web()
+    web.frame.plugins.not_loaded["newer"] = "it needs ePiframe 9.0 or newer"
+    client = web.app.test_client()
+
+    for url in ("/plugins", "/plugins/tiles"):
+        page = client.get(url).text
+
+        assert 'id="plugins-not-loaded"' in page
+        assert "<code>newer</code>: it needs ePiframe 9.0 or newer" in page
+
+
+def test_no_list_when_all_are_loaded(make_web: MakeWeb) -> None:
+    page = make_web(plugins=True).app.test_client().get("/plugins/order").text
+
+    assert 'id="plugins-not-loaded"' not in page
+
+
 @pytest.fixture
 def plugin_web(make_web: MakeWeb) -> Iterator[WebUI]:
     web = make_web(plugins=True)

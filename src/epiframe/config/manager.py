@@ -27,7 +27,8 @@ from epiframe.processing.orientation import (
     check_safe_margins,
 )
 from epiframe.sources.local import create_directory
-from epiframe.tiles import grid
+from epiframe.tiles import grid, names
+from epiframe.tiles.theme import ThemeName
 from epiframe.weather import tile as weather_tile
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
@@ -92,6 +93,7 @@ def _source_settings() -> list[ConfigProperty]:
 def _general_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("units", possible=Units.values()),
+        ConfigProperty("language", possible=list(names.LANGUAGES)),
         ConfigProperty("photo_convert_path", PropertyType.FILE),
         ConfigProperty("log_files", not_empty=False),
         ConfigProperty("convert_bin_path", PropertyType.FILE),
@@ -156,6 +158,7 @@ def _display_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
+        ConfigProperty("tile_theme", possible=ThemeName.values()),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("change_times", not_empty=False, check=rhythm.parse_times),
         ConfigProperty("interval_mult", BOOLEAN),

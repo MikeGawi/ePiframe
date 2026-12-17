@@ -76,7 +76,7 @@ def test_plugin_source_and_postprocessing(frame: Frame) -> None:
     result = frame.run("test", env=plugins_env(frame))
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Error loading plugin 'old_plugin', skipped" in result.stdout
+    assert "Plugin 'old_plugin' not loaded" in result.stdout
     assert "Getting data from plugin 'Smoke source' source..." in result.stdout
     assert "Postprocessing photo by plugin 'Smoke source'..." in result.stdout
     report = json.loads((frame.directory / "postprocessed.json").read_text())

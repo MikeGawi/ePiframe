@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from epiframe.photos.model import Photo
-from epiframe.plugins.manager import PluginManager
+from epiframe.plugins import manager as manager_module
+from epiframe.plugins.manager import PluginManager, needs_newer
+from epiframe.version import UNKNOWN_VERSION
 from tests.epiframe.plugins.conftest import DEFAULT_CONFIG, GlobalConfig, WritePlugin
 
 
@@ -105,12 +107,70 @@ def test_broken_plugins_are_skipped(
 
     assert [plugin.folder for plugin in plugins.plugins] == ["good"]
     for folder in ("syntax", "old_api", "no_class", "wrong_class", "failing"):
-        assert f"Error loading plugin {folder!r}, skipped" in caplog.text
+        assert f"Plugin {folder!r} not loaded: " in caplog.text
     assert "must subclass epiframe.plugins.base.Plugin" in caplog.text
     assert (
-        "'bad-name' skipped: the name must be a valid Python identifier" in caplog.text
+        "'bad-name' not loaded: the name must be a valid Python identifier"
+        in caplog.text
     )
     assert "rename it to 'bad_name'" in caplog.text
+    assert set(plugins.not_loaded) == {
+        "syntax",
+        "old_api",
+        "no_class",
+        "wrong_class",
+        "failing",
+        "bad-name",
+    }
+    assert "TypeError" in plugins.not_loaded["wrong_class"]
+
+
+NEWER = """
+from epiframe.plugins.base import Plugin as Base
+
+
+class Plugin(Base):
+    name = "Newer"
+    requires = "{requires}"
+"""
+
+
+@pytest.mark.parametrize(
+    ("version", "loaded"), [("2.3.1", False), ("2.4.0", True), ("2.4.0a1", True)]
+)
+def test_a_plugin_for_a_newer_epiframe_isnt_loaded(
+    plugins_dir: Path,
+    write_plugin: WritePlugin,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    loaded: bool,
+) -> None:
+    monkeypatch.setattr(manager_module, "__version__", version)
+    write_plugin("newer", source=NEWER.format(requires="2.4"))
+
+    plugins = manager(plugins_dir)
+
+    assert bool(plugins.plugins) is loaded
+    reason = plugins.not_loaded.get("newer", "")
+    assert reason == ("" if loaded else needs_newer("2.4", "2.3.1"))
+    assert reason.endswith("" if loaded else "this is v2.3.1: update ePiframe")
+
+
+@pytest.mark.parametrize(
+    ("requires", "version", "reason"),
+    [
+        ("", "2.3.1", ""),
+        ("2.4", "2.4.0", ""),
+        ("2", "2.3.1", ""),
+        ("2.4", "2.10.0", ""),
+        ("2.4.1", "2.4.0", "it needs ePiframe 2.4.1 or newer, this is v2.4.0"),
+        ("3.0", "2.10.0", "it needs ePiframe 3.0 or newer"),
+        ("9.9", UNKNOWN_VERSION, ""),  # a development build
+        ("soon", "2.4.0", "requires = 'soon' is not a version like '2.4'"),
+    ],
+)
+def test_needs_newer(requires: str, version: str, reason: str) -> None:
+    assert needs_newer(requires, version).startswith(reason)
 
 
 def test_enabled_and_hooks(plugins_dir: Path, write_plugin: WritePlugin) -> None:

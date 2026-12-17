@@ -201,11 +201,14 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
-| `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg` |
+| `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`) |
 | `schedule`, `refresh` | service (`overlays` thread) | `refresh` once at the start, then at the times of `schedule`; a changed picture puts the overlays on the photo again |
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
 | `service_thread` | service | when the service starts, until it stops |
+
+A plugin's `requires` (e.g. `"2.4"`) is checked before the plugin is created: an older ePiframe skips it
+(`PluginManager.not_loaded`, shown on the *Plugins* page).
 
 The [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) repository has the plugin documentation,
 a template and a tutorial.
@@ -243,4 +246,5 @@ a template and a tutorial.
 | `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
 | `plugins/` | The Plugin API v2 base class, the plugin manager and the schedule of the plugins' refresh. |
-| `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page. |
+| `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page; the drawing kit of the plugins: themes in the display's colors (`theme.py`), the painter (`paint.py`: cards, texts that fit, badges, icons), names of days and months (`names.py`). |
+| `fonts/` | The bundled fonts (OFL): Noto Sans SemiCondensed regular and bold, Weather Icons. |

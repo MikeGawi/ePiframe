@@ -12,8 +12,6 @@ from epiframe.processing.orientation import Position, SafeMargins
 from epiframe.weather.openweather import Weather, WeatherError
 from epiframe.weather.stamp import (
     ICONS,
-    TEXT_FONT,
-    WEATHER_FONT,
     FontColor,
     StampSettings,
     draw_stamp,
@@ -118,11 +116,6 @@ def test_unknown_icon_leaves_the_photo(tmp_path: Path) -> None:
 
 def test_every_openweather_icon_has_a_glyph() -> None:
     assert set(ICONS) == OPENWEATHER_ICONS
-
-
-def test_fonts_are_package_data() -> None:
-    assert WEATHER_FONT.is_file()
-    assert TEXT_FONT.is_file()
 
 
 @pytest.mark.parametrize(

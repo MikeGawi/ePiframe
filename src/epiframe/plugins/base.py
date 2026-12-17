@@ -125,6 +125,9 @@ class Plugin:
     description: ClassVar[str] = ""
     site: ClassVar[str] = ""
     info: ClassVar[str] = ""
+    # the oldest ePiframe the plugin works with, "MAJOR.MINOR" (e.g. "2.4" for the
+    # tiles); an older ePiframe doesn't load the plugin and says why
+    requires: ClassVar[str] = ""
     # renamed configuration entries (keep old config.cfg files working)
     LEGACY: ClassVar[Sequence[LegacyEntry]] = ()
 
@@ -206,7 +209,12 @@ class Plugin:
         """Draw the tile on ``tile.image`` (its part of the upright photo, RGB):
         what fits ``tile.size`` (and ``tile.edge`` of a strip). It runs at every
         photo change and when the overlays are put on again (see
-        :meth:`refresh`), after :meth:`postprocess_photo`."""
+        :meth:`refresh`), after :meth:`postprocess_photo`.
+
+        Draw with ``epiframe.tiles.paint.Painter(tile)``: the look the user
+        chose (``tile.theme``, in the display's colors), the bundled fonts and
+        texts that stay readable; names of days and months in ``tile.language``
+        come from ``epiframe.tiles.names``. Set ``requires = "2.4"``."""
 
     # ---------------------------------------------------------------- schedule
 

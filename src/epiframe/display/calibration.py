@@ -8,13 +8,13 @@ is visible in the frame, overlays and plugins drawing inside the area are too.
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
+from epiframe import fonts
 from epiframe.processing.imagemagick import THUMBNAIL_SIZE
 from epiframe.processing.orientation import Orientation, SafeMargins
 
 BORDER = 3  # pixels, drawn inwards from the edges of the safe area
-FONT = Path(__file__).parent.parent / "weather" / "fonts" / "NotoSans-SemiCondensed.ttf"
 TITLE = "Safe area"
 HINT = "All four lines must be visible"
 
@@ -50,7 +50,7 @@ def _label(
         )
     )
     for size in range(max(12, (bottom - top) // 14), 7, -2):
-        font = ImageFont.truetype(str(FONT), size)
+        font = fonts.text_font(size)
         box = draw.multiline_textbbox((0, 0), text, font=font, align="center")
         width, height = box[2] - box[0], box[3] - box[1]
         # some room around the text: it must not look like a part of the border

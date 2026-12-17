@@ -5,6 +5,7 @@ import pytest
 
 from epiframe.tiles.layout import read_layout, write_layout
 from epiframe.tiles.model import Edge, Placement, TileSize
+from epiframe.tiles.theme import ThemeName
 
 PLACEMENTS = [
     Placement("calendar", TileSize.STRIP, edge=Edge.RIGHT),
@@ -61,3 +62,13 @@ def test_unreadable_file(
 def test_placement_text() -> None:
     assert PLACEMENTS[0].text() == "strip at the right"
     assert PLACEMENTS[1].text() == "small at column 1, row 3"
+
+
+def test_a_tile_with_its_own_theme(tmp_path: Path) -> None:
+    path = tmp_path / "tiles.cfg"
+    placement = Placement("clock", TileSize.SMALL, theme=ThemeName.DARK)
+
+    write_layout(path, [placement])
+
+    assert "theme = dark" in path.read_text()
+    assert read_layout(path) == [placement]

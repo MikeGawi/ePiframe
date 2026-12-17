@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_not_loaded.html" import not_loaded_plugins %}
 {% block title %}Tiles{% endblock %}
 
 {% block content %}
@@ -19,11 +20,12 @@
 		{% endif %}
 	</nav>
 	<div class="settings-body px-3 py-3">
+		{{ not_loaded_plugins(not_loaded) }}
 		<p class="text-body-secondary mb-3">
 			Plugins (and the weather stamp) can draw a tile on the photo: one tile each, in the grid of
 			{{ grid.columns }} &times; {{ grid.rows }} cells of {{ grid.cell }} px
 			(<code>tile_cell</code> in <a href="{{ url_for('settings', section='Display') }}">Settings → Display</a>).
-			Columns and rows count from the top left. A <em>strip</em> takes a whole edge (its edge, not the column
+			Columns and rows count from the top left; the theme of all tiles is <code>tile_theme</code>, a tile can have its own. A <em>strip</em> takes a whole edge (its edge, not the column
 			and the row) and the photo is fitted into the rest.
 		</p>
 		{% if problems %}
@@ -42,7 +44,7 @@
 			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 			<div class="table-responsive">
 			<table class="table table-sm align-middle mb-2">
-				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Strip edge</th></tr></thead>
+				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Strip edge</th><th scope="col">Theme</th></tr></thead>
 				<tbody>
 				{% for row in rows %}
 				{% set key = row.source.key %}
@@ -79,6 +81,14 @@
 							{% endfor %}
 						</select>
 						{% else %}<span class="text-body-secondary">-</span>{% endif %}
+					</td>
+					<td>
+						<select class="form-select form-select-sm" name="theme-{{ key }}" aria-label="Theme of the tile of {{ row.source.name }}">
+							<option value=""{{ ' selected' if not placed or not placed.theme }}>as all ({{ theme }})</option>
+							{% for one in themes %}
+							<option value="{{ one.value }}"{{ ' selected' if placed and placed.theme == one }}>{{ one.value }}</option>
+							{% endfor %}
+						</select>
 					</td>
 				</tr>
 				{% endfor %}

@@ -174,5 +174,5 @@ output = "coverage.xml"
 
 # ------------------------------------------------------------------------ codespell
 [tool.codespell]
-skip = "./static/js,config_v1.cfg,./lib,./venv,./.venv,*.svg,*.gif,*.png,*.jpg,uv.lock"
+skip = "./static/js,config_v1.cfg,./lib,./venv,./.venv,*.svg,*.gif,*.png,*.jpg,uv.lock,names.py,test_names.py"
 ignore-words-list = "exten,valu"

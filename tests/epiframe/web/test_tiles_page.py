@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 from epiframe.service.frame import Request, Trigger
 from epiframe.tiles.layout import read_layout, write_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.theme import ThemeName
 from epiframe.web.app import WebUI
 from tests.epiframe.web.conftest import MakeWeb
 from tests.epiframe.web.test_pages import flashes
@@ -88,6 +89,15 @@ def test_preview_of_the_form_is_not_saved(client: FlaskClient, web: WebUI) -> No
     ("before", "trigger"),
     [
         ([Placement("agenda", TileSize.STRIP, edge=Edge.RIGHT)], Trigger.OVERLAYS),
+        # another theme of the strip: the photo stays as it is
+        (
+            [
+                Placement(
+                    "agenda", TileSize.STRIP, edge=Edge.RIGHT, theme=ThemeName.DARK
+                )
+            ],
+            Trigger.OVERLAYS,
+        ),
         ([], Trigger.REDISPLAY),  # a new strip: the photo is fitted again
     ],
 )
@@ -135,6 +145,19 @@ def test_problems_are_not_saved(
     assert problem in page
     assert not layout_file(web).exists()
     assert triggers == []
+
+
+def test_a_tile_with_its_own_theme(client: FlaskClient, web: WebUI) -> None:
+    form = FORM | {"theme-epiframe.weather": "clear", "action": "save"}
+
+    client.post("/plugins/tiles", data=form)
+
+    assert read_layout(layout_file(web))[1] == Placement(
+        "epiframe.weather", TileSize.SMALL, theme=ThemeName.CLEAR
+    )
+    page = client.get("/plugins/tiles").text
+    assert '<option value="clear" selected>clear</option>' in page
+    assert "as all (light)" in page
 
 
 def test_no_tile_for_a_source(client: FlaskClient, web: WebUI) -> None:
