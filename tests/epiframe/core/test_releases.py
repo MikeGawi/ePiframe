@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -149,10 +150,7 @@ def test_update_hint_install_sh(monkeypatch: pytest.MonkeyPatch) -> None:
     hint = update_hint(release("v2.1.0"))
 
     assert hint.startswith("Update: sudo ./install.sh --update in the ePiframe folder")
-    assert (
-        "(see https://github.com/MikeGawi/ePiframe/blob/v2.1.0/INSTALL.md#update)"
-        in hint
-    )
+    assert "(see https://mikegawi.github.io/ePiframe/install/#update)" in hint
     assert hint.endswith("/releases/tag/v2.1.0")
 
 
@@ -164,8 +162,7 @@ def test_update_hint_deb(monkeypatch: pytest.MonkeyPatch) -> None:
     assert hint.startswith("Download the DEB package of v2.1.0 for this device from")
     assert "sudo apt install ./epiframe_<version>_<architecture>.deb" in hint
     assert hint.endswith(
-        "(see https://github.com/MikeGawi/ePiframe/blob/v2.1.0/INSTALL.md"
-        "#install-the-deb-package)"
+        "(see https://mikegawi.github.io/ePiframe/install/#install-the-deb-package)"
     )
 
 
@@ -173,22 +170,22 @@ def test_update_hint_deb(monkeypatch: pytest.MonkeyPatch) -> None:
     ("deb", "anchor"), [(False, "update"), (True, "install-the-deb-package")]
 )
 def test_install_url(deb: bool, anchor: str) -> None:
-    assert install_url(release("v2.3.0"), deb) == (
-        f"https://github.com/MikeGawi/ePiframe/blob/v2.3.0/INSTALL.md#{anchor}"
-    )
+    assert install_url(deb) == f"https://mikegawi.github.io/ePiframe/install/#{anchor}"
 
 
-def github_anchor(heading: str) -> str:
-    """The anchor GitHub gives a Markdown heading."""
-    text = re.sub(r"[^\w\- ]", "", heading.strip().lower())
-    return text.replace(" ", "-")
+def site_anchor(heading: str) -> str:
+    """The anchor the docs site gives a Markdown heading: the default slugify of
+    Python-Markdown's toc extension, which Zensical uses."""
+    text = unicodedata.normalize("NFKD", heading).encode("ascii", "ignore").decode()
+    text = re.sub(r"[^\w\s-]", "", text).strip().lower()
+    return re.sub(r"[-\s]+", "-", text)
 
 
 def test_install_anchors_exist() -> None:
     """The update links point at headings that INSTALL.md has (renaming one of
-    them breaks the links of the releases after it)."""
+    them breaks the links of the releases already installed)."""
     headings = re.findall(r"^#+ (.+)$", INSTALL_MD.read_text(encoding="utf-8"), re.M)
-    anchors = {github_anchor(heading) for heading in headings}
+    anchors = {site_anchor(heading) for heading in headings}
 
     assert {UPDATE_ANCHOR, DEB_ANCHOR} <= anchors
 

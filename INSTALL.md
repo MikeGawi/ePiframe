@@ -496,6 +496,9 @@ to write in YAML.
   appears in *Settings → Devices & services → MQTT* as a device named `mqtt_name`
 * The WebUI menu links to Home Assistant at `[Home Assistant]->home_assistant_url` (default
   `http://homeassistant.local:8123`; empty: no link)
+* If a `.local` name stops working (the log says `Home Assistant: can't find homeassistant.local, ...`), use the IP
+  address of the broker in `mqtt_host` (reserve it in the DHCP settings of the router), and the same for
+  `home_assistant_url`
 
 | Entity | What it is |
 |---|---|
@@ -639,7 +642,7 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md of that release,
+* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md on the documentation site,
 * in the status bar of the WebUI (*Update: v2.3.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package) and the link to the update steps,
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
