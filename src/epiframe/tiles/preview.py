@@ -1,0 +1,58 @@
+"""The preview of the tiles in the WebUI: the clean converted photo, the tiles drawn
+by their sources (the weather with a sample) and the grid of cells over it."""
+
+import io
+from itertools import product
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from epiframe.tiles.compose import FrameTiles
+from epiframe.tiles.grid import Cell
+from epiframe.weather.openweather import Weather
+
+SAMPLE_WEATHER = Weather(21.0, "02d")
+GRID_COLOR = (13, 110, 253)  # the WebUI's blue: no display shows it
+LINE = 1
+FRAME = 3  # around a placed tile
+
+
+def preview_png(tiles: FrameTiles, clean: Path | None) -> bytes:
+    """The preview as PNG; without the ``clean`` photo on a white display."""
+    image = _photo(tiles, clean)
+    tiles.draw_on(image, None)
+    _grid(image, tiles)
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def _photo(tiles: FrameTiles, clean: Path | None) -> Image.Image:
+    size = tiles.grid.size
+    if clean is None or not clean.is_file():
+        return Image.new("RGB", size, "white")
+    with Image.open(clean) as stored:
+        upright = tiles.orientation.upright(stored).convert("RGB")
+    return upright if upright.size == size else upright.resize(size)
+
+
+def _grid(image: Image.Image, tiles: FrameTiles) -> None:
+    """The free cells as thin lines, the placed tiles framed."""
+    grid = tiles.grid
+    draw = ImageDraw.Draw(image)
+    for column, row in _free_cells(tiles):
+        left = grid.left + column * grid.cell
+        top = grid.top + row * grid.cell
+        box = (left, top, left + grid.cell - 1, top + grid.cell - 1)
+        draw.rectangle(box, outline=GRID_COLOR, width=LINE)
+    for placement in tiles.placements:
+        left, top, right, bottom = grid.box(placement)
+        box = (left, top, right - 1, bottom - 1)
+        draw.rectangle(box, outline=GRID_COLOR, width=FRAME)
+
+
+def _free_cells(tiles: FrameTiles) -> list[Cell]:
+    grid = tiles.grid
+    placed = {cell for one in tiles.placements for cell in grid.cells(one)}
+    cells = product(range(grid.columns), range(grid.rows))
+    return [cell for cell in cells if cell not in placed]

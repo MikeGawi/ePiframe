@@ -25,6 +25,7 @@
    * [e-Paper Care](#e-paper-care)
    * [Plugins](#plugins)
       * [Overlays](#overlays)
+      * [Tiles](#tiles)
    * [Update](#update)
       * [New version notice](#new-version-notice)
    * [Uninstalling](#uninstalling)
@@ -327,7 +328,8 @@ To get the needed values:
 * Create an account in [OpenWeather](https://home.openweathermap.org/users/sign_up) and sign in
 * Go to _Profile → My API Keys_ and copy the generated API key to `[Weather]->apikey`
 * Find the coordinates of the place, e.g. on [Maps.ie](https://www.maps.ie/coordinates.html), and put them in `[Weather]->lat` and `[Weather]->lon`
-* Enable `[Weather]->show_weather=1` and set the other weather stamp options (size, position and color)
+* Enable `[Weather]->show_weather=1` and set the other weather stamp options (size, position and color; position `4`
+  makes it a [tile](#tiles))
 * The weather stamp appears on the photo after the next photo change
 * `[Weather]->weather_refresh` (minutes, `0` by default) refreshes the weather stamp between the photo changes too:
   only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)). On e-Paper every
@@ -638,6 +640,23 @@ time of the next photo change stay. The changes of all plugins are shown togethe
 On e-Paper (every refresh makes the panel flash) they wait until `[Display]->overlay_interval` minutes (15 by
 default) have passed since the last refresh of the panel; when the next photo change comes sooner, it shows them.
 HDMI shows them at once.
+
+### Tiles
+
+Plugins that support it (and the weather stamp) draw a **tile** in a grid on the photo, like the widgets of a phone's
+home screen. The grid has cells of `[Display]->tile_cell` pixels (empty: about a fifth of the longer side, e.g. 160 at
+800x480: 5x3 cells), lies inside the [safe margins](#safe-margins) and is aligned to whole bytes of the panel. A tile is
+`small` (1 cell), `wide` (2x1), `large` (2x2) or a `strip` along an edge (a whole column or row): the photo is then
+fitted into the rest of the display, e.g. a calendar beside the photo. Each plugin draws what fits the size it got and
+offers only the sizes it can draw.
+
+Set them on *Plugins → Tiles* in the WebUI: the size and the place of each tile (or *no tile*); *Preview* shows the
+current photo with the tiles of the form and the grid, *Save* checks that no two tiles share a cell and puts them on the
+frame (a new or moved strip converts the photo again). The layout is kept in `tiles.cfg` in the plugins folder; a tile
+of a plugin that is turned off stays there and comes back with it.
+
+The weather stamp becomes a tile with `[Weather]->position=4` (small: the icon above the temperature; wide: side by
+side, both as big as the tile allows); `0`-`3` keep it in a corner as before.
 
 ## Update
 

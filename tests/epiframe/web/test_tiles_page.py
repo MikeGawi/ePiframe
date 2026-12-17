@@ -1,0 +1,157 @@
+import base64
+from pathlib import Path
+
+import pytest
+from flask.testing import FlaskClient
+from PIL import Image, ImageDraw
+
+from epiframe.service.frame import Request, Trigger
+from epiframe.tiles.layout import read_layout, write_layout
+from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.web.app import WebUI
+from tests.epiframe.web.conftest import MakeWeb
+from tests.epiframe.web.test_pages import flashes
+
+WEATHER = {"show_weather": "1", "position": "4"}
+
+
+class Agenda:
+    name = "Agenda"
+    folder = "agenda"
+
+    def tile_sizes(self) -> list[TileSize]:
+        return [TileSize.LARGE, TileSize.STRIP]
+
+    def draw_tile(self, tile: Tile) -> None:
+        ImageDraw.Draw(tile.image).rectangle((0, 0, tile.width, tile.height), "black")
+
+
+@pytest.fixture
+def web(make_web: MakeWeb, monkeypatch: pytest.MonkeyPatch) -> WebUI:
+    web = make_web(**WEATHER)
+    plugins = web.frame.plugins
+    monkeypatch.setattr(
+        plugins, "with_hook", lambda hook: [Agenda()] if hook == "draw_tile" else []
+    )
+    return web
+
+
+def layout_file(web: WebUI) -> Path:
+    return web.frame.plugins.directory / "tiles.cfg"
+
+
+def preview(page: str) -> Image.Image:
+    start = page.index("data:image/png;base64,") + len("data:image/png;base64,")
+    data = base64.b64decode(page[start : page.index('"', start)])
+    path = Path("preview.png")
+    path.write_bytes(data)
+    return Image.open(path).convert("RGB")
+
+
+FORM = {
+    "size-agenda": "strip",
+    "edge-agenda": "right",
+    "column-agenda": "1",
+    "row-agenda": "1",
+    "size-epiframe.weather": "small",
+    "column-epiframe.weather": "1",
+    "row-epiframe.weather": "1",
+}
+
+
+def test_page(client: FlaskClient) -> None:
+    page = client.get("/plugins/tiles").text
+
+    assert 'id="tile-agenda"' in page
+    assert 'id="tile-epiframe-weather"' in page
+    assert "5 &times; 3 cells of 160 px" in page
+    assert preview(page).size == (800, 480)
+
+
+def test_nothing_draws_tiles(make_web: MakeWeb) -> None:
+    page = make_web().app.test_client().get("/plugins/tiles").text
+
+    assert 'id="tiles-none"' in page
+
+
+def test_preview_of_the_form_is_not_saved(client: FlaskClient, web: WebUI) -> None:
+    page = client.post("/plugins/tiles", data=FORM | {"action": "preview"}).text
+
+    assert "(not saved yet)" in page
+    assert not layout_file(web).exists()
+    image = preview(page)
+    assert image.getpixel((720, 240)) == (0, 0, 0)  # the strip
+    assert 'id="tiles-problems"' not in page
+
+
+@pytest.mark.parametrize(
+    ("before", "trigger"),
+    [
+        ([Placement("agenda", TileSize.STRIP, edge=Edge.RIGHT)], Trigger.OVERLAYS),
+        ([], Trigger.REDISPLAY),  # a new strip: the photo is fitted again
+    ],
+)
+def test_save(
+    client: FlaskClient,
+    web: WebUI,
+    triggers: list[Request],
+    before: list[Placement],
+    trigger: Trigger,
+) -> None:
+    gone = Placement("moon", TileSize.SMALL, column=4, row=2)  # a plugin turned off
+    layout_file(web).parent.mkdir(exist_ok=True)
+    write_layout(layout_file(web), [*before, gone])
+
+    response = client.post("/plugins/tiles", data=FORM | {"action": "save"})
+
+    assert response.status_code == 302
+    assert read_layout(layout_file(web)) == [
+        Placement("agenda", TileSize.STRIP, edge=Edge.RIGHT),
+        Placement("epiframe.weather", TileSize.SMALL),
+        gone,
+    ]
+    assert triggers == [trigger]
+    assert flashes(client)[0].startswith("Saved.")
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"edge-agenda": "left"}, "Weather overlaps Agenda"),
+        ({"column-agenda": "x"}, "Agenda: wrong values"),
+        ({"size-agenda": "large", "column-agenda": "5"}, "is outside the grid"),
+    ],
+)
+def test_problems_are_not_saved(
+    client: FlaskClient,
+    web: WebUI,
+    triggers: list[Request],
+    changes: dict[str, str],
+    problem: str,
+) -> None:
+    page = client.post("/plugins/tiles", data=FORM | changes | {"action": "save"}).text
+
+    assert 'id="tiles-problems"' in page
+    assert problem in page
+    assert not layout_file(web).exists()
+    assert triggers == []
+
+
+def test_no_tile_for_a_source(client: FlaskClient, web: WebUI) -> None:
+    form = FORM | {"size-agenda": "", "action": "save"}
+
+    client.post("/plugins/tiles", data=form)
+
+    assert read_layout(layout_file(web)) == [
+        Placement("epiframe.weather", TileSize.SMALL)
+    ]
+
+
+def test_saved_problems_are_shown(client: FlaskClient, web: WebUI) -> None:
+    layout_file(web).parent.mkdir(exist_ok=True)
+    write_layout(layout_file(web), [Placement("agenda", TileSize.SMALL)])
+
+    page = client.get("/plugins/tiles").text
+
+    assert "Left out on the frame:" in page
+    assert "Agenda: no small tile" in page

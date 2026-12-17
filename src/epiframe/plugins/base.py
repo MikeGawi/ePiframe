@@ -15,6 +15,8 @@ overrides:
 - :meth:`Plugin.extend_api` / :meth:`Plugin.add_action` /
   :meth:`Plugin.add_website` — REST API endpoints, WebUI tool buttons and WebUI
   pages with menu entries;
+- :meth:`Plugin.tile_sizes` / :meth:`Plugin.draw_tile` — a tile in the grid on
+  the photo (an overlay, placed on the *Tiles* page of the WebUI);
 - :meth:`Plugin.schedule` / :meth:`Plugin.refresh` — new data at given times
   (in the service): a changed picture puts the overlays on the photo again;
 - :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
@@ -33,6 +35,7 @@ from epiframe.photos.model import Photo
 from epiframe.plugins.schedule import Schedule
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.model import Tile, TileSize
 from epiframe.web.extensions import Action, Route, Website
 
 if TYPE_CHECKING:
@@ -46,6 +49,8 @@ HOOKS = (
     "fetch_photo",
     "preprocess_photo",
     "postprocess_photo",
+    "tile_sizes",
+    "draw_tile",
     "extend_api",
     "add_website",
     "add_action",
@@ -189,6 +194,19 @@ class Plugin:
         It is drawn on a copy of the clean converted photo, at every photo change
         and again when a plugin's :meth:`refresh` says its picture changed.
         """
+
+    # ------------------------------------------------------------------- tiles
+
+    def tile_sizes(self) -> Sequence[TileSize]:
+        """The sizes of tile the plugin draws (``TileSize.SMALL``, ``WIDE``,
+        ``LARGE``, ``STRIP``); the user picks one and its place in the grid."""
+        return ()
+
+    def draw_tile(self, tile: Tile) -> None:
+        """Draw the tile on ``tile.image`` (its part of the upright photo, RGB):
+        what fits ``tile.size`` (and ``tile.edge`` of a strip). It runs at every
+        photo change and when the overlays are put on again (see
+        :meth:`refresh`), after :meth:`postprocess_photo`."""
 
     # ---------------------------------------------------------------- schedule
 

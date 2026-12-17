@@ -686,6 +686,30 @@ def test_image_safe_margin_settings() -> None:
     assert arguments[canvas + 1 : canvas + 3] == ["-extent", "800x480-11-13"]
 
 
+@pytest.mark.parametrize(
+    ("safe", "expected"),
+    [("1", SafeMargins(7, 0, 200, 0)), ("0", SafeMargins(0, 0, 200, 0))],
+)
+def test_strips_of_tiles_take_their_edges(safe: str, expected: SafeMargins) -> None:
+    config = Config(
+        CASES_1X[0]["config"]
+        | {
+            "safe_margin_image": safe,
+            "safe_margin_left": "7",
+            "safe_margin_top": "0",
+            "safe_margin_right": "9",
+            "safe_margin_bottom": "0",
+        }
+    )
+
+    settings = ConvertSettings.from_config(
+        config, hdmi=True, reserved=SafeMargins(right=200)
+    )
+
+    # the wider of the safe margin and the strip on each edge
+    assert settings.margins == expected
+
+
 @pytest.mark.parametrize("margins", [SafeMargins(left=80), SafeMargins(top=60)])
 def test_image_safe_margins_require_visible_area(margins: SafeMargins) -> None:
     settings = ConvertSettings(80, 60, margins=margins)

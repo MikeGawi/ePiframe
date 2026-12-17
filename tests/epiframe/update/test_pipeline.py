@@ -2,6 +2,7 @@ import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,6 +19,8 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.layout import write_layout
+from epiframe.tiles.model import Edge, Placement, Tile, TileSize
 from epiframe.update import UpdateError
 from epiframe.update.pipeline import NEW_PREFIX, WORK_PREFIX, Pipeline, clean_file
 from epiframe.weather.openweather import API_URL
@@ -240,6 +243,23 @@ def test_weather_error_is_logged(
     assert pipeline.target.exists()
 
 
+def test_stamp_error_is_logged(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = make_pipeline(show_weather="1", apikey="key", lat="53.2", lon="7.7")
+    Image.new("RGB", (200, 100), "white").save(original, format="BMP")
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER | {"weather": [{"icon": "99x"}]})
+        pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert caplog.messages[-2:] == [
+        "Putting weather stamp...",
+        "Fail! Unknown weather icon '99x'",
+    ]
+    assert pipeline.target.exists()
+
+
 # ------------------------------------------------------------------- compose
 
 
@@ -282,6 +302,83 @@ def test_a_failed_composition_leaves_the_shown_photo(
 
     assert pipeline.target.read_bytes() == b"shown"
     assert not pipeline.target.with_name(f"{NEW_PREFIX}photo.bmp").exists()
+
+
+def tile_plugin(draw: Any) -> MagicMock:
+    plugin = make_plugin(tile_sizes=[TileSize.STRIP], draw_tile=draw)
+    plugin.folder = "calendar"
+    return plugin
+
+
+def test_tiles_on_the_photo_and_a_strip_beside_it(
+    make_pipeline: MakePipeline,
+    plugins: MagicMock,
+    magick: MagicMock,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def draw(tile: Tile) -> None:
+        tile.image.paste("black", (0, 0, tile.width, tile.height))
+
+    plugin = tile_plugin(draw)
+    plugins.with_hook.side_effect = lambda hook: [plugin] if hook == "draw_tile" else []
+    Path("plugins").mkdir()
+    write_layout(
+        Path("plugins", "tiles.cfg"),
+        [Placement("calendar", TileSize.STRIP, edge=Edge.RIGHT)],
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pipeline = make_pipeline()
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    # the photo is fitted beside the strip (5x3 cells of 160 px)
+    assert magick.convert.call_args.args[2].margins == SafeMargins(right=160)
+    with Image.open(pipeline.target) as shown:
+        assert shown.getpixel((700, 100)) == (0, 0, 0)
+        assert shown.getpixel((100, 100)) == (255, 255, 255)
+    with Image.open(pipeline.clean) as clean:
+        assert clean.getpixel((700, 100)) == (255, 255, 255)
+    assert caplog.messages[-2:] == ["Drawing the tiles...", "Success!"]
+
+
+@pytest.mark.parametrize("status", [200, 500])
+def test_weather_tile_instead_of_the_stamp(
+    make_pipeline: MakePipeline,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+) -> None:
+    Path("plugins").mkdir()
+    write_layout(
+        Path("plugins", "tiles.cfg"),
+        [Placement("epiframe.weather", TileSize.SMALL, column=4, row=0)],
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pipeline = make_pipeline(
+        show_weather="1", apikey="key", lat="53.2", lon="7.7", position="4"
+    )
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER, status_code=status)
+        pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert "Putting weather stamp..." not in caplog.messages
+    assert "Drawing the tiles..." in caplog.messages
+    with Image.open(pipeline.target) as shown:
+        tile = shown.convert("L").crop((640, 0, 800, 160))
+        drawn = sum(tile.histogram()[:128]) > 0
+    assert drawn is (status == 200)  # no weather: an empty tile
+
+
+def test_no_tiles_no_drawing(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = make_pipeline()
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert "Drawing the tiles..." not in caplog.messages
 
 
 def test_clean_file() -> None:

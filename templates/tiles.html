@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Tiles{% endblock %}
+
+{% block content %}
+<div class="plugins tiles">
+	<nav class="section-tabs nav nav-underline flex-nowrap px-3" aria-label="Plugins">
+		{% for item in plugins %}
+		<a class="nav-link" href="{{ url_for('plugin_settings', folder=item.folder) }}">
+			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
+		</a>
+		{% endfor %}
+		<a class="nav-link ms-auto active" href="{{ url_for('tiles_page') }}" aria-current="page">
+			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
+		</a>
+		{% if plugins %}
+		<a class="nav-link" href="{{ url_for('plugin_order') }}">
+			<i class="bi bi-sort-down me-1"></i>Execution order
+		</a>
+		{% endif %}
+	</nav>
+	<div class="settings-body px-3 py-3">
+		<p class="text-body-secondary mb-3">
+			Plugins (and the weather stamp) can draw a tile on the photo: one tile each, in the grid of
+			{{ grid.columns }} &times; {{ grid.rows }} cells of {{ grid.cell }} px
+			(<code>tile_cell</code> in <a href="{{ url_for('settings', section='Display') }}">Settings → Display</a>).
+			Columns and rows count from the top left. A <em>strip</em> takes a whole edge (its edge, not the column
+			and the row) and the photo is fitted into the rest.
+		</p>
+		{% if problems %}
+		<div class="alert alert-warning py-2" role="alert" id="tiles-problems">
+			<i class="bi bi-exclamation-triangle me-1"></i>{{ 'Not saved:' if request.method == 'POST' else 'Left out on the frame:' }}
+			<ul class="mb-0">{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+		</div>
+		{% endif %}
+		{% if not rows %}
+		<div class="alert alert-info py-2" role="status" id="tiles-none">
+			<i class="bi bi-info-circle me-1"></i>Nothing draws a tile now: an enabled plugin that supports tiles, or
+			the weather stamp with <code>position</code> 4 in <a href="{{ url_for('settings', section='Weather') }}">Settings → Weather</a>.
+		</div>
+		{% else %}
+		<form method="POST" action="" class="tiles-form mb-3">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+			<div class="table-responsive">
+			<table class="table table-sm align-middle mb-2">
+				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Strip edge</th></tr></thead>
+				<tbody>
+				{% for row in rows %}
+				{% set key = row.source.key %}
+				{% set placed = row.placement %}
+				<tr id="tile-{{ key | replace('.', '-') }}">
+					<th scope="row" class="fw-semibold">{{ row.source.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% endif %}</th>
+					<td>
+						<select class="form-select form-select-sm" name="size-{{ key }}" aria-label="Size of the tile of {{ row.source.name }}">
+							<option value=""{{ ' selected' if not placed }}>no tile</option>
+							{% for size in row.source.sizes %}
+							<option value="{{ size.value }}"{{ ' selected' if placed and placed.size == size }}>{{ size.value }}</option>
+							{% endfor %}
+						</select>
+					</td>
+					<td>
+						<select class="form-select form-select-sm" name="column-{{ key }}" aria-label="Column of the tile of {{ row.source.name }}">
+							{% for number in range(1, grid.columns + 1) %}
+							<option value="{{ number }}"{{ ' selected' if placed and placed.column + 1 == number }}>{{ number }}</option>
+							{% endfor %}
+						</select>
+					</td>
+					<td>
+						<select class="form-select form-select-sm" name="row-{{ key }}" aria-label="Row of the tile of {{ row.source.name }}">
+							{% for number in range(1, grid.rows + 1) %}
+							<option value="{{ number }}"{{ ' selected' if placed and placed.row + 1 == number }}>{{ number }}</option>
+							{% endfor %}
+						</select>
+					</td>
+					<td>
+						{% if sizes.STRIP in row.source.sizes %}
+						<select class="form-select form-select-sm" name="edge-{{ key }}" aria-label="Edge of the strip of {{ row.source.name }}">
+							{% for edge in edges %}
+							<option value="{{ edge.value }}"{{ ' selected' if placed and placed.edge == edge }}>{{ edge.value }}</option>
+							{% endfor %}
+						</select>
+						{% else %}<span class="text-body-secondary">-</span>{% endif %}
+					</td>
+				</tr>
+				{% endfor %}
+				</tbody>
+			</table>
+			</div>
+			<div class="d-flex flex-wrap gap-2">
+				<button class="btn btn-outline-secondary" type="submit" name="action" value="preview"><i class="bi bi-eye me-1"></i>Preview</button>
+				<button class="btn btn-primary" type="submit" name="action" value="save">Save</button>
+			</div>
+		</form>
+		{% endif %}
+		<figure class="tiles-preview mb-0">
+			<img class="img-fluid border rounded" id="tiles-preview" alt="Preview of the tiles on the current photo"
+				src="data:image/png;base64,{{ preview }}"/>
+			<figcaption class="small text-body-secondary mt-1">
+				The current photo with the tiles{% if request.method == 'POST' %} of the form (not saved yet){% endif %} and the
+				grid in blue. A new strip fits the photo into the rest only on the frame.
+			</figcaption>
+		</figure>
+	</div>
+</div>
+{% endblock %}

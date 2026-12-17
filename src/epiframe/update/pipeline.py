@@ -3,7 +3,9 @@
 The conversion: plugins' ``preprocess_photo`` (on a copy of the original, turned
 upright for them) and ImageMagick (turns the photo upright itself) make the clean
 converted photo (``clean_`` + ``photo_convert_filename``); the overlays are put
-on a copy of it: plugins' ``postprocess_photo`` and the weather stamp. A changed
+on a copy of it: plugins' ``postprocess_photo``, the tiles and the weather stamp.
+The strips of tiles take their edges from the photo (it is fitted into the rest).
+A changed
 overlay needs only a new composition (:meth:`Pipeline.compose`), not a new
 conversion. The original file is never changed.
 The photo is shown through the :class:`~epiframe.display.controller.DisplayController`
@@ -27,9 +29,12 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.compose import FrameTiles
+from epiframe.tiles.sources import tile_sources
 from epiframe.update import UpdateError
-from epiframe.weather.openweather import fetch_weather
+from epiframe.weather.openweather import Weather, fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
+from epiframe.weather.tile import is_tile
 
 WORK_PREFIX = "pre_"  # the copy of the original edited by the plugins
 CLEAN_PREFIX = "clean_"  # the converted photo without the overlays
@@ -105,8 +110,10 @@ class Pipeline:
         shutil.copyfile(clean, new)
         try:
             self._plugins("postprocess_photo", new, photo)
-            if bool(self.config.getint("show_weather")):
-                self._weather(new)
+            weather = self._weather()
+            self._tiles(new, photo, weather)
+            if weather is not None and not is_tile(self.config):
+                self._stamp(new, weather)
             new.replace(target)
         finally:
             new.unlink(missing_ok=True)
@@ -143,7 +150,9 @@ class Pipeline:
             self.magick.convert(
                 str(source),
                 str(target),
-                ConvertSettings.from_config(self.config, self.hdmi),
+                ConvertSettings.from_config(
+                    self.config, self.hdmi, self.tiles().reserved()
+                ),
                 Thumbnails.from_config(self.config) if thumbnails else None,
             )
         except ImageMagickError as error:
@@ -169,8 +178,25 @@ class Pipeline:
             getattr(plugin, hook)(self._photo_file(path, photo))
             log.info("Success!")
 
-    def _weather(self, target: Path) -> None:
-        # the stamp is optional: any failure is logged, the photo is shown anyway
+    def tiles(self, weather: Weather | None = None) -> FrameTiles:
+        """The tiles of the layout (``tiles.cfg`` in the plugins folder): of the
+        plugins and of the ``weather``."""
+        sources = tile_sources(self.config, self.plugins, weather)
+        return FrameTiles(self.config, sources, self.plugins.directory)
+
+    def _tiles(self, path: Path, photo: Photo | None, weather: Weather | None) -> None:
+        tiles = self.tiles(weather)
+        if not (tiles.placements or tiles.problems):
+            return
+        log.info("Drawing the tiles...")
+        tiles.draw(path, photo)
+        log.info("Success!")
+
+    def _weather(self) -> Weather | None:
+        """The weather for the stamp or its tile (``None``: off, or it couldn't be
+        got: logged, the photo is shown anyway)."""
+        if not bool(self.config.getint("show_weather")):
+            return None
         log.info("Getting weather data...")
         try:
             weather = fetch_weather(
@@ -179,17 +205,25 @@ class Pipeline:
                 self.config.get("lon"),
                 self.config.get("units"),
             )
-            log.info("Success!")
-            log.info("Putting weather stamp...")
+        except Exception as error:
+            log.error(f"Fail! {error}")
+            return None
+        log.info("Success!")
+        return weather
+
+    def _stamp(self, target: Path, weather: Weather) -> None:
+        log.info("Putting weather stamp...")
+        try:
             draw_stamp(
                 str(target),
                 weather,
                 self.config.get("units"),
                 StampSettings.from_config(self.config),
             )
-            log.info("Success!")
         except Exception as error:
             log.error(f"Fail! {error}")
+            return
+        log.info("Success!")
 
     # ----------------------------------------------------------------- display
 

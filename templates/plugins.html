@@ -26,6 +26,9 @@
 		<a class="btn btn-outline-primary" href="{{ site }}" target="_blank" rel="noopener">
 			<i class="bi bi-box-arrow-up-right me-1"></i>Plugins, documentation and a tutorial
 		</a>
+		<p class="mt-4 mb-0 text-body-secondary">
+			The weather stamp can be a tile of the grid too: <a href="{{ url_for('tiles_page') }}">Tiles</a>.
+		</p>
 	</div>
 {% else %}
 	<nav class="section-tabs nav nav-underline flex-nowrap px-3" aria-label="Plugins">
@@ -35,7 +38,10 @@
 			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
 		</a>
 		{% endfor %}
-		<a class="nav-link ms-auto{{ ' active' if order is defined }}" href="{{ url_for('plugin_order') }}"{{ ' aria-current="page"' | safe if order is defined }}>
+		<a class="nav-link ms-auto" href="{{ url_for('tiles_page') }}">
+			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
+		</a>
+		<a class="nav-link{{ ' active' if order is defined }}" href="{{ url_for('plugin_order') }}"{{ ' aria-current="page"' | safe if order is defined }}>
 			<i class="bi bi-sort-down me-1"></i>Execution order
 		</a>
 	</nav>
