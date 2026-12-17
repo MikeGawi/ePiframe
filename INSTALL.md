@@ -627,7 +627,8 @@ ePiframe has three things for it. They don't apply to an HDMI display.
 
 ePiframe supports plugins that anybody can write: new photo sources, photo processing, API endpoints, buttons and pages in the WebUI, background threads. See [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for the documentation, a tutorial, examples and the list of available plugins.
 
-To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin). It downloads the plugin from GitHub
+To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin); search the list and filter it by type,
+external services, installed or not (plugins for a newer ePiframe: *Other versions*). It downloads the plugin from GitHub
 into the plugins folder (*Update* gets its newest version and keeps its settings and data, *Remove* deletes its folder);
 then [restart](#service-control) the ePiframe service and set the plugin up on the *Plugins* page. A plugin with a
 `requirements.txt` still needs its Python packages (step 2 below: the page says so). Plugins of other authors than

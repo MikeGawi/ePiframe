@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,7 @@ import requests
 import requests_mock as requests_mock_module
 from flask.testing import FlaskClient
 
-from epiframe.plugins.catalog import CATALOG_URL
+from epiframe.plugins.catalog import CATALOG_URL, Service
 from epiframe.plugins.installer import MARKER
 from epiframe.web import installer_page
 from epiframe.web.app import WebUI
@@ -77,6 +78,40 @@ def test_page(client: FlaskClient, plugins_dir: Path) -> None:
     assert 'value="remove"' not in text
     assert "sudo ./install.sh --plugins" in text
     assert 'href="/plugins/order"' not in text  # no plugins
+    # the filters (static/js/plugin_install.js) and the data of each plugin
+    assert 'id="plugin-filters"' in text
+    assert '<option value="overlay">overlay</option>' in text
+    assert 'data-installed="0" data-supported="0"' in text  # needs ePiframe 9.0
+    assert "js/plugin_install.js" in text
+
+
+@pytest.mark.usefixtures("catalog")
+def test_filters_stay_after_a_button(client: FlaskClient) -> None:
+    response = client.post(
+        PAGE + "?q=decor&state=installed",
+        data={"action": "remove", "name": "decor_ePiframe"},
+    )
+
+    assert response.status_code == 302
+    assert response.location.endswith(f"{PAGE}?q=decor&state=installed")
+
+
+@pytest.mark.parametrize(
+    ("services", "kinds"),
+    [
+        ((), "none free"),
+        ((Service("Free", "https://f", key=False, paid=False),), "free"),
+        ((Service("Key", "https://k", key=True, paid=False),), "key"),
+        ((Service("Paid", "https://p", key=False, paid=True),), "paid"),
+    ],
+)
+def test_row_filter_data(services: tuple[Service, ...], kinds: str) -> None:
+    entry = replace(ENTRY, types=("tile",), services=services)
+    row = installer_page.Row(entry, None, "")
+
+    assert row.services == kinds
+    assert row.search.startswith(f"{ENTRY.name.lower()} ")
+    assert " tile" in row.search
 
 
 def test_no_catalog(
