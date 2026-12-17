@@ -659,8 +659,9 @@ Plugins that support it (and the weather stamp) draw a **tile** in a grid on the
 home screen. The grid has cells of `[Display]->tile_cell` pixels (empty: about a fifth of the longer side, e.g. 160 at
 800x480: 5x3 cells), lies inside the [safe margins](#safe-margins) and is aligned to whole bytes of the panel. A tile is
 `small` (1 cell), `wide` (2x1), `large` (2x2) or a `strip` along an edge (a whole column or row): the photo is then
-fitted into the rest of the display, e.g. a calendar beside the photo. Each plugin draws what fits the size it got and
-offers only the sizes it can draw.
+fitted into the rest of the display, e.g. a calendar beside the photo
+([calendar_ePiframe](https://github.com/MikeGawi/calendar_ePiframe): the next events of Google Calendars). Each
+plugin draws what fits the size it got and offers only the sizes it can draw.
 
 Set them on *Plugins → Tiles* in the WebUI: the size and the place of each tile (or *no tile*); *Preview* shows the
 current photo with the tiles of the form and the grid, *Save* checks that no two tiles share a cell and puts them on the
