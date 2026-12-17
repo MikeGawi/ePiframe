@@ -630,7 +630,9 @@ ePiframe supports plugins that anybody can write: new photo sources, photo proce
 To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin); search the list and filter it by type,
 external services, installed or not (plugins for a newer ePiframe: *Other versions*). It downloads the plugin from GitHub
 into the plugins folder (*Update* gets its newest version and keeps its settings and data, *Remove* deletes its folder);
-then [restart](#service-control) the ePiframe service and set the plugin up on the *Plugins* page. A plugin with a
+then restart the ePiframe service with *Restart now* on the *Plugins* pages (they list the changes waiting for it, also
+plugin folders copied or deleted by hand; the page reloads when the service is back, the photo stays) and set the plugin
+up on the *Plugins* page. A plugin with a
 `requirements.txt` still needs its Python packages (step 2 below: the page says so). Plugins of other authors than
 MikeGawi are marked: their code isn't checked by ePiframe and runs with the rights of the service. A plugin kept with
 git (a `.git` folder) is left to git.

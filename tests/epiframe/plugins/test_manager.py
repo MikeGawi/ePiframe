@@ -258,3 +258,18 @@ def test_logging_name(
     plugin.logger.info("hello")
 
     assert caplog.records[-1].name == "epiframe.plugins.talker"
+
+
+def test_waiting_changes(plugins_dir: Path, write_plugin: WritePlugin) -> None:
+    for folder in ("alpha", "beta"):
+        write_plugin(folder)
+    plugins = manager(plugins_dir)
+    nothing = plugins.waiting()
+
+    plugins.mark_changed("alpha")  # updated by the installer
+    write_plugin("gamma")  # copied by hand
+    (plugins_dir / "beta" / "_plugin.py").unlink()  # deleted by hand
+
+    assert nothing == []
+    assert plugins.waiting() == ["alpha", "beta", "gamma"]
+    assert [plugin.folder for plugin in plugins.plugins] == ["alpha", "beta"]

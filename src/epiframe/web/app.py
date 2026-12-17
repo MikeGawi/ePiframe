@@ -129,6 +129,8 @@ class WebUI:
             self.add_route(route)
         self._extend()
         self.app.context_processor(self.template_context)
+        # the plugin pages: the changes waiting for a restart
+        self.app.jinja_env.globals["plugin_changes"] = self._plugin_changes
         self.app.register_error_handler(HTTPException, api_http_error)
 
     @property
@@ -159,6 +161,9 @@ class WebUI:
         self.app.register_blueprint(
             create_blueprint(partial(_login_check, Level.ADMIN))
         )
+
+    def _plugin_changes(self) -> list[str]:
+        return self.frame.plugins.waiting()
 
     def _config(self) -> ConfigBase:
         self.frame.refresh()

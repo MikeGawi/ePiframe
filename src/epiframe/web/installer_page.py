@@ -5,8 +5,10 @@
 The list is searched and filtered in the browser (``static/js/plugin_install.js``,
 the data of each plugin in the attributes of :class:`Row`), like the catalog site.
 
-The running service loads the change after a restart; the Python packages of a
-plugin are installed by the installer of ePiframe (the page shows the command).
+The running service loads the change after a restart: the plugin pages show the
+changed folders with a *Restart now* button (``templates/_restart_waiting.html``,
+``static/js/restart_waiting.js``). The Python packages of a plugin are installed
+by the installer of ePiframe (the page shows the command).
 """
 
 from dataclasses import dataclass
@@ -41,7 +43,7 @@ from epiframe.web.forms import ACTION
 
 admin_required = level_required(Level.ADMIN)
 NAME = "name"  # the field with the folder name of the plugin
-RESTART = "Restart the service to load the change (Tools → Restart Service)."
+RESTART = "Restart the service to load the change (Restart now)."
 DEB_PACKAGES = "sudo dpkg-reconfigure epiframe"
 PACKAGES = "sudo ./install.sh --plugins (in the ePiframe folder)"
 
@@ -98,6 +100,7 @@ def packages_command() -> str:
 
 
 def _installed(result: Result, entry: Entry) -> None:
+    context().frame.plugins.mark_changed(entry.name)
     done = "updated" if result.updated else "installed"
     audit(who(), f"plugin {entry.name} {done} ({result.commit})")
     flash(f"{entry.name} {done}. {RESTART}", "success")
@@ -110,6 +113,7 @@ def _installed(result: Result, entry: Entry) -> None:
 
 
 def _removed(name: str) -> None:
+    context().frame.plugins.mark_changed(name)
     audit(who(), f"plugin {name} removed")
     flash(f"{name} removed. {RESTART}", "success")
 

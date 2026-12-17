@@ -83,6 +83,7 @@ def test_page(client: FlaskClient, plugins_dir: Path) -> None:
     assert '<option value="overlay">overlay</option>' in text
     assert 'data-installed="0" data-supported="0"' in text  # needs ePiframe 9.0
     assert "js/plugin_install.js" in text
+    assert 'id="restart-waiting"' not in text  # nothing changed yet
 
 
 @pytest.mark.usefixtures("catalog")
@@ -147,8 +148,15 @@ def test_install_update_remove(
     updated = install(client).text
     page = client.get(PAGE).text
     removed = install(client, action="remove").text
+    plugins_page = client.get("/plugins").text
 
     assert "decor_ePiframe installed. Restart the service" in installed
+    # the Restart now banner until the service is restarted, also when removed
+    assert 'id="restart-waiting"' in installed
+    assert "restart of the service:\n\t\t<code>decor_ePiframe</code>." in page
+    assert 'hx-get="/api/action=restart"' in page
+    assert "js/restart_waiting.js" in page
+    assert "<code>decor_ePiframe</code>." in plugins_page
     assert "decor_ePiframe updated. Restart the service" in updated
     assert "installed (1a2b3c4, " in page
     assert "Update decor_ePiframe to its newest version?" in page

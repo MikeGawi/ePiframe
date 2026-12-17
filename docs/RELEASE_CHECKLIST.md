@@ -200,7 +200,7 @@ HDMI:
       back to the same photo `pause_minutes` after the music, a `/message` isn't covered, `/resume` ends the cover
       until the next song), a speaker in `devices` vs. the phone, `mode=tile` with "Nothing playing", off hours
       (nothing), the login end shown on the *Login* tab
-- [ ] Plugin installer (*Plugins* → *Install*): install the Calendar plugin, restart, its settings page; *Update*
+- [ ] Plugin installer (*Plugins* → *Install*): install the Calendar plugin, *Restart now* (the page reloads, the photo stays), its settings page; *Update*
       keeps its `config.cfg` and its cache; *Remove* deletes the folder; offline the kept list with a warning; a
       `git clone` of a plugin shows "A git checkout" (DEB and install.sh)
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
