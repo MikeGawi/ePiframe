@@ -801,7 +801,8 @@ fresh tiles), or the next one when its time has passed.
   (`tile_theme`). It stays for `[Display]->message_minutes` (60) when no time is given.
 * **An image from an address:** `/image http://...` in the bot (`/image 2m http://...`: for 2 minutes), `show_image` in
   the API: a JPEG, PNG, GIF, WebP or BMP image of an `http` or `https` address (at most 10 MB, downloaded within 15
-  seconds) on the whole display, for `[Display]->image_minutes` (5) when no time is given. E.g. a doorbell camera
+  seconds) converted like a photo (with the tiles and the weather), for `[Display]->image_minutes` (5) when no time is
+  given. E.g. a doorbell camera
   snapshot from Home Assistant: see [ePiframe API](docs/API.md#home-assistant).
 * `/resume` (*Resume*, the *Hold Photo* switch off) or `/next` ends it earlier. *Next update* in the status bar says
   e.g. *Message until 18:00*. A restart of the service goes on with it.

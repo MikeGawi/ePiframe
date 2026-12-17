@@ -86,7 +86,8 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       dark and clear theme): Polish letters, no emoji; *Next update* says *Message until ...*; after 5 minutes the same
       photo with fresh tiles (a strip often with a partial refresh), its time unchanged; `/resume` and `/next` end it
       earlier; a restart of the service keeps it; out of the working hours refused with `allow_triggers=0`.
-      `/image 2m <address>` and `show_image` (a Home Assistant snapshot): the image on the whole display, then the photo
+      `/image 2m <address>` and `show_image` (a Home Assistant snapshot): the image like a photo with the tiles and the
+      weather, then the photo
 - [ ] Plugin problems: the Calendar plugin with a wrong `calendar_id` (or the frame offline): *Diagnostics* and
       `epiframe doctor` show *Plugins* with the problem at once, Home Assistant *Problem* turns on, a Telegram message
       after an hour; a good `calendar_id` again: all clear (and a "works again" message)

@@ -204,11 +204,30 @@ def test_temporary_without_content(make_commands: MakeCommands) -> None:
         make_commands().temporary()
 
 
-def test_temporary_image(
+def test_temporary_image_of_a_user(
     make_commands: MakeCommands, magick: MagicMock, tmp_path: Path
 ) -> None:
     image = add_photo(tmp_path, "temporary_original.jpg")
     keep(Content(Kind.IMAGE, UNTIL, image=str(image)))
+    commands = make_commands()
+    compose = MagicMock(side_effect=commands.pipeline.compose)
+    commands.pipeline.compose = compose  # type: ignore[method-assign]
+
+    commands.temporary()
+
+    # converted like a photo: the strips of tiles, the tiles and the weather
+    compose.assert_called_once()
+    assert Path("temporary_photo.bmp").read_bytes() == image.read_bytes()
+    assert magick.convert.call_args.args[3] is None  # no thumbnails
+    assert not Path("clean_temporary_photo.bmp").exists()
+    assert not Path("photo.bmp").exists()  # the photo stays
+
+
+def test_temporary_picture_of_a_plugin(
+    make_commands: MakeCommands, magick: MagicMock, tmp_path: Path
+) -> None:
+    image = add_photo(tmp_path, "temporary_original.jpg")
+    keep(Content(Kind.IMAGE, UNTIL, image=str(image), owner="spotify_ePiframe"))
 
     make_commands().temporary()
 

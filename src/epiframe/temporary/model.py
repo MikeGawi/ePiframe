@@ -2,9 +2,10 @@
 
 A message (``/message`` in the bot, ``show_message`` in the API, Home
 Assistant) or an image from an address (``/image``, ``show_image``: e.g. the
-snapshot of a doorbell camera) or a picture of a plugin (``owner``: its folder,
-e.g. the cover of the song playing) is temporary content: the scheduled photo changes
-wait while it is shown, then the same photo comes back (with fresh overlays), or
+snapshot of a doorbell camera; converted like a photo, with the tiles and the
+weather) or a picture of a plugin (``owner``: its folder, e.g. the cover of the
+song playing; on the whole display) is temporary content: the scheduled photo
+changes wait while it is shown, then the same photo comes back (with fresh overlays), or
 the next one when its time has passed meanwhile. A photo asked for (next, an
 upload) or ``resume`` ends it at once.
 
