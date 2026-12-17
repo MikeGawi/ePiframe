@@ -21,6 +21,8 @@ DEFAULTS = {
     "busy_icon": "0",
     "offline_icon": "0",
     "error_icon": "0",
+    "fast_refresh": "0",
+    "max_partial_area": "0",
 }
 
 
@@ -59,7 +61,21 @@ def test_waveshare() -> None:
     assert display._base is False
 
 
-def test_waveshare_with_icons(library: Path) -> None:
+@pytest.mark.parametrize(
+    ("settings", "prepared"),
+    [
+        ({}, False),
+        ({"error_icon": "1"}, True),
+        ({"error_icon": "1", "fast_refresh": "1"}, True),
+        ({"max_partial_area": "30"}, True),
+        # the overlays don't turn the fast refresh off
+        ({"max_partial_area": "30", "fast_refresh": "1"}, False),
+        ({"max_partial_area": "30", "epaper_color": "4 grays"}, False),
+    ],
+)
+def test_waveshare_prepared_for_the_partial_refresh(
+    library: Path, settings: dict[str, str], prepared: bool
+) -> None:
     # a driver with the partial refresh that needs display_Base
     (library / "waveshare_epd" / "epd2in9_V3.py").write_text(
         "from .epdfake import EPD as Base\n\n\n"
@@ -70,10 +86,10 @@ def test_waveshare_with_icons(library: Path) -> None:
         "        pass\n"
     )
 
-    display = create_display(Config(display="epd2in9_V3", error_icon="1"))
+    display = create_display(Config(display="epd2in9_V3", **settings))
 
     assert isinstance(display, WaveshareDisplay)
-    assert display._base is True
+    assert display._base is prepared
 
 
 def test_waveshare_fast_refresh(library: Path) -> None:

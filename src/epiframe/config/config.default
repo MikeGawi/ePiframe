@@ -332,6 +332,16 @@ allow_triggers=1
 # Default: 15
 overlay_interval=15
 
+# Changed overlays on a black and white e-Paper display: when the changed area is at
+# most this percent of the panel, it gets a partial refresh (on epd7in5_V2 only that
+# area flashes); a larger change gets a full refresh. The partial refreshes count
+# to max_partial_refreshes with those of the status icons.
+# Waveshare panels with the partial refresh (see busy_icon); on some of them only
+# without fast_refresh, or with the status icons on.
+# Value from 0 to 100 (0: always a full refresh).
+# Default: 30
+max_partial_area=30
+
 [Image]
 
 # Convert the photos for the display.

@@ -161,6 +161,12 @@ both processes write it in short transactions, so neither blocks the other for l
   flashes the whole refreshed window, so it gets only the area of the changed pixels
   ([`display/icons.py`](../src/epiframe/display/icons.py)). The refresh counters and the shown icons are kept
   in `display.json`, shared by all processes.
+* **Overlays on e-Paper:** the service shows the photo of `prepare --overlays` with `show --overlays`. On a
+  black and white panel with the partial refresh the controller compares it with the shown image (kept as
+  `display_shown.png` also without icons): a change in a box of at most `max_partial_area` percent of the panel
+  gets a partial refresh, a larger one, colors and grays the full refresh. The partial refreshes of the overlays
+  and the icons share the `max_partial_refreshes` count
+  ([`display/controller.py`](../src/epiframe/display/controller.py)).
 * **Care for an e-Paper panel:** the `clean` and `storage` commands and the nightly cleaning are requests to the
   scheduler thread (`Care`), so they never meet a photo change. The display process shows black, white and the photo
   again (`storage`: stays white, then the frame powers off). `display.json` also counts all refreshes of the panel.
