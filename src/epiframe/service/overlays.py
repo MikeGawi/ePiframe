@@ -13,6 +13,8 @@
   not during a photo change, on e-Paper ``overlay_interval`` minutes after the
   last refresh of the panel and not when the next photo change comes within
   :data:`SOON` (it shows the changes too). All changes go in one refresh.
+  ``overlay_interval=0`` on e-Paper: never between the photo changes (the
+  plugins are refreshed all the same, their data is ready for the next photo).
 """
 
 import threading
@@ -70,7 +72,8 @@ class OverlayRefresh:
         """Refresh the due plugins; return whether a picture changed."""
         plugins = self.frame.plugins.with_hook("refresh")
         changed = [self._due(one, now) and self._refresh(one, now) for one in plugins]
-        return any(changed) or self._weather_due(now)
+        # overlay_interval=0: refreshed all the same, shown by the next photo
+        return (any(changed) or self._weather_due(now)) and not self._off()
 
     # ------------------------------------------------------------------ plugins
 
@@ -126,6 +129,11 @@ class OverlayRefresh:
         return bool(minutes) and now.timestamp() - self._last() >= minutes * MINUTE
 
     # ---------------------------------------------------------------- the panel
+
+    def _off(self) -> bool:
+        """Whether the overlays wait for the photo changes (e-Paper,
+        ``overlay_interval=0``)."""
+        return self.frame.epaper and self._gap() == timedelta()
 
     def _mark(self, now: datetime) -> None:
         if self._changed is None:

@@ -140,6 +140,19 @@ def test_hdmi_at_once(make_frame: MakeFrame, triggers: list[Request]) -> None:
     assert asked(triggers) == 1
 
 
+def test_off_waits_for_the_photo_changes(
+    make_frame: MakeFrame, triggers: list[Request]
+) -> None:
+    frame = make_frame(overlay_interval="0")
+    plugin = plugin_of(frame)
+    shown(60)
+
+    OverlayRefresh(frame, threading.Event()).step(NOW)
+
+    plugin.refresh.assert_called_once()  # its data is ready for the next photo
+    assert asked(triggers) == 0
+
+
 @pytest.mark.parametrize("why", ["off hours", "busy"])
 def test_waits_for_the_working_hours_and_the_photo_change(
     frame: Frame, triggers: list[Request], why: str

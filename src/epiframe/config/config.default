@@ -355,7 +355,10 @@ allow_triggers=1
 # the weather stamp) on an e-Paper display, in minutes. A changed overlay waits for
 # it; when the next photo change comes within 2 minutes, the photo change shows it.
 # HDMI shows a changed overlay at once.
+# 0: the overlays are put on the photo only at the photo changes (the plugins still
+# get their data, the weather_refresh of the stamp isn't used).
 ; Every refresh of an e-Paper panel makes it flash.
+# Value >= 0.
 # Default: 15
 overlay_interval=15
 
