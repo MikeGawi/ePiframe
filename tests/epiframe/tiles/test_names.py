@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -66,3 +66,20 @@ def test_unknown_language_is_english() -> None:
 )
 def test_day_label(day: date, label: str) -> None:
     assert names.day_label(day, MONDAY, "pl", short=True) == label
+
+
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        ("en", "as of 15 Dec 9:05"),
+        ("pl", "stan na 15 gru 9:05"),
+        ("de", "Stand 15. Dez 9:05"),
+        ("xx", "as of 15 Dec 9:05"),
+    ],
+)
+def test_as_of_text(code: str, text: str) -> None:
+    assert names.as_of_text(datetime(2026, 12, 15, 9, 5), code) == text
+
+
+def test_as_of_in_every_language() -> None:
+    assert set(names.AS_OF) == set(names.LANGUAGES)

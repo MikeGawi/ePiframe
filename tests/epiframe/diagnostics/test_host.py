@@ -1,6 +1,7 @@
 import sqlite3
 from contextlib import closing
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from epiframe.diagnostics.host import (
     USERS_HINT,
 )
 from epiframe.diagnostics.model import Finding, Level, error, ok, skipped, warning
+from epiframe.plugins.problems import PluginState, ProblemStore
 from epiframe.service import unclean
 from epiframe.users.store import Users
 from epiframe.version import VERSION
@@ -498,3 +500,45 @@ def test_web_login_unreadable(config: ConfigManager, users_file: Path) -> None:
         db.execute("CREATE TABLE other (id INTEGER)")
 
     assert host.web_login(config) == skipped(f"Can't read {users_file}")
+
+
+@dataclass(frozen=True)
+class PluginRef:
+    folder: str = "calendar"
+    name: str = "Calendar"
+
+
+def test_plugins_without_problems(config: ConfigManager) -> None:
+    assert host.plugins(config) == ok("No problem reported")
+
+
+def test_plugins_with_problems(config: ConfigManager) -> None:
+    store = ProblemStore()
+    store.report(PluginRef(), "No connection")
+    store.report(PluginRef("spotify", "Spotify"), "Expired")
+
+    result = host.plugins(config)
+
+    assert result.level == Level.WARNING
+    assert result.message.startswith("Calendar: No connection (since ")
+    assert "; Spotify: Expired (since " in result.message
+    assert result.hint == host.PLUGINS_HINT
+
+
+@pytest.mark.parametrize(
+    ("state", "text"),
+    [
+        (PluginState("C", "x"), "C: x"),
+        (
+            PluginState(
+                "C",
+                "x",
+                datetime(2026, 12, 15, 10, 5),
+                success=datetime(2026, 12, 14, 9, 0),
+            ),
+            "C: x (since 15.12 10:05, worked 14.12 09:00)",
+        ),
+    ],
+)
+def test_plugin_problem_text(state: PluginState, text: str) -> None:
+    assert host.plugin_problem_text(state) == text

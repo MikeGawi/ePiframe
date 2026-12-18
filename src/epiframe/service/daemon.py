@@ -86,6 +86,7 @@ from epiframe.display.process import (
 )
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.problems import ProblemStore
 from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
 from epiframe.service.frame import Care, Frame, Request, Trigger
@@ -334,6 +335,7 @@ class Service:
     def start(self) -> None:
         log.info(STARTED)
         self.check_last_stop()
+        ProblemStore().keep({plugin.folder for plugin in self.frame.plugins.enabled()})
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
@@ -627,6 +629,8 @@ class Service:
                 plugin.service_thread(self.frame, self.stopping)
             except Exception as error:
                 log.error(f"Service thread of plugin {plugin.name} failed: {error!r}")
+                problem = f"Its service thread failed: {error!r}"
+                ProblemStore().report(plugin, problem, by_core=True)
 
         return target
 

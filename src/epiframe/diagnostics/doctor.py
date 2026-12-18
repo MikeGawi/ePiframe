@@ -31,6 +31,7 @@ CHECKS = (
     Check("Service", "Service watchdog", host.service_watchdog),
     Check("Service", "Version", host.version),
     Check("Service", "Last stop", host.last_stop),
+    Check("Service", "Plugins", host.plugins),
     Check("Service", "WebUI login", host.web_login),
 )
 

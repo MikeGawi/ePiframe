@@ -22,6 +22,7 @@ from epiframe.core.files import write_text_atomic
 from epiframe.core.logs import get_logger
 from epiframe.photos.model import Photo
 from epiframe.plugins.base import Plugin, PluginContext, Settings
+from epiframe.plugins.network import without_secrets
 from epiframe.version import UNKNOWN_VERSION, __version__, display_version
 
 PLUGIN_FILE = "_plugin.py"
@@ -150,7 +151,7 @@ class PluginManager:
             return plugin_class(
                 PluginContext(
                     self.directory / folder,
-                    get_logger(f"plugins.{folder}"),
+                    without_secrets(get_logger(f"plugins.{folder}")),
                     self._global_config,
                 )
             )

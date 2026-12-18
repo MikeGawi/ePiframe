@@ -2,11 +2,13 @@ import logging
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image, ImageDraw
 
 from epiframe.photos.model import Photo
+from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, TileSource, plugin_sources
 from epiframe.tiles.layout import write_layout
@@ -218,3 +220,28 @@ def test_tiles_get_the_theme_and_the_language(tmp_path: Path) -> None:
         "pl",
     )
     assert common.theme.name is ThemeName.DARK
+
+
+class BrokenTile(FakePlugin):
+    def __init__(self) -> None:
+        super().__init__("bug", ["small"])
+        self.error: Exception | None = OSError("no font")
+
+    def draw_tile(self, tile: Tile) -> None:
+        if self.error:
+            raise self.error
+
+
+def test_failed_tile_is_a_problem_of_the_plugin() -> None:
+    plugin = BrokenTile()
+    (source,) = plugin_sources([plugin])  # type: ignore[list-item]
+    tile = MagicMock(spec=Tile)
+
+    with pytest.raises(OSError, match="no font"):
+        source.draw(tile)
+    assert ProblemStore().problems()["bug"].problem == (
+        "The tile failed: OSError('no font')"
+    )
+    plugin.error = None
+    source.draw(tile)
+    assert ProblemStore().problems() == {}

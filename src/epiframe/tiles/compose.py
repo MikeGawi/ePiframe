@@ -15,6 +15,7 @@ from PIL import Image
 
 from epiframe.core.logs import get_logger
 from epiframe.photos.model import Photo
+from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.tiles.grid import Box, Grid, Settings, problems, valid
 from epiframe.tiles.layout import LAYOUT_FILE, read_layout
@@ -48,9 +49,24 @@ def plugin_sources(plugins: Iterable["Plugin"]) -> list[TileSource]:
             continue
         if sizes:
             sources.append(
-                TileSource(plugin.folder, plugin.name, sizes, plugin.draw_tile)
+                TileSource(plugin.folder, plugin.name, sizes, _reported(plugin))
             )
     return sources
+
+
+def _reported(plugin: "Plugin") -> Callable[[Tile], None]:
+    """``draw_tile`` of ``plugin``; an exception is a problem of the plugin until
+    the tile is drawn again."""
+
+    def draw(tile: Tile) -> None:
+        try:
+            plugin.draw_tile(tile)
+        except Exception as error:
+            ProblemStore().report(plugin, f"The tile failed: {error!r}", by_core=True)
+            raise
+        ProblemStore().succeeded(plugin, by_core=True)
+
+    return draw
 
 
 class FrameTiles:

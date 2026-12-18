@@ -411,7 +411,10 @@ With `[Telegram bot]->notify_chat_id` (comma separated chat ids) the frame tells
 
 * a failed photo change (the error icon), with the reason: the last error of the update, e.g. a Google Drive error;
 * a failed background photo indexing, e.g. a local folder that is not mounted;
-* an unclean stop of the service (a power cut, a hang or a crash).
+* an unclean stop of the service (a power cut, a hang or a crash);
+* a problem a plugin reports (e.g. a calendar that can't be read, an expired login), once it has lasted an hour (or
+  at once, when the plugin says it doesn't end by itself), and when it ends. It is shown at once in the
+  [diagnostics](#diagnostics) and in the *Problem* entity of [Home Assistant](#home-assistant).
 
 A problem gets one message when it starts and one when it is resolved (the next photo is shown, the next indexing
 works). The same problem again within an hour waits until the hour has passed. Nothing comes out of the working hours
@@ -513,7 +516,7 @@ to write in YAML.
 | State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
 | CPU temperature, Used memory, Load, Wi-Fi signal | Read once a minute; the load is the 1-minute load average, the Wi-Fi signal in dBm (*unknown* without Wi-Fi) |
 | Internet | On while the internet connection check of the frame works (checked every minute); the frame stays in Home Assistant while only the internet is down |
-| Problem | On while the photo change or the background indexing fails; its attributes say what failed and why. Off again after the next good one |
+| Problem | On while the photo change or the background indexing fails or a plugin reports a problem; its attributes say what failed and why. Off again after the next good one |
 | Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. It doesn't install: [update](#update) on the frame |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
@@ -963,7 +966,7 @@ If the problem still occurs, please [report a bug](https://github.com/MikeGawi/e
 | Photos | ImageMagick runs; the local folder exists, can be read and has files; every Google Drive folder can be read with the key (without counting the photos) |
 | Network | the internet connection (the address the service checks); the Wi-Fi is connected, the router answers and the signal is good (a warning below -70 dBm, a problem below -80 dBm); [Wi-Fi power saving](#wi-fi-power-saving) is off |
 | System | free space on the disk of the databases (a warning below 1 GiB, a problem below 100 MiB); the clock is synchronised (NTP); no under-voltage or throttling since the system start (`vcgencmd get_throttled`); the CPU temperature (a warning from 70°C, a problem from 80°C); the [hardware watchdog](#hardware-watchdog) is on |
-| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)); the installed version is the newest ([New version notice](#new-version-notice), skipped with `check_new_version=0`) |
+| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)); the installed version is the newest ([New version notice](#new-version-notice), skipped with `check_new_version=0`); no plugin reports a problem (a warning with the problem, since when and the last success) |
 
 `epiframe doctor` ends with exit code 1 when it finds a problem (warnings don't count), 0 otherwise. The Internet and Google Drive checks wait for the network: the checks take a few seconds, longer when the frame is offline.
 

@@ -212,6 +212,20 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
 | `service_thread` | service | when the service starts, until it stops |
+| `oauth_login` | WebUI | the *Login* tab of the plugin page ([`web/oauth_page.py`](../src/epiframe/web/oauth_page.py)) |
+
+Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
+
+* `problems.py`: `Plugin.report_problem()` / `report_success()` keep the problems of the plugins in
+  `plugin_problems.json` of the data folder (every process writes it, under a lock); ePiframe reports an exception of
+  `refresh`, `draw_tile` and `service_thread` itself and ends it when the hook works again. The diagnostics
+  (*Plugins* check), the *Problem* entity of Home Assistant and the Telegram notifier (after `notify_after`, an hour by
+  default) read it; the service forgets the plugins that aren't enabled when it starts.
+* `network.py`: sessions with time limits and retries, `get_json` / `fetch_json` with `DataCache` (ETag, the last
+  data offline), `redact` and `SecretFilter` (on the loggers of the plugins and urllib3).
+* `google.py`: the service account key of Google Drive shared with the plugins, an OAuth client file recognized.
+* `oauth.py`: the OAuth 2 login with PKCE by a pasted address (no server on the frame), the tokens in
+  `oauth_token.json` of the plugin folder (mode 600), refreshed when they expire.
 
 A plugin's `requires` (e.g. `"2.4"`) is checked before the plugin is created: an older ePiframe skips it
 (`PluginManager.not_loaded`, shown on the *Plugins* page).
