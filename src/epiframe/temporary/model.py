@@ -2,8 +2,10 @@
 
 A message (``/message`` in the bot, ``show_message`` in the API, Home
 Assistant) or an image from an address (``/image``, ``show_image``: e.g. the
-snapshot of a doorbell camera) is temporary content: the scheduled photo changes
-wait while it is shown, then the same photo comes back (with fresh overlays), or
+snapshot of a doorbell camera; converted like a photo, with the tiles and the
+weather) or a picture of a plugin (``owner``: its folder, e.g. the cover of the
+song playing; on the whole display) is temporary content: the scheduled photo
+changes wait while it is shown, then the same photo comes back (with fresh overlays), or
 the next one when its time has passed meanwhile. A photo asked for (next, an
 upload) or ``resume`` ends it at once.
 
@@ -59,6 +61,7 @@ class Content:
     text: str = ""
     layout: Layout = Layout.SCREEN
     image: str = ""  # the downloaded file
+    owner: str = ""  # the plugin folder that shows it (empty: a user)
 
     def active(self, now: datetime) -> bool:
         return now < self.until
@@ -74,6 +77,7 @@ class Content:
             "text": self.text,
             "layout": self.layout.value,
             "image": self.image,
+            "owner": self.owner,
         }
 
     @classmethod
@@ -84,6 +88,7 @@ class Content:
             str(data.get("text", "")),
             Layout(data.get("layout", Layout.SCREEN)),
             str(data.get("image", "")),
+            str(data.get("owner", "")),
         )
 
 

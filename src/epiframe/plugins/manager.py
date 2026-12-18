@@ -8,6 +8,8 @@ execution order is kept in ``order.cfg`` (``<package>.<folder>`` per line, as
 1.x): listed plugins first, new ones after them by name. A plugin that can't be
 loaded (an error, or it ``requires`` a newer ePiframe) is logged and skipped — it
 doesn't stop ePiframe; :attr:`PluginManager.not_loaded` says why for the WebUI.
+Plugins are loaded once: :meth:`PluginManager.waiting` names the folders changed
+since then (loaded after a restart of the service).
 """
 
 import importlib
@@ -59,6 +61,12 @@ def _older(requires: str, version: str) -> str:
     )
 
 
+def identifier(folder: str) -> str:
+    """A plugin name like ``folder``: without a suffix (``.github``), other
+    characters than letters, digits and ``_`` replaced."""
+    return re.sub(r"\W", "_", folder.split(".", maxsplit=1)[0])
+
+
 class PluginManager:
     """The plugins of ``directory`` (imported as the package ``package``)."""
 
@@ -73,8 +81,10 @@ class PluginManager:
         self._global_config = global_config
         # folder -> why it wasn't loaded
         self.not_loaded: dict[str, str] = {}
+        self._changed: set[str] = set()  # installed, updated or removed since
         if "." not in package:
             self._bind_package()
+        self._loaded = set(self._folders())
         self.plugins = self._load()
 
     def _bind_package(self) -> None:
@@ -123,7 +133,7 @@ class PluginManager:
         return sorted(folders, key=lambda f: rank.get(self._entry(f), len(order)))
 
     def _load(self) -> list[Plugin]:
-        folders = self._ordered(self._folders())
+        folders = self._ordered(sorted(self._loaded))
         order = [self._entry(folder) for folder in folders]
         if order != self.read_order():  # write only changes (SD card)
             self.save_order(order)
@@ -139,7 +149,7 @@ class PluginManager:
             self._skip(
                 folder,
                 "the name must be a valid Python identifier (letters, digits, _),"
-                f" e.g. rename it to {folder.replace('-', '_')!r}",
+                f" e.g. rename it to {identifier(folder)!r}",
             )
             return None
         try:
@@ -172,6 +182,16 @@ class PluginManager:
 
     def enabled(self) -> list[Plugin]:
         return [plugin for plugin in self.plugins if plugin.enabled]
+
+    def mark_changed(self, folder: str) -> None:
+        """``folder`` was installed, updated or removed after the plugins were
+        loaded."""
+        self._changed.add(folder)
+
+    def waiting(self) -> list[str]:
+        """The plugin folders changed since the plugins were loaded: marked, new
+        or gone (copied or deleted by hand); loaded after a restart."""
+        return sorted(self._changed | (set(self._folders()) ^ self._loaded))
 
     def with_hook(self, hook: str) -> list[Plugin]:
         """Enabled plugins implementing ``hook``, in the execution order."""

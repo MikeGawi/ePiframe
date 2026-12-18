@@ -158,7 +158,9 @@ class Plugin:
 
         Entries of the default file that are not listed are plain strings.
         """
-        return [ConfigProperty(ENABLED, PropertyType.BOOLEAN)]
+        # the service starts the service threads (of the enabled plugins) at its start
+        restart = self.implements("service_thread")
+        return [ConfigProperty(ENABLED, PropertyType.BOOLEAN, reset_needed=restart)]
 
     @property
     def enabled(self) -> bool:
@@ -243,10 +245,11 @@ class Plugin:
         It runs in a thread of the service; the drawing (:meth:`postprocess_photo`)
         runs in the photo update process: keep the data in a file in the plugin's
         folder. The changed pictures of all plugins are put on the photo together,
-        within the working hours, on e-Paper not more often than every
-        ``overlay_interval`` minutes; the photo itself and the time of the next
-        photo change stay. An exception is logged and reported as a problem of
-        the plugin (:meth:`report_problem`) until a refresh works again.
+        within the working hours, not more often than every
+        ``overlay_interval`` minutes (0: only with the next photo); the photo
+        itself and the time of the next photo change stay. An exception is
+        logged and reported as a problem of the plugin (:meth:`report_problem`)
+        until a refresh works again.
         """
         return False
 
@@ -315,5 +318,8 @@ class Plugin:
 
         Return when ``stop`` is set (the service stops), e.g. loop with
         ``while not stop.wait(60): ...``; the service doesn't wait long for it.
-        An exception is logged and ends the thread.
+        An exception is logged and ends the thread. A picture instead of the
+        photo for a time (e.g. the cover of the song playing):
+        ``frame.show_temporary(Content(Kind.IMAGE, until, image=path,
+        owner=self.folder))``, its end moved with ``frame.extend_temporary``.
         """

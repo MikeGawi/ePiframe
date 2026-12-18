@@ -42,6 +42,14 @@ def check_cell(value: str) -> None:
         raise ValueError(f"A cell must be a multiple of {STEP}, at least {SMALLEST}")
 
 
+# the tiles of ePiframe itself (keys with a dot) that its settings turn off
+CORE_OFF = {
+    "epiframe.weather": (
+        "weather: not a tile now (Weather: show_weather is off or position isn't 4)"
+    ),
+}
+
+
 def _up(value: int) -> int:
     return -(-value // STEP) * STEP
 
@@ -50,6 +58,12 @@ def upright_size(config: Settings) -> tuple[int, int]:
     """The display as the viewer sees it (a vertical frame: turned)."""
     width, height = config.getint("image_width"), config.getint("image_height")
     return (width, height) if config.getint("horizontal") else (height, width)
+
+
+def cell_setting(config: Settings) -> int | None:
+    """``tile_cell`` (``None``: empty, the size of the display decides)."""
+    cell = config.get("tile_cell").strip()
+    return int(cell) if cell else None
 
 
 @dataclass(frozen=True)
@@ -79,11 +93,8 @@ class Grid:
 
     @classmethod
     def from_config(cls, config: Settings) -> Self:
-        cell = config.get("tile_cell").strip()
         return cls.make(
-            upright_size(config),
-            SafeMargins.from_config(config),
-            int(cell) if cell else None,
+            upright_size(config), SafeMargins.from_config(config), cell_setting(config)
         )
 
     # ------------------------------------------------------------- the cells
@@ -181,7 +192,10 @@ def _problem(
     grid: Grid, placement: Placement, sizes: dict[str, list[TileSize]], name: str
 ) -> str:
     if placement.source not in sizes:
-        return f"{name}: no tile (the plugin is off, missing or draws none)"
+        return CORE_OFF.get(
+            placement.source,
+            f"{name}: no tile (the plugin is off, missing or draws none)",
+        )
     if placement.size not in sizes[placement.source]:
         return f"{name}: no {placement.size} tile"
     if not grid.inside(placement):

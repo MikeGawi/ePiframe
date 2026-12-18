@@ -34,6 +34,17 @@ def test_sizes() -> None:
     assert painter(size=(40, 40)).padding == 4
 
 
+def test_picture_fills_its_box_and_is_kept() -> None:
+    paint = painter()
+    cover = Image.new("L", (300, 100), 40)  # cut to the square box
+
+    paint.picture(cover, (10, 20, 60, 70))
+
+    assert colors(paint, (10, 20, 60, 70)) == {(40, 40, 40)}
+    assert paint.tile.image.getpixel((9, 20)) == GRAY_PHOTO
+    assert paint.tile.pictures == [(10, 20, 60, 70)]
+
+
 def test_light_card_has_a_border() -> None:
     paint = painter()
 

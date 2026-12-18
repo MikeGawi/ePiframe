@@ -115,6 +115,16 @@ def test_name_is_required(folder: Path) -> None:
         Nameless(context(folder))
 
 
+def test_enabling_a_service_thread_needs_a_restart(folder: Path) -> None:
+    class Worker(Minimal):
+        def service_thread(self, frame: object, stop: threading.Event) -> None:
+            stop.wait()
+
+    enabled = "is_enabled"
+    assert not Minimal(context(folder)).config.get_property(enabled).reset_needed
+    assert Worker(context(folder)).config.get_property(enabled).reset_needed
+
+
 def test_settings_must_contain_is_enabled(folder: Path) -> None:
     with pytest.raises(ConfigError, match="must contain 'is_enabled'"):
         PluginConfig(folder, [ConfigProperty("size", PropertyType.INTEGER)])

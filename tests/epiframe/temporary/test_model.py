@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -35,9 +36,16 @@ def test_active_and_ended() -> None:
     assert MESSAGE.ended(MESSAGE.until + timedelta(hours=1)) == MESSAGE  # over
 
 
-@pytest.mark.parametrize("content", [MESSAGE, IMAGE])
+@pytest.mark.parametrize("content", [MESSAGE, IMAGE, replace(IMAGE, owner="spotify")])
 def test_json(content: Content) -> None:
     assert Content.from_json(content.to_json()) == content
+
+
+def test_json_of_older_versions() -> None:
+    data = IMAGE.to_json()
+    del data["owner"]
+
+    assert Content.from_json(data).owner == ""
 
 
 def test_file(tmp_path: Path) -> None:

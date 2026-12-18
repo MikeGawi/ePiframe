@@ -111,6 +111,7 @@ def test_problems() -> None:
         Placement("clock", TileSize.LARGE),
         Placement("clock", TileSize.WIDE, column=4),
         Placement("gone", TileSize.SMALL),
+        Placement("epiframe.weather", TileSize.SMALL, column=1),
     ]
 
     assert problems(grid, placements, SIZES, {"clock": "Clock"}) == [
@@ -118,6 +119,7 @@ def test_problems() -> None:
         "Clock: no large tile",
         "Clock: wide at column 5, row 1 is outside the grid",
         "gone: no tile (the plugin is off, missing or draws none)",
+        "weather: not a tile now (Weather: show_weather is off or position isn't 4)",
     ]
     assert valid(grid, placements, SIZES) == placements[:1]
 

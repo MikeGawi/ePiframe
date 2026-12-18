@@ -89,7 +89,8 @@ PluginProblems = Callable[[], dict[str, PluginState]]  # by plugin folder
 
 
 def send_message(token: str, chat_id: int, text: str) -> None:
-    telebot.TeleBot(token).send_message(chat_id, text)
+    # no worker threads: they would stay behind after every message
+    telebot.TeleBot(token, threaded=False).send_message(chat_id, text)
 
 
 @dataclass

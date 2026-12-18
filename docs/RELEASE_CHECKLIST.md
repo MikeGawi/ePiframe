@@ -81,11 +81,13 @@ Waveshare e-Paper (e.g. `epd7in5_V2`):
       `overlay_interval=1`): a small change (one tile) gets a partial refresh, on `epd7in5_V2` only its box flashes;
       a change over `max_partial_area` percent (e.g. a strip, or `max_partial_area=1`) a full one; with the status
       icons on they stay; a full refresh after `max_partial_refreshes` partial ones of the icons and the overlays
-- [ ] Message on the frame: `/message 5m Obiad gotowy! Zejdźcie na dół` (screen and `message_layout=strip`, light,
+- [ ] Message on the frame: `/message 5m Obiad gotowy! Zejdźcie na dół` (screen and `message_layout=strip` with 1 and 2
+      `message_strip_rows`: the tiles above the strip stay; light,
       dark and clear theme): Polish letters, no emoji; *Next update* says *Message until ...*; after 5 minutes the same
       photo with fresh tiles (a strip often with a partial refresh), its time unchanged; `/resume` and `/next` end it
       earlier; a restart of the service keeps it; out of the working hours refused with `allow_triggers=0`.
-      `/image 2m <address>` and `show_image` (a Home Assistant snapshot): the image on the whole display, then the photo
+      `/image 2m <address>` and `show_image` (a Home Assistant snapshot): the image like a photo with the tiles and the
+      weather, then the photo
 - [ ] Plugin problems: the Calendar plugin with a wrong `calendar_id` (or the frame offline): *Diagnostics* and
       `epiframe doctor` show *Plugins* with the problem at once, Home Assistant *Problem* turns on, a Telegram message
       after an hour; a good `calendar_id` again: all clear (and a "works again" message)
@@ -193,7 +195,12 @@ HDMI:
       keep details with `contrast=0`
 - [ ] Stats: after a few photo changes *Photo change* shows the times of getting the photo, the conversion, the
       display and the whole change; the log has the `Times:` line of each change
-- [ ] Plugin installer (*Plugins* → *Install*): install the Calendar plugin, restart, its settings page; *Update*
+- [ ] Spotify plugin (`spotify_ePiframe`, an app in the Spotify Developer Dashboard with a Premium owner): the *Login*
+      tab (paste the `127.0.0.1` address), `mode=screen` on HDMI and on e-Paper (`play_seconds`, `cover_interval`,
+      back to the same photo `pause_minutes` after the music, a `/message` isn't covered, `/resume` ends the cover
+      until the next song), a speaker in `devices` vs. the phone, `mode=tile` with "Nothing playing", off hours
+      (nothing), the login end shown on the *Login* tab
+- [ ] Plugin installer (*Plugins* → *Install*): install the Calendar plugin, *Restart now* (the page reloads, the photo stays), its settings page; *Update*
       keeps its `config.cfg` and its cache; *Remove* deletes the folder; offline the kept list with a warning; a
       `git clone` of a plugin shows "A git checkout" (DEB and install.sh)
 - [ ] A plugin with `requirements.txt` (e.g. one of the example plugins): installed with `install.sh --plugins`
@@ -224,6 +231,9 @@ HDMI:
 
 - [ ] `v2` merged into `master` (for `v2.0.0`; the alphas are released from `v2`)
 - [ ] GitHub release published with the tag `vX.Y.Z` (pre-release for alpha / beta) and the release notes
+- [ ] A new version (`vX.Y.0`) has its announcement: the release creates a discussion in *Announcements*
+      (*Create a discussion for this release*, or `gh release create ... --discussion-category Announcements`);
+      after a release without it: `gh release edit vX.Y.Z --discussion-category Announcements`
 - [ ] The release workflow attached `epiframe_<version>_armhf.deb`, `_arm64.deb`, `_amd64.deb` and
       `openapi.json` to the release
 - [ ] The README install command (`wget .../master/install.sh` + `sudo bash install.sh`) installs this release

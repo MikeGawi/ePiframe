@@ -1,5 +1,6 @@
 import os
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -517,6 +518,30 @@ def test_release_ends_the_temporary_content(
     assert triggers == [Trigger.TEMPORARY, Wake.CHECK]
 
 
+def test_extend_temporary(frame: Frame, triggers: list[Request]) -> None:
+    now = datetime.now().astimezone()
+    cover = Content(Kind.IMAGE, now + timedelta(minutes=5), owner="spotify")
+    frame.show_temporary(cover)
+    later = now + timedelta(minutes=30)
+
+    assert frame.extend_temporary("spotify", later)
+    assert frame.temporary == replace(cover, until=later)
+    assert triggers == [Trigger.TEMPORARY]  # not drawn again
+    assert not frame.extend_temporary("other", later)
+
+
+def test_extend_temporary_of_others_or_ended(frame: Frame) -> None:
+    now = datetime.now().astimezone()
+    later = now + timedelta(minutes=30)
+    assert not frame.extend_temporary("spotify", later)  # nothing shown
+    frame.show_temporary(message(now + timedelta(minutes=5)))
+    assert not frame.extend_temporary("spotify", later)  # a message of a user
+    frame.show_temporary(
+        Content(Kind.IMAGE, now - timedelta(seconds=1), owner="spotify")
+    )
+    assert not frame.extend_temporary("spotify", later)  # resumed / over
+
+
 def test_release_without_temporary_content(
     frame: Frame, triggers: list[Request]
 ) -> None:
@@ -554,5 +579,6 @@ def test_clean_photo(photos: Frame, tmp_path: Path) -> None:
 def test_temporary_commands_are_there(frame: Frame) -> None:
     names = [command.name for command in frame.commands]
 
-    assert names.index("message") == names.index("storage") + 1
-    assert "image" in names
+    # right after Hold Photo: on the Tools page under its button
+    assert names.index("message") == names.index("hold") + 1
+    assert names.index("image") == names.index("hold") + 2

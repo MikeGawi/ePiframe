@@ -1,3 +1,5 @@
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -6,7 +8,7 @@ import requests_mock as requests_mock_module
 from flask.testing import FlaskClient
 
 from epiframe.plugins.base import Plugin
-from epiframe.plugins.oauth import OAuthLogin, Provider
+from epiframe.plugins.oauth import OAuthLogin, Provider, Token
 from epiframe.plugins.problems import ProblemStore
 from epiframe.web.app import WebUI
 from tests.epiframe.web.conftest import MakeWeb
@@ -124,6 +126,23 @@ def test_finish_and_logout(
     )
     assert "Logged out of Music." in response.get_data(as_text=True)
     assert not login.logged_in
+
+
+def test_end_of_the_login(
+    client: FlaskClient,
+    plugin: Plugin,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login = OAuthLogin(replace(PROVIDER, login_days=180), tmp_path)
+    monkeypatch.setattr(type(plugin), "oauth_login", lambda self: login)
+    login.token_file.write_text(
+        json.dumps(asdict(Token("a", 0.0, "r", logged_in_at=1_780_000_000.0)))
+    )
+
+    text = client.get(page(plugin)).get_data(as_text=True)
+
+    assert "until 24.11.2026: Music asks for a new login then" in text
 
 
 @pytest.mark.usefixtures("login")

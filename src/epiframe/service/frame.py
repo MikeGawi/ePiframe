@@ -13,6 +13,7 @@ import os
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -30,7 +31,12 @@ from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
-from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
+from epiframe.service.commands import (
+    Command,
+    Commands,
+    add_plugin_actions,
+    frame_commands,
+)
 from epiframe.service.setting_commands import setting_commands
 from epiframe.service.temporary_commands import temporary_commands
 from epiframe.service.timetable import Timetable
@@ -118,6 +124,13 @@ def next_update_text(
     time = when.strftime("at %H:%M:%S") if same_day else timestamp_text(when)
     period = _period_text(when - now) if when > now else CHANGING
     return f"{time}{ON_HOLD * held}\n{period}"
+
+
+def _after_hold(own: list[Command], temporary: list[Command]) -> list[Command]:
+    """The commands of ePiframe with those of the temporary content right after
+    Hold Photo (the order of the Tools page, the bot menu and the API)."""
+    place = [command.name for command in own].index("hold") + 1
+    return [*own[:place], *temporary, *own[place:]]
 
 
 class Frame:
@@ -262,13 +275,8 @@ class Frame:
         the plugins' ``add_action`` runs once)."""
         with self._commands_lock:
             if self._commands is None:
-                commands = Commands(
-                    [
-                        *frame_commands(self),
-                        *temporary_commands(self),
-                        *setting_commands(self),
-                    ]
-                )
+                own = _after_hold(frame_commands(self), temporary_commands(self))
+                commands = Commands([*own, *setting_commands(self)])
                 add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
                 self._commands = commands
             return self._commands
@@ -377,6 +385,17 @@ class Frame:
         changes wait meanwhile (see :mod:`epiframe.temporary.model`)."""
         self.temporary_file.save(content)
         self.on_trigger(Trigger.TEMPORARY)
+
+    def extend_temporary(self, owner: str, until: datetime) -> bool:
+        """Show the temporary content of ``owner`` (a plugin folder) until
+        ``until`` instead, without drawing it again; return whether it is still
+        shown (else: another content or none, or it ended, e.g. resumed)."""
+        content = self.temporary
+        now = _now()
+        if content is None or content.owner != owner or not content.active(now):
+            return False
+        self.temporary_file.save(replace(content, until=until))
+        return True
 
     def end_temporary(self) -> None:
         """Forget the temporary content (the photo is shown, or comes now)."""

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import stat
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -107,7 +108,7 @@ def test_finish(
 
     token = login.finish(address)
 
-    assert token == Token("acc", clock.now + 3600, "ref", "read")
+    assert token == Token("acc", clock.now + 3600, "ref", "read", clock.now)
     assert login.token == token
     assert login.logged_in
     assert not login.pending_file.exists()
@@ -244,16 +245,36 @@ def test_access_token_valid(login: OAuthLogin, clock: Clock) -> None:
 def test_access_token_refreshed(
     login: OAuthLogin, clock: Clock, requests_mock: requests_mock_module.Mocker
 ) -> None:
-    save(login, Token("old", clock.now + 30, "ref"))  # expires within a minute
+    save(login, Token("old", clock.now + 30, "ref", logged_in_at=5.0))  # expires soon
     requests_mock.post(TOKEN_URL, json={"access_token": "new", "expires_in": 600})
 
     assert login.access_token() == "new"
-    assert login.token == Token("new", clock.now + 600, "ref")
+    assert login.token == Token("new", clock.now + 600, "ref", logged_in_at=5.0)
     assert form_of(requests_mock) == {
         "client_id": "client-1",
         "grant_type": "refresh_token",
         "refresh_token": "ref",
     }
+
+
+def test_login_ends(tmp_path: Path, clock: Clock) -> None:
+    login = OAuthLogin(replace(PROVIDER, login_days=180), tmp_path, clock=clock)
+    assert login.login_ends() is None  # not logged in
+    save(login, Token("acc", clock.now, "ref"))
+    assert login.login_ends() is None  # the time of the login unknown
+    save(login, Token("acc", clock.now, "ref", logged_in_at=clock.now))
+
+    ends = login.login_ends()
+
+    assert ends is not None
+    assert ends.timestamp() == clock.now + 180 * 24 * 3600
+    assert ends.tzinfo is not None
+
+
+def test_logins_that_do_not_end(login: OAuthLogin, clock: Clock) -> None:
+    save(login, Token("acc", clock.now, "ref", logged_in_at=clock.now))
+
+    assert login.login_ends() is None
 
 
 def test_access_token_new_refresh_token(

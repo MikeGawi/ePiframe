@@ -161,6 +161,14 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
         ConfigProperty("tile_theme", possible=ThemeName.values()),
         ConfigProperty("message_layout", possible=Layout.values()),
+        ConfigProperty(
+            "message_strip_rows",
+            INTEGER,
+            dependency="message_layout",
+            dependency_value=Layout.STRIP.value,
+            min_value=1,
+            max_value=6,
+        ),
         ConfigProperty("message_minutes", INTEGER, min_value=1, max_value=10080),
         ConfigProperty("image_minutes", INTEGER, min_value=1, max_value=1440),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
@@ -182,7 +190,7 @@ def _display_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("control_display_power", BOOLEAN, **hdmi),
         ConfigProperty("allow_triggers", BOOLEAN),
-        ConfigProperty("overlay_interval", INTEGER, min_value=1, **spi),
+        ConfigProperty("overlay_interval", INTEGER, min_value=0),
         ConfigProperty("max_partial_area", INTEGER, min_value=0, max_value=100, **spi),
     ]
 

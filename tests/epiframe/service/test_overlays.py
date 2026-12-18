@@ -99,33 +99,63 @@ def test_epaper_waits_for_the_overlay_interval(
     assert asked(triggers) == 1
 
 
-def test_a_photo_change_coming_sooner_shows_them(
+def test_a_photo_change_coming_soon_shows_them(
     frame: Frame, triggers: list[Request]
 ) -> None:
     plugin_of(frame)
     shown(60)
-    frame.next_update = NOW + timedelta(minutes=10)
+    frame.next_update = NOW + timedelta(minutes=2)
     refresh = OverlayRefresh(frame, threading.Event())
 
     refresh.step(NOW)
     assert asked(triggers) == 0
 
-    shown(-11)  # the photo changed
+    shown(-3)  # the photo changed
     frame.next_update = NOW + timedelta(minutes=21)
-    refresh.step(NOW + timedelta(minutes=11))
+    refresh.step(NOW + timedelta(minutes=3))
     refresh.step(NOW + timedelta(minutes=40))
     assert asked(triggers) == 0  # nothing waits any more
 
 
-def test_hdmi_at_once(make_frame: MakeFrame, triggers: list[Request]) -> None:
-    frame = make_frame(display_type="HDMI")
+def test_a_photo_change_sooner_than_the_interval(
+    frame: Frame, triggers: list[Request]
+) -> None:
     plugin_of(frame)
-    shown(0)
-    frame.next_update = NOW + timedelta(minutes=1)
+    shown(60)
+    frame.next_update = NOW + timedelta(minutes=10)  # overlay_interval: 15
 
     OverlayRefresh(frame, threading.Event()).step(NOW)
 
+    assert asked(triggers) == 1  # the overlays don't wait for it
+
+
+def test_hdmi_waits_for_the_interval_too(
+    make_frame: MakeFrame, triggers: list[Request]
+) -> None:
+    frame = make_frame(display_type="HDMI", overlay_interval="5")
+    plugin_of(frame)
+    shown(4)
+    refresh = OverlayRefresh(frame, threading.Event())
+
+    refresh.step(NOW)
+    assert asked(triggers) == 0
+
+    refresh.step(NOW + timedelta(minutes=1))
     assert asked(triggers) == 1
+
+
+@pytest.mark.parametrize("display", ["SPI", "HDMI"])
+def test_off_waits_for_the_photo_changes(
+    make_frame: MakeFrame, triggers: list[Request], display: str
+) -> None:
+    frame = make_frame(overlay_interval="0", display_type=display)
+    plugin = plugin_of(frame)
+    shown(60)
+
+    OverlayRefresh(frame, threading.Event()).step(NOW)
+
+    plugin.refresh.assert_called_once()  # its data is ready for the next photo
+    assert asked(triggers) == 0
 
 
 @pytest.mark.parametrize("why", ["off hours", "busy"])

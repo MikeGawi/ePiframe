@@ -332,8 +332,8 @@ To get the needed values:
   makes it a [tile](#tiles))
 * The weather stamp appears on the photo after the next photo change
 * `[Weather]->weather_refresh` (minutes, `0` by default) refreshes the weather stamp between the photo changes too:
-  only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)). On e-Paper every
-  refresh makes the panel flash, so it is not done more often than `[Display]->overlay_interval`
+  only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)), not more often
+  than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
 
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
 
@@ -627,9 +627,12 @@ ePiframe has three things for it. They don't apply to an HDMI display.
 
 ePiframe supports plugins that anybody can write: new photo sources, photo processing, API endpoints, buttons and pages in the WebUI, background threads. See [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for the documentation, a tutorial, examples and the list of available plugins.
 
-To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin). It downloads the plugin from GitHub
+To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin); search the list and filter it by type,
+external services, installed or not (plugins for a newer ePiframe: *Other versions*). It downloads the plugin from GitHub
 into the plugins folder (*Update* gets its newest version and keeps its settings and data, *Remove* deletes its folder);
-then [restart](#service-control) the ePiframe service and set the plugin up on the *Plugins* page. A plugin with a
+then restart the ePiframe service with *Restart now* on the *Plugins* pages (they list the changes waiting for it, also
+plugin folders copied or deleted by hand; the page reloads when the service is back, the photo stays) and set the plugin
+up on the *Plugins* page. A plugin with a
 `requirements.txt` still needs its Python packages (step 2 below: the page says so). Plugins of other authors than
 MikeGawi are marked: their code isn't checked by ePiframe and runs with the rights of the service. A plugin kept with
 git (a `.git` folder) is left to git.
@@ -653,9 +656,10 @@ keeps the converted photo without them (`clean_` + `photo_convert_filename`) and
 with a schedule gets new data at its times (e.g. every hour, at midnight, at sunset) and when its picture changed,
 only the overlays are put on the photo again: about a second instead of a whole conversion, and the photo and the
 time of the next photo change stay. The changes of all plugins are shown together and only within the working hours.
-On e-Paper (every refresh makes the panel flash) they wait until `[Display]->overlay_interval` minutes (15 by
-default) have passed since the last refresh of the panel; when the next photo change comes sooner, it shows them.
-HDMI shows them at once.
+They wait until `[Display]->overlay_interval` minutes (15 by default; on e-Paper every refresh makes the panel flash)
+have passed since the last refresh of the display; when the next photo change comes within 2 minutes, it shows them.
+`overlay_interval=1` shows them almost at once (e.g. on HDMI). With `overlay_interval=0` the display is refreshed only
+at the photo changes: they show the new data of the plugins.
 
 On a black and white Waveshare panel with the partial refresh (see the status icons in [Service control](#service-control)) a small change
 of the overlays gets a partial refresh: when the box around the changed pixels is at most
@@ -796,11 +800,13 @@ fresh tiles), or the next one when its time has passed.
   (`/message 30m ...`, `/message 2h ...`, `/message 18:00 ...`: for that time, as for `/hold`), `show_message` in the
   [API](#api) (also with the layout), the *Message* text in [Home Assistant](#home-assistant). Up to 200 characters
   with the letters of all European languages; emoji and symbols are left out. `[Display]->message_layout`: `screen`
-  (big text on the whole display, default) or `strip` (a strip at the bottom of the photo), in the look of the tiles
+  (big text on the whole display without the tiles, default) or `strip` (a strip at the bottom of the photo,
+  `[Display]->message_strip_rows` rows of the grid of tiles high (1); the tiles above it stay), in the look of the tiles
   (`tile_theme`). It stays for `[Display]->message_minutes` (60) when no time is given.
 * **An image from an address:** `/image http://...` in the bot (`/image 2m http://...`: for 2 minutes), `show_image` in
   the API: a JPEG, PNG, GIF, WebP or BMP image of an `http` or `https` address (at most 10 MB, downloaded within 15
-  seconds) on the whole display, for `[Display]->image_minutes` (5) when no time is given. E.g. a doorbell camera
+  seconds) converted like a photo (with the tiles and the weather), for `[Display]->image_minutes` (5) when no time is
+  given. E.g. a doorbell camera
   snapshot from Home Assistant: see [ePiframe API](docs/API.md#home-assistant).
 * `/resume` (*Resume*, the *Hold Photo* switch off) or `/next` ends it earlier. *Next update* in the status bar says
   e.g. *Message until 18:00*. A restart of the service goes on with it.

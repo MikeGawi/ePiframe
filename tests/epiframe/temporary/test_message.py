@@ -10,6 +10,7 @@ from epiframe.temporary.message import (
     draw_message,
     fitted,
     message_picture,
+    strip_box,
     wrap,
 )
 from epiframe.temporary.model import Layout
@@ -133,9 +134,50 @@ def test_strip() -> None:
 
     draw_message(image, "Dinner", Layout.STRIP, theme(ThemeName.LIGHT), SafeMargins())
 
-    assert colors(image.crop((0, 0, 800, 330))) == {GREEN}  # the photo
-    assert image.getpixel((400, 340)) == WHITE  # the card
-    assert BLACK in colors(image.crop((0, 336, 800, 480)))
+    # one row of the grid of 160 px cells at its bottom
+    assert colors(image.crop((0, 0, 800, 320))) == {GREEN}  # the photo
+    assert image.getpixel((400, 330)) == WHITE  # the card
+    assert BLACK in colors(image.crop((0, 320, 800, 480)))
+
+
+def test_strip_box() -> None:
+    size, margins = (800, 480), SafeMargins()
+
+    assert strip_box(size, margins, rows=1) == (0, 320, 800, 480)
+    assert strip_box(size, margins, rows=2) == (0, 160, 800, 480)
+    assert strip_box(size, margins, rows=6) == (0, 0, 800, 480)  # the whole grid
+    assert strip_box(size, margins, rows=1, cell=112) == (0, 352, 800, 464)
+    # the bottom row of the grid, centered in the safe area on the 8 px steps
+    assert strip_box(size, SafeMargins(left=40, bottom=40), rows=1) == (
+        40,
+        216,
+        800,
+        376,
+    )
+
+
+def test_strip_without_a_grid() -> None:
+    # a cell larger than the display: no rows, a part of the height
+    assert strip_box((800, 480), SafeMargins(), rows=1, cell=496) == (
+        0,
+        336,
+        800,
+        480,
+    )
+
+
+def test_strip_rows_of_the_settings(tmp_path: Path) -> None:
+    base = tmp_path / "photo.bmp"
+    Image.new("RGB", (800, 480), GREEN).save(base)
+    target = tmp_path / "temporary_photo.bmp"
+
+    message_picture(
+        base, target, "Dinner", Layout.STRIP, Config(message_strip_rows="2")
+    )
+
+    with Image.open(target) as picture:
+        assert colors(picture.crop((0, 0, 800, 160))) == {GREEN}
+        assert picture.getpixel((400, 170)) == WHITE
 
 
 @pytest.mark.parametrize("mode", ["1", "P", "RGB"])

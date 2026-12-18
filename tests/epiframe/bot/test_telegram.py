@@ -115,7 +115,20 @@ def test_connect(http: requests_mock.Mocker) -> None:
     http.get(API_URL)
     http.get(GET_ME, json=ME)
 
-    assert isinstance(connect(TOKEN), telebot.TeleBot)
+    bot = connect(TOKEN)
+
+    assert isinstance(bot, telebot.TeleBot)
+    assert not bot.threaded  # no worker threads left behind
+
+
+def test_connect_threaded(http: requests_mock.Mocker) -> None:
+    http.get(API_URL)
+    http.get(GET_ME, json=ME)
+
+    bot = connect(TOKEN, threaded=True)
+
+    assert bot.threaded
+    bot.worker_pool.close()  # type: ignore[no-untyped-call]
 
 
 def test_connect_malformed_token() -> None:
@@ -201,7 +214,7 @@ def test_bot_init_connects(frame: FakeFrame, api: MagicMock) -> None:
     with patch.object(telegram, "connect", return_value=api) as connect_mock:
         bot = TelegramBot(frame)
 
-    connect_mock.assert_called_once_with(TOKEN)
+    connect_mock.assert_called_once_with(TOKEN, threaded=True)
     assert bot.bot is api
 
 

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_settings_form.html" import settings_form %}
 {% from "_not_loaded.html" import not_loaded_plugins %}
+{% from "_restart_waiting.html" import restart_waiting %}
 {% block title %}Plugins{% endblock %}
 
 {% block content %}
@@ -8,6 +9,7 @@
 {% if not plugins and not install_page %}
 	<div class="plugins-empty px-3 py-4">
 		{{ not_loaded_plugins(not_loaded) }}
+		{{ restart_waiting() }}
 		<h2 class="h4 mb-2"><i class="bi bi-plug me-2 text-primary"></i>No plugins installed</h2>
 		<p class="text-body-secondary">
 			Plugins add to what the frame does: new photo sources, information drawn on the photos,
@@ -25,8 +27,8 @@
 			<li>If it comes with a <code>requirements.txt</code>, install its Python packages:
 				<code>sudo ./install.sh --plugins</code> in the ePiframe folder
 				(installed from the package: <code>sudo dpkg-reconfigure epiframe</code>).</li>
-			<li>Restart the service (<a href="{{ url_for('tools') }}">Tools</a> → Restart Service) and set the
-				plugin up here.</li>
+			<li>Restart the service (<strong>Restart now</strong> at the top of this page, or
+				<a href="{{ url_for('tools') }}">Tools</a> → Restart Service) and set the plugin up here.</li>
 		</ol>
 		<a class="btn btn-outline-primary" href="{{ site }}" target="_blank" rel="noopener">
 			<i class="bi bi-box-arrow-up-right me-1"></i>Plugins, documentation and a tutorial
@@ -57,6 +59,7 @@
 	</nav>
 	<div class="settings-body px-3 py-3">
 	{{ not_loaded_plugins(not_loaded) }}
+	{{ restart_waiting() }}
 	{% if install_page %}
 		{% include "_plugin_install.html" %}
 	{% elif order is defined %}
@@ -141,4 +144,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+<script src="{{ url_for('static', filename='js/restart_waiting.js') }}"></script>
 {% endblock %}

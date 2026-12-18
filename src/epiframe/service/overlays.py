@@ -10,9 +10,11 @@
   overlays (each composition gets the weather);
 - the changes wait until the overlays may be put on the photo
   (:attr:`~epiframe.service.frame.Trigger.OVERLAYS`): within the working hours,
-  not during a photo change, on e-Paper ``overlay_interval`` minutes after the
-  last refresh of the panel and only if the next photo change doesn't come
-  sooner (it shows the changes too). All changes go in one refresh.
+  not during a photo change, ``overlay_interval`` minutes after the last
+  refresh of the display (e-Paper and HDMI) and not when the next photo change
+  comes within :data:`SOON` (it shows the changes too). All changes go in one
+  refresh. ``overlay_interval=0``: never between the photo changes (the
+  plugins are refreshed all the same, their data is ready for the next photo).
 """
 
 import threading
@@ -28,6 +30,7 @@ from epiframe.update.pipeline import clean_file
 CHECK = 30  # seconds between two looks
 PHOTO = "photo_convert_filename"
 MINUTE = 60  # seconds
+SOON = timedelta(minutes=2)  # a photo change so near shows the changes itself
 
 log = get_logger("service")
 
@@ -69,7 +72,8 @@ class OverlayRefresh:
         """Refresh the due plugins; return whether a picture changed."""
         plugins = self.frame.plugins.with_hook("refresh")
         changed = [self._due(one, now) and self._refresh(one, now) for one in plugins]
-        return any(changed) or self._weather_due(now)
+        # overlay_interval=0: refreshed all the same, shown by the next photo
+        return (any(changed) or self._weather_due(now)) and not self._off()
 
     # ------------------------------------------------------------------ plugins
 
@@ -126,6 +130,11 @@ class OverlayRefresh:
 
     # ---------------------------------------------------------------- the panel
 
+    def _off(self) -> bool:
+        """Whether the overlays wait for the photo changes
+        (``overlay_interval=0``)."""
+        return self._gap() == timedelta()
+
     def _mark(self, now: datetime) -> None:
         if self._changed is None:
             self._changed = now.timestamp()
@@ -156,15 +165,13 @@ class OverlayRefresh:
         return frame.working(now) and not frame.busy
 
     def _rested(self, now: datetime) -> bool:
-        """Whether the panel may be refreshed: the gap since the last refresh and
-        before the next photo change."""
+        """Whether the display may be refreshed: the gap since the last refresh,
+        and the next photo change not within :data:`SOON` (or the gap)."""
         gap = self._gap()
         following = self.frame.next_update
         rested = now.timestamp() - self._last() >= gap.total_seconds()
-        return rested and (following is None or following - now > gap)
+        return rested and (following is None or following - now > min(gap, SOON))
 
     def _gap(self) -> timedelta:
-        """The shortest time between two refreshes of the panel."""
-        if not self.frame.epaper:
-            return timedelta()
+        """The shortest time between two refreshes of the display."""
         return timedelta(minutes=self.frame.config.getint("overlay_interval"))

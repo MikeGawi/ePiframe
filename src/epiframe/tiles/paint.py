@@ -9,6 +9,9 @@ A plugin draws its tile with a :class:`Painter`::
         paint.fit((left, top, right, top + paint.scaled(0.3)), "Today", bold=True)
         paint.lines((left, top + paint.scaled(0.35), right, bottom), events, 16)
 
+A picture (a cover, an icon of a service) goes in with :meth:`Painter.picture`:
+ePiframe dithers it like the photo, the rest of the tile stays sharp.
+
 The painter uses the tile's theme (the user's choice, in the colors of the
 display), the bundled fonts (:mod:`epiframe.fonts`, with the letters of all
 European languages) and keeps texts readable: never smaller than
@@ -19,7 +22,7 @@ the photo with the clear theme. Sizes in pixels follow the tile
 
 from collections.abc import Sequence
 
-from PIL import ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from epiframe import fonts
 from epiframe.tiles.model import Tile
@@ -82,6 +85,14 @@ class Painter:
         self.draw.rounded_rectangle(
             box, self.padding, theme.background, theme.outline, border
         )
+
+    def picture(self, image: Image.Image, box: Box) -> None:
+        """``image`` cut to fill ``box`` (of the tile), dithered in the colors of
+        the display when the photo gets them."""
+        left, top, right, bottom = box
+        fitted = ImageOps.fit(image.convert("RGB"), (right - left, bottom - top))
+        self.tile.image.paste(fitted, (left, top))
+        self.tile.pictures.append(box)
 
     def text(  # noqa: PLR0913 - the keyword options of the drawing kit
         self,

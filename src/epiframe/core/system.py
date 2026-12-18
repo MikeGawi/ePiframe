@@ -14,6 +14,7 @@ of the installer (``/etc/sudoers.d/epiframe``).
 import enum
 import os
 import shutil
+import signal
 import subprocess
 from dataclasses import dataclass
 from datetime import timedelta
@@ -290,8 +291,10 @@ def privileged(command: list[str]) -> list[str]:
     return command if os.geteuid() == 0 else ["sudo", "-n", *command]
 
 
-def run(command: list[str]) -> bool:
-    """Run ``command``; return whether it succeeded (a failure is logged)."""
+def run(command: list[str], *, stopped_too: bool = False) -> bool:
+    """Run ``command``; return whether it succeeded (a failure is logged).
+    ``stopped_too``: it stops this service, so its own end by SIGTERM is no
+    failure (systemd stops every process of the service, the command too)."""
     try:
         result = subprocess.run(  # noqa: S603 - argument list, no shell
             command,
@@ -304,10 +307,15 @@ def run(command: list[str]) -> bool:
     except (OSError, subprocess.SubprocessError) as error:
         log.error(f"Can't run {' '.join(command)}: {error}")
         return False
-    if result.returncode:
+    succeeded = _succeeded(result.returncode, stopped_too)
+    if not succeeded:
         message = result.stderr.strip() or f"exit code {result.returncode}"
         log.error(f"{' '.join(command)} failed: {message}")
-    return result.returncode == 0
+    return succeeded
+
+
+def _succeeded(code: int, stopped_too: bool) -> bool:
+    return code == 0 or (stopped_too and code == -signal.SIGTERM)
 
 
 def service_running(service: str = SERVICE) -> bool:
@@ -333,4 +341,5 @@ def power_off() -> bool:
 def restart_service(service: str = SERVICE) -> bool:
     # --no-block: the service may restart itself (WebUI, Telegram bot), don't
     # wait for the job that stops this very process
-    return run(privileged([SYSTEMCTL, "--no-block", "restart", service]))
+    command = privileged([SYSTEMCTL, "--no-block", "restart", service])
+    return run(command, stopped_too=service == SERVICE)

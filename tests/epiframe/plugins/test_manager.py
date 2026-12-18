@@ -104,6 +104,7 @@ def test_broken_plugins_are_skipped(
         "failing", source="from epiframe.plugins.base import Plugin\n"
     )  # no name
     write_plugin("bad-name")
+    write_plugin("clone_ePiframe.github")
 
     plugins = manager(plugins_dir)
 
@@ -116,6 +117,7 @@ def test_broken_plugins_are_skipped(
         in caplog.text
     )
     assert "rename it to 'bad_name'" in caplog.text
+    assert "rename it to 'clone_ePiframe'" in caplog.text
     assert set(plugins.not_loaded) == {
         "syntax",
         "old_api",
@@ -123,6 +125,7 @@ def test_broken_plugins_are_skipped(
         "wrong_class",
         "failing",
         "bad-name",
+        "clone_ePiframe.github",
     }
     assert "TypeError" in plugins.not_loaded["wrong_class"]
 
@@ -255,3 +258,18 @@ def test_logging_name(
     plugin.logger.info("hello")
 
     assert caplog.records[-1].name == "epiframe.plugins.talker"
+
+
+def test_waiting_changes(plugins_dir: Path, write_plugin: WritePlugin) -> None:
+    for folder in ("alpha", "beta"):
+        write_plugin(folder)
+    plugins = manager(plugins_dir)
+    nothing = plugins.waiting()
+
+    plugins.mark_changed("alpha")  # updated by the installer
+    write_plugin("gamma")  # copied by hand
+    (plugins_dir / "beta" / "_plugin.py").unlink()  # deleted by hand
+
+    assert nothing == []
+    assert plugins.waiting() == ["alpha", "beta", "gamma"]
+    assert [plugin.folder for plugin in plugins.plugins] == ["alpha", "beta"]

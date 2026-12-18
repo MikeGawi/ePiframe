@@ -13,7 +13,10 @@ owner may read it; not in ``config.cfg``, so not in the support bundle nor on
 the settings pages) and :meth:`OAuthLogin.access_token` refreshes the access
 token when it expires. When the service refuses the refresh (the access was
 taken back), :class:`LoginNeeded` says to log in again: report it with
-``report_problem(str(error), notify_after=timedelta())``.
+``report_problem(str(error), notify_after=timedelta())``. A service whose
+logins last a fixed time (``Provider.login_days``, e.g. 180 for Spotify: the
+refreshes don't extend it) gives :meth:`OAuthLogin.login_ends`, so the plugin
+can ask for a new login before it ends.
 
 A plugin offers the login with the hook
 :meth:`~epiframe.plugins.base.Plugin.oauth_login`.
@@ -27,6 +30,7 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -41,6 +45,7 @@ PENDING_FILE = ".oauth_pending.json"
 EARLY = 60  # seconds before the expiry an access token is refreshed
 PENDING_TIME = 30 * 60  # seconds a started login may be finished in
 PRIVATE = 0o600
+DAY = 24 * 3600  # seconds
 
 
 class LoginError(Exception):
@@ -63,6 +68,7 @@ class Provider:
     scopes: tuple[str, ...] = ()
     client_secret: str = ""  # empty: a public client (PKCE only)
     extra: dict[str, str] = field(default_factory=dict)  # of the login address
+    login_days: int = 0  # how long a login lasts (0: until it is taken back)
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,7 @@ class Token:
     expires_at: float  # epoch
     refresh_token: str = ""
     scope: str = ""
+    logged_in_at: float = 0.0  # epoch of the login (0: unknown, older files)
 
     def expired(self, now: float) -> bool:
         return now >= self.expires_at - EARLY
@@ -154,7 +161,8 @@ class OAuthLogin:
                 "code": code,
                 "redirect_uri": self.provider.redirect_uri,
                 "code_verifier": pending["verifier"],
-            }
+            },
+            logged_in_at=self.clock(),
         )
         self.pending_file.unlink(missing_ok=True)
         return token
@@ -183,6 +191,15 @@ class OAuthLogin:
     def logout(self) -> None:
         self.token_file.unlink(missing_ok=True)
 
+    def login_ends(self) -> datetime | None:
+        """When the login ends (``Provider.login_days`` after it); ``None``: not
+        logged in, logins that don't end, or the time of the login unknown."""
+        token, days = self.token, self.provider.login_days
+        if token is None or not (days and token.logged_in_at):
+            return None
+        end = token.logged_in_at + days * DAY
+        return datetime.fromtimestamp(end).astimezone()
+
     def access_token(self) -> str:
         """A valid access token (refreshed when it expires); raises
         :class:`LoginNeeded` or :class:`LoginError` (no connection)."""
@@ -194,12 +211,15 @@ class OAuthLogin:
         if not token.refresh_token:
             raise LoginNeeded(self._again("The login has expired"))
         data = {"grant_type": "refresh_token", "refresh_token": token.refresh_token}
-        return self._token(data, token.refresh_token).access_token
+        refreshed = self._token(data, token.refresh_token, token.logged_in_at)
+        return refreshed.access_token
 
     def _again(self, reason: str) -> str:
         return f"{reason}: log in to {self.provider.name} on the plugin page"
 
-    def _token(self, data: dict[str, str], refresh_token: str = "") -> Token:
+    def _token(
+        self, data: dict[str, str], refresh_token: str = "", logged_in_at: float = 0.0
+    ) -> Token:
         """Ask ``token_url`` for the tokens, keep them; raises
         :class:`LoginError` (:class:`LoginNeeded`: the grant isn't valid)."""
         answer = self._post(data)
@@ -210,6 +230,7 @@ class OAuthLogin:
                 # a refresh may keep the refresh token
                 str(answer.get("refresh_token") or refresh_token),
                 str(answer.get("scope", "")),
+                logged_in_at,
             )
         except (KeyError, TypeError, ValueError) as error:
             raise LoginError(f"{self.provider.name} gave no token") from error
