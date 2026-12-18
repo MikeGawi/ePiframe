@@ -49,6 +49,9 @@ def service_files(tmp_path, monkeypatch):
     monkeypatch.setattr(
         paths, "PLUGIN_PROBLEMS_FILE", str(tmp_path / "plugin_problems.json")
     )
+    monkeypatch.setattr(
+        paths, "PLUGIN_CATALOG_FILE", str(tmp_path / "plugin_catalog.json")
+    )
     monkeypatch.setattr(paths, "SERVICE_MARKER_FILE", str(tmp_path / "service.running"))
     monkeypatch.setattr(paths, "UNCLEAN_FILE", str(tmp_path / "unclean.json"))
     monkeypatch.setattr(paths, "RELEASE_FILE", str(tmp_path / "release.json"))
