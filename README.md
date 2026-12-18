@@ -30,7 +30,8 @@ from a web interface, a Telegram bot or a REST API.
   by the sunrise and sunset) with HDMI display power control.
 * **Selection:** random (every photo once per cycle, never the same one twice in a row), newest or oldest first,
   filters by date and number of photos.
-* **Weather stamp** from [OpenWeather](https://openweathermap.org/api).
+* **Weather** from [OpenWeather](https://openweathermap.org/api), as a stamp in a corner or a tile.
+* **[Tiles](INSTALL.md#tiles)** of plugins on the photo: a calendar, the song playing now and more.
 * **Control from anywhere:**
   * a web interface with live status, logs, statistics charts, all settings with their help texts, tools,
     diagnostics and plugin pages, in a light and a dark theme;
@@ -45,13 +46,34 @@ from a web interface, a Telegram bot or a REST API.
 * **Autonomous:** runs as a system service that starts on boot and recovers by itself; headless Raspberry Pi OS
   Lite is enough. `epiframe doctor` checks the whole frame and tells how to fix what it finds.
 * **Extensible** with [plugins](#plugins): new photo sources, photo pre- and post-processing, API endpoints,
-  buttons and pages in the web interface, background threads.
+  buttons and pages in the web interface, tiles on the photo, background threads; installed from the web interface.
 
 <p align="center">
 	<img src="docs/assets/frame.webp" alt="ePiframe changing photos on an e-Paper display">
 </p>
 
-### New in 2.3
+### New in 2.4 🎆
+
+* **[Tiles on the photo](INSTALL.md#tiles)** - plugins and the weather draw tiles in a grid, or a strip along an edge
+  with the photo fitted into the rest; *Plugins → Tiles* sets their places with a preview, one look in the colors of
+  the display.
+* **Fresh tiles between the photo changes** - without converting the photo again; on a black and white e-Paper a small
+  change gets a partial refresh.
+* **[Google Calendar](https://github.com/MikeGawi/calendar_ePiframe)** and
+  **[Spotify](https://github.com/MikeGawi/spotify_ePiframe)** plugins - the next events in a tile, the cover of the
+  song playing now on the whole display or in a tile.
+* **Plugin installer** - *Plugins → Install* installs, updates and removes plugins in the web interface.
+* **A message or an image on the frame** - for a time, from the Telegram bot, the REST API, the web interface or Home
+  Assistant (e.g. a doorbell camera snapshot).
+* **For plugin authors** - a drawing kit, schedules, network and login helpers, reported problems and test fixtures,
+  see [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin).
+
+### Earlier in 2.x
+
+<details>
+<summary>New in 2.3, 2.2, 2.1 and 2.0</summary>
+
+#### 2.3
 
 * **[Home Assistant](INSTALL.md#home-assistant)** - the frame appears by itself through an MQTT broker, with
   sensors, its health and buttons; or a REST package without a broker.
@@ -65,14 +87,14 @@ from a web interface, a Telegram bot or a REST API.
 * **Faster photo conversion** - three to six times faster on a Raspberry Pi Zero; smooth blurred and automatic
   photo backgrounds.
 
-### New in 2.2
+#### 2.2
 
 * **The same commands everywhere** - the WebUI, the REST API and the Telegram bot run the same commands.
 * **User levels** - `viewer`, `control` or `admin` for each user and API key, and the log says who changed what.
 * **Telegram** - buttons under the photo, `/stats` with charts, `/log`, and messages when something goes wrong.
 * **Safe margins** for frames whose mount hides the edges of the display.
 
-### New in 2.1
+#### 2.1
 
 * **Self-healing** - a service and a hardware watchdog, the Wi-Fi restarted when it stops working, a hung display
   doesn't block the frame, databases checked after an unclean stop.
@@ -81,7 +103,7 @@ from a web interface, a Telegram bot or a REST API.
   report.
 * **New version notice** in the WebUI, `epiframe status` and the diagnostics.
 
-### New in 2.0 🎉
+#### 2.0
 
 * **Google Drive source** - a Google Drive folder shared with a service account, no Google account login on the
   frame ([setup](INSTALL.md#google-drive-source)).
@@ -93,6 +115,8 @@ from a web interface, a Telegram bot or a REST API.
 * **New installer** - one script (`install.sh`) or a DEB package, with `--update` and `--uninstall`.
 * **Plugin API v2** - see [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin).
 * **Python 3.11+** - Raspberry Pi OS Bookworm and Trixie.
+
+</details>
 
 ## Hardware required
 
