@@ -27,6 +27,7 @@ from epiframe.processing.orientation import (
     check_safe_margins,
 )
 from epiframe.sources.local import create_directory
+from epiframe.temporary.model import Layout
 from epiframe.tiles import grid, names
 from epiframe.tiles.theme import ThemeName
 from epiframe.weather import tile as weather_tile
@@ -159,6 +160,9 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
         ConfigProperty("tile_theme", possible=ThemeName.values()),
+        ConfigProperty("message_layout", possible=Layout.values()),
+        ConfigProperty("message_minutes", INTEGER, min_value=1, max_value=10080),
+        ConfigProperty("image_minutes", INTEGER, min_value=1, max_value=1440),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("change_times", not_empty=False, check=rhythm.parse_times),
         ConfigProperty("interval_mult", BOOLEAN),

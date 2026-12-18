@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, suppress
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from types import FrameType
@@ -60,6 +61,8 @@ from epiframe.service.refresh import Refresher
 from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
 from epiframe.service.watchdog import ALIVE, READY, STOPPING
 from epiframe.stats.recorder import Recorder
+from epiframe.temporary.model import Content
+from epiframe.temporary.model import Kind as ContentKind
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from epiframe.update.times import Step
 from tests.epiframe.service.conftest import WORKING, write_config
@@ -241,6 +244,47 @@ def test_overlays_without_the_busy_icon(
     display.change_icons.assert_not_called()  # it takes a second
     # a small change of the overlays may get a partial refresh
     display.show.assert_called_once_with(Path("photo.bmp"), overlays=True)
+
+
+def test_temporary_content_is_shown(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    (tmp_path / "temporary_photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.TEMPORARY.arguments)) is True
+
+    display.change_icons.assert_called_once_with((Icon.BUSY,), ())
+    display.show.assert_called_once_with(Path("temporary_photo.bmp"), overlays=False)
+    assert not service.photo_times  # not a photo change
+
+
+def test_temporary_content_without_its_picture(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.TEMPORARY.arguments)) is False
+
+    display.show.assert_not_called()
+
+
+def test_temporary_content_shown_again(
+    make_service: MakeService, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    (tmp_path / "temporary_photo.bmp").write_bytes(b"BM")
+    until = datetime.now().astimezone() + timedelta(hours=1)
+    service.frame.temporary_file.save(Content(ContentKind.MESSAGE, until, "Dinner"))
+
+    service.take_care(Care.SHOW)
+
+    display.show.assert_called_once_with(Path("temporary_photo.bmp"))
 
 
 def test_clean_the_display(

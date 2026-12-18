@@ -230,10 +230,11 @@ class Service:
             self.publish(busy=True)
             try:
                 overlays = tuple(arguments) == Trigger.OVERLAYS.arguments
+                temporary = tuple(arguments) == Trigger.TEMPORARY.arguments
                 if not overlays:  # ~1 s, no icon
                     self.icons(on=(Icon.BUSY,))
                 code = self.refresher.run(arguments, interval)
-                return self.updated(code, overlays=overlays)
+                return self.updated(code, overlays=overlays, temporary=temporary)
             finally:
                 self.update_deadline = None
                 self.publish()
@@ -261,7 +262,7 @@ class Service:
         return True
 
     def care(self, care: Care) -> None:
-        photo = self.frame.current_file()
+        photo = self.frame.shown_file()
         if care is Care.CLEAN:
             self.display.clean(photo)
         elif care is Care.STORAGE:
@@ -269,15 +270,18 @@ class Service:
         elif photo is not None:
             self.display.show(photo)
 
-    def updated(self, code: int | None, *, overlays: bool = False) -> bool:
+    def updated(
+        self, code: int | None, *, overlays: bool = False, temporary: bool = False
+    ) -> bool:
         """Show the photo prepared by the update that ended with exit ``code``
-        (``overlays``: only its overlays changed); return whether it is shown."""
+        (``overlays``: only its overlays changed; ``temporary``: the picture of
+        the temporary content instead); return whether it is shown."""
         if code != 0:
             self.failed(
                 self.refresher.problem
             )  # not started, failed or stopped (logged)
             return False
-        photo = self.frame.current_file()
+        photo = self._prepared(temporary=temporary)
         if photo is None:
             log.error("Error sending photo to display: no converted photo!")
             self.failed("no converted photo")
@@ -290,9 +294,15 @@ class Service:
             log.error(f"Error sending photo to display: {error}")
             self.failed(f"the display: {error}")
             return False
+        # the temporary content logs no times: not a photo change
         self.measured(time.monotonic() - started)
         self.notifier.resolved(Kind.PHOTO)
         return True
+
+    def _prepared(self, *, temporary: bool) -> Path | None:
+        if temporary:
+            return self.frame.temporary_picture()
+        return self.frame.current_file()
 
     def measured(self, display: float) -> None:
         """Keep the times of the finished photo change, with the seconds of the

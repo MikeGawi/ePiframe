@@ -8,6 +8,9 @@
 	<select class="form-select" name="argument" aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}">
 		{% for value, label in command.argument.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
 	</select>
+	{% elif command.argument.text %}
+	<input class="form-control" type="text" maxlength="250" required name="argument"
+		placeholder="{{ command.argument.question }}" aria-label="{{ command.argument.question }}"/>
 	{% else %}
 	<input class="form-control" type="number" min="1" step="1" value="2" required name="argument"
 		aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}"/>

@@ -228,6 +228,8 @@ def test_epiframe_document(plugin_web: WebUI) -> None:
         "/api/openapi.json",
         "/api/settings",
         "/api/settings/{section}",
+        "/api/show_image",
+        "/api/show_message",
         "/api/upload_photo",
     ]
     assert sorted(result["paths"]["/api/settings"]) == ["get", "patch"]

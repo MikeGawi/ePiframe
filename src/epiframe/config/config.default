@@ -269,6 +269,26 @@ tile_cell=
 # Default: light
 tile_theme=light
 
+# Look of a message on the frame (/message in the Telegram bot, show_message in the
+# API, the Message text in Home Assistant): screen (big text on the whole display) or
+# strip (a strip at the bottom of the photo). In the look of tile_theme.
+# Default: screen
+message_layout=screen
+
+# How long a message stays on the frame in minutes when the command gives no time
+# (e.g. /message 2h Dinner is ready). The scheduled photo changes wait meanwhile,
+# then the same photo comes back. /resume or /next ends it earlier.
+# Value from 1 to 10080 (a week).
+# Default: 60
+message_minutes=60
+
+# How long an image from an address stays on the frame in minutes when the command
+# gives no time (/image in the Telegram bot, show_image in the API: e.g. a snapshot
+# of a doorbell camera from Home Assistant). Then the same photo comes back.
+# Value from 1 to 1440 (a day).
+# Default: 5
+image_minutes=5
+
 # Time between photo changes in seconds.
 # Waveshare advises at least 180 seconds between e-Paper refreshes.
 ; Getting and converting a photo can take up to 3 minutes on a Raspberry Pi Zero.

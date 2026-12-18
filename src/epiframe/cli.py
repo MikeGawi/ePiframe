@@ -210,6 +210,9 @@ def prepare(
     if arguments.overlays:
         FileCommands(pipeline(config, plugins)).overlays()
         return
+    if arguments.temporary:
+        FileCommands(pipeline(config, plugins)).temporary()
+        return
     # run by the service: its background indexing does the full scans
     deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
     PhotoUpdate(
@@ -296,6 +299,12 @@ def _frame_parsers(
         action="store_true",
         help="put the overlays (plugins, weather) on the converted photo again "
         "instead, without a new conversion",
+    )
+    instead.add_argument(
+        "--temporary",
+        action="store_true",
+        help="make the picture of the temporary content (a message, an image from "
+        "an address) instead",
     )
     service_update.set_defaults(handler=partial(frame_command, prepare, True))
     # not a photo change (no PID file): never stopped by one

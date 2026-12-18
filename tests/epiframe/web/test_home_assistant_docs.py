@@ -1,17 +1,29 @@
 """The Home Assistant configuration in ``docs/API.md`` fits the API."""
 
+import io
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
+import requests_mock
 from flask.testing import FlaskClient
+from PIL import Image
 
 from epiframe.service.frame import Frame
 from epiframe.web.app import WebUI
 from tests.epiframe.web.conftest import REPOSITORY
 
 API_DOCS = REPOSITORY / "docs" / "API.md"
-VALUES = {"times | default(2)": "2", "power": "on"}  # of the templates in addresses
+DOOR = "http://192.168.0.10:8123/local/door.jpg"
+# of the templates in addresses
+VALUES = {
+    "times | default(2)": "2",
+    "power": "on",
+    "text | urlencode": "Dinner",
+    "time | default('')": "2m",
+    "('http://192.168.0.10:8123/local/' ~ file) | urlencode": quote(DOOR, safe=""),
+}
 
 
 def package() -> str:
@@ -43,15 +55,18 @@ def client(web: WebUI, frame: Frame, tmp_path: Path) -> FlaskClient:
     return web.app.test_client()
 
 
-def test_addresses(client: FlaskClient) -> None:
+def test_addresses(client: FlaskClient, frame: Frame) -> None:
+    frame.working = lambda now=None: True  # type: ignore[method-assign]
+    door = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(door, "JPEG")
     found = addresses()
 
-    assert len(found) == 7
-    for path in found:
-        if path == "/api/upload_photo":
-            assert client.post(path).status_code == 400  # there, without a file
-        else:
+    assert len(found) == 8
+    with requests_mock.Mocker() as web:
+        web.get(DOOR, content=door.getvalue())
+        for path in found:
             assert client.get(path).status_code == 200, path
+    assert web.call_count == 1  # the image of the door
 
 
 def test_values(client: FlaskClient) -> None:

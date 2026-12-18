@@ -374,6 +374,8 @@ restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
 storage - Clear the e-Paper display to white and power off (to store the frame)
+message - Show a message on the frame (# = the text; 30m, 2h or 18:00 first: its time)
+image - Show the image of an address (# = http(s) address; 2m first: its time)
 weather - Show or change the weather stamp (# = on/off)
 filter - Show or change the dates of the photos (# = from to, or off)
 interval - Show or change the time between photos (# = 30m, 2h)
@@ -516,6 +518,7 @@ to write in YAML.
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
+| Message | A text: what is set is shown on the frame for `message_minutes` (`30m Dinner is ready`: for 30 minutes), see [Message on the frame](#message-on-the-frame) (`control`) |
 | Clean Display | A button, only for an e-Paper display (`control`) |
 | Display | A switch, only for an HDMI display (`control`) |
 | Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
@@ -772,6 +775,30 @@ Times out of the [working hours](#working-hours) are skipped; there must be at l
 * A restart or a power cut doesn't end the hold. The working hours and the nightly cleaning work as usual
 * After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
 * *Next update* in the status bar says *on hold*
+
+### Message on the frame
+
+A message or a picture can be shown on the frame for a time instead of the photo: "Dinner is ready", "Dentist at
+18:00", or who rings at the door. The scheduled photo changes wait meanwhile; then the same photo comes back (with
+fresh tiles), or the next one when its time has passed.
+
+* **A message:** *Show Message* on the *Tools* page of the WebUI, `/message Dinner is ready` in the Telegram bot
+  (`/message 30m ...`, `/message 2h ...`, `/message 18:00 ...`: for that time, as for `/hold`), `show_message` in the
+  [API](#api) (also with the layout), the *Message* text in [Home Assistant](#home-assistant). Up to 200 characters
+  with the letters of all European languages; emoji and symbols are left out. `[Display]->message_layout`: `screen`
+  (big text on the whole display, default) or `strip` (a strip at the bottom of the photo), in the look of the tiles
+  (`tile_theme`). It stays for `[Display]->message_minutes` (60) when no time is given.
+* **An image from an address:** `/image http://...` in the bot (`/image 2m http://...`: for 2 minutes), `show_image` in
+  the API: a JPEG, PNG, GIF, WebP or BMP image of an `http` or `https` address (at most 10 MB, downloaded within 15
+  seconds) on the whole display, for `[Display]->image_minutes` (5) when no time is given. E.g. a doorbell camera
+  snapshot from Home Assistant: see [ePiframe API](docs/API.md#home-assistant).
+* `/resume` (*Resume*, the *Hold Photo* switch off) or `/next` ends it earlier. *Next update* in the status bar says
+  e.g. *Message until 18:00*. A restart of the service goes on with it.
+* Out of the [working hours](#working-hours) it is shown only with `allow_triggers=1`, otherwise it is refused.
+* On e-Paper each message is a refresh of the panel; a message in a strip often goes away with a partial refresh
+  (see [Overlays](#overlays)).
+* The address of an image may be in the home network (e.g. Home Assistant): only users and keys with the `control`
+  level can ask for it.
 
 ### Working hours
 

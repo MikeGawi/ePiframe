@@ -4,8 +4,10 @@
 the state message (:mod:`epiframe.mqtt.state`), binary sensors of the internet
 connection and of the problems, an update entity of the releases, a button for
 every command with a WebUI button that ``mqtt_level`` allows (also those of
-plugins), switches for the hold and an HDMI display, the interval and the
-displayed photo (``mqtt_photo``).
+plugins), switches for the hold and an HDMI display, the interval, a text for
+the message on the frame and the displayed photo (``mqtt_photo``). The image
+from an address has no entity: an automation sends its address to the command
+topic of ``image``.
 """
 
 import json
@@ -28,6 +30,9 @@ DISPLAY = "display"
 INTERVAL = "interval"
 HOLD = "hold"
 RESUME = "resume"  # the hold switch does it
+MESSAGE = "message"  # a text entity
+IMAGE = "image"  # no entity: the command topic only
+MESSAGE_LIMIT = 255  # characters of the text entity (Home Assistant's most)
 LONGEST_INTERVAL = 7 * 24 * 60  # minutes; the shortest one is SHORTEST_INTERVAL
 SHORTEST_INTERVAL = 3
 SITE = "https://github.com/MikeGawi/ePiframe"
@@ -168,8 +173,8 @@ def _wanted(command: Command, config: ValueSource) -> bool:
         return is_hdmi(config)
     if command.name == "longer":  # refused when it is off
         return bool(config.getint("interval_mult"))
-    if command.name in {INTERVAL, RESUME}:
-        return command.name == INTERVAL
+    if command.name in {INTERVAL, RESUME, MESSAGE, IMAGE}:
+        return command.name != RESUME  # the hold switch resumes
     return command.button is not None and KEY.fullmatch(command.name) is not None
 
 
@@ -242,7 +247,19 @@ def _control(command: Command, topics: Topics) -> tuple[str, Payload]:
         return "switch", _switch(command.name, topics)
     if command.name == INTERVAL:
         return "number", _number(topics)
+    if command.name == MESSAGE:
+        return "text", _text(topics)
     return "button", _button(command, topics)
+
+
+def _text(topics: Topics) -> Payload:
+    """The message: what is typed in is shown (``30m`` first: for that time)."""
+    return {
+        "name": "Message",
+        "command_topic": topics.command(MESSAGE),
+        "max": MESSAGE_LIMIT,
+        "icon": "mdi:message-text",
+    }
 
 
 def _sensor(sensor: Sensor, topics: Topics) -> Payload:
@@ -281,6 +298,10 @@ def _photo(topics: Topics, config: ValueSource) -> Payload:
     }
 
 
+def _with_entity(commands: Iterable[Command]) -> list[Command]:
+    return [command for command in commands if command.name != IMAGE]
+
+
 def _entities(
     commands: Iterable[Command],
     settings: MqttSettings,
@@ -293,7 +314,7 @@ def _entities(
     for sensor in BINARY_SENSORS:
         yield "binary_sensor", sensor.key, _binary_sensor(sensor, topics)
     yield "update", "update", _update(topics)
-    for command in commands:
+    for command in _with_entity(commands):
         platform, payload = _control(command, topics)
         yield platform, command.name, payload
     if settings.photo:

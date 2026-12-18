@@ -89,7 +89,7 @@ class FrameTiles:
             palette = stored.copy() if mode == "P" else None
             image = self.orientation.upright(stored).convert("RGB")
         self.draw_on(image, photo)
-        self.orientation.stored(_in_mode(image, mode, palette)).save(path)
+        self.orientation.stored(in_mode(image, mode, palette)).save(path)
 
     def draw_on(self, image: Image.Image, photo: Photo | None) -> None:
         """Draw the tiles on the upright RGB ``image``."""
@@ -123,7 +123,7 @@ def _draw(image: Image.Image, box: Box, tile: Tile, source: TileSource) -> None:
     image.paste(tile.image.convert("RGB"), box[:2])
 
 
-def _in_mode(image: Image.Image, mode: str, palette: Image.Image | None) -> Image.Image:
+def in_mode(image: Image.Image, mode: str, palette: Image.Image | None) -> Image.Image:
     """``image`` in the colors of the converted file, without dithering."""
     if palette is not None:
         return image.quantize(palette=palette, dither=Image.Dither.NONE)

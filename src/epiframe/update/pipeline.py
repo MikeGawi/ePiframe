@@ -103,6 +103,11 @@ class Pipeline:
             self._convert(source, clean, thumbnails)
         self.compose(clean, target, photo)
 
+    def convert_plain(self, source: Path, target: Path) -> None:
+        """Convert ``source`` to ``target`` for the whole display: no overlays,
+        no strips of tiles, no thumbnails (an image of the temporary content)."""
+        self._convert(source, target, thumbnails=False, reserved=SafeMargins())
+
     def compose(self, clean: Path, target: Path, photo: Photo | None) -> None:
         """Put the overlays on a copy of the ``clean`` converted photo and make it
         ``target`` (replaced at once: the display may be reading it)."""
@@ -144,15 +149,21 @@ class Pipeline:
             return
         log.info("Success!" if turned else "Success! Already upright")
 
-    def _convert(self, source: Path, target: Path, thumbnails: bool) -> None:
+    def _convert(
+        self,
+        source: Path,
+        target: Path,
+        thumbnails: bool,
+        reserved: SafeMargins | None = None,
+    ) -> None:
         log.info("Processing the photo...")
+        if reserved is None:
+            reserved = self.tiles().reserved()
         try:
             self.magick.convert(
                 str(source),
                 str(target),
-                ConvertSettings.from_config(
-                    self.config, self.hdmi, self.tiles().reserved()
-                ),
+                ConvertSettings.from_config(self.config, self.hdmi, reserved),
                 Thumbnails.from_config(self.config) if thumbnails else None,
             )
         except ImageMagickError as error:
