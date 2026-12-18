@@ -15,24 +15,40 @@ overrides:
 - :meth:`Plugin.extend_api` / :meth:`Plugin.add_action` /
   :meth:`Plugin.add_website` — REST API endpoints, WebUI tool buttons and WebUI
   pages with menu entries;
+- :meth:`Plugin.tile_sizes` / :meth:`Plugin.draw_tile` — a tile in the grid on
+  the photo (an overlay, placed on the *Tiles* page of the WebUI);
+- :meth:`Plugin.schedule` / :meth:`Plugin.refresh` — new data at given times
+  (in the service): a changed picture puts the overlays on the photo again;
 - :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
+
+:meth:`Plugin.oauth_login` — a login to a service with OAuth 2 on the plugin
+page of the WebUI (:mod:`epiframe.plugins.oauth`).
+
+Helpers (not hooks): :meth:`Plugin.report_problem` / :meth:`Plugin.report_success`
+— the plugin's problems in the diagnostics, Home Assistant and the Telegram
+notifications.
 """
 
 import logging
 import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
 from epiframe.photos.model import Photo
+from epiframe.plugins.problems import NOTIFY_AFTER, ProblemStore
+from epiframe.plugins.schedule import Schedule
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.model import Tile, TileSize
 from epiframe.web.extensions import Action, Route, Website
 
 if TYPE_CHECKING:
+    from epiframe.plugins.oauth import OAuthLogin
     from epiframe.service.frame import Frame
 
 CONFIG_FILE = "config.cfg"
@@ -43,10 +59,15 @@ HOOKS = (
     "fetch_photo",
     "preprocess_photo",
     "postprocess_photo",
+    "tile_sizes",
+    "draw_tile",
     "extend_api",
     "add_website",
     "add_action",
+    "schedule",
+    "refresh",
     "service_thread",
+    "oauth_login",
 )
 
 
@@ -115,6 +136,9 @@ class Plugin:
     description: ClassVar[str] = ""
     site: ClassVar[str] = ""
     info: ClassVar[str] = ""
+    # the oldest ePiframe the plugin works with, "MAJOR.MINOR" (e.g. "2.4" for the
+    # tiles); an older ePiframe doesn't load the plugin and says why
+    requires: ClassVar[str] = ""
     # renamed configuration entries (keep old config.cfg files working)
     LEGACY: ClassVar[Sequence[LegacyEntry]] = ()
 
@@ -134,7 +158,9 @@ class Plugin:
 
         Entries of the default file that are not listed are plain strings.
         """
-        return [ConfigProperty(ENABLED, PropertyType.BOOLEAN)]
+        # the service starts the service threads (of the enabled plugins) at its start
+        restart = self.implements("service_thread")
+        return [ConfigProperty(ENABLED, PropertyType.BOOLEAN, reset_needed=restart)]
 
     @property
     def enabled(self) -> bool:
@@ -179,7 +205,85 @@ class Plugin:
         """Edit the original photo (before the conversion for the display)."""
 
     def postprocess_photo(self, photo: PhotoFile) -> None:
-        """Edit the converted photo (just before it is shown)."""
+        """Edit the converted photo (just before it is shown): an overlay.
+
+        It is drawn on a copy of the clean converted photo, at every photo change
+        and again when a plugin's :meth:`refresh` says its picture changed.
+        """
+
+    # ------------------------------------------------------------------- tiles
+
+    def tile_sizes(self) -> Sequence[TileSize]:
+        """The sizes of tile the plugin draws (``TileSize.SMALL``, ``WIDE``,
+        ``LARGE``, ``STRIP``); the user picks one and its place in the grid."""
+        return ()
+
+    def draw_tile(self, tile: Tile) -> None:
+        """Draw the tile on ``tile.image`` (its part of the upright photo, RGB):
+        what fits ``tile.size`` (and ``tile.edge`` of a strip). It runs at every
+        photo change and when the overlays are put on again (see
+        :meth:`refresh`), after :meth:`postprocess_photo`.
+
+        Draw with ``epiframe.tiles.paint.Painter(tile)``: the look the user
+        chose (``tile.theme``, in the display's colors), the bundled fonts and
+        texts that stay readable; names of days and months in ``tile.language``
+        come from ``epiframe.tiles.names``. Set ``requires = "2.4"``."""
+
+    # ---------------------------------------------------------------- schedule
+
+    def schedule(self) -> Schedule | None:
+        """When the service calls :meth:`refresh`, e.g.
+        ``Schedule(every=timedelta(hours=1))`` or ``Schedule(at=("0:00",
+        "sunset"))``: once at the start of the service, then at these times.
+        ``None``: never (e.g. turned off in the plugin's settings)."""
+        return None
+
+    def refresh(self, frame: "Frame") -> bool:
+        """Get new data at the times of :meth:`schedule`; return whether the
+        picture of the plugin changed.
+
+        It runs in a thread of the service; the drawing (:meth:`postprocess_photo`)
+        runs in the photo update process: keep the data in a file in the plugin's
+        folder. The changed pictures of all plugins are put on the photo together,
+        within the working hours, not more often than every
+        ``overlay_interval`` minutes (0: only with the next photo); the photo
+        itself and the time of the next photo change stay. An exception is
+        logged and reported as a problem of the plugin (:meth:`report_problem`)
+        until a refresh works again.
+        """
+        return False
+
+    # ------------------------------------------------------------------- login
+
+    def oauth_login(self) -> "OAuthLogin | None":
+        """The OAuth 2 login of the plugin (e.g. to Spotify):
+        ``OAuthLogin(Provider(...), self.path)``, its app's settings from
+        :attr:`config`; ``None``: not now (e.g. no client ID yet). The plugin
+        page of the WebUI gets a *Login* tab; get the token with
+        ``login.access_token()`` (``LoginNeeded``: report it as a problem)."""
+        return None
+
+    # ---------------------------------------------------------------- problems
+
+    def report_problem(
+        self, problem: str, *, notify_after: timedelta = NOTIFY_AFTER
+    ) -> None:
+        """The plugin has ``problem`` (e.g. "No connection to the API", "The login
+        has expired: log in again on the plugin page"); it goes on until
+        :meth:`report_success`.
+
+        It is shown at once in the diagnostics, ``epiframe doctor`` and the
+        problem entity of Home Assistant; a Telegram message comes when it has
+        lasted ``notify_after`` (an hour: a short outage sends nothing;
+        ``timedelta()``: at once, for what doesn't end by itself). Usable in
+        every hook, in the service and in the photo update.
+        """
+        ProblemStore().report(self, problem, notify_after=notify_after)
+
+    def report_success(self) -> None:
+        """The plugin works (e.g. its data was read): a problem ends, and the
+        time of this success is shown with the next one."""
+        ProblemStore().succeeded(self)
 
     # ------------------------------------------------------------------ WebUI
 
@@ -214,5 +318,8 @@ class Plugin:
 
         Return when ``stop`` is set (the service stops), e.g. loop with
         ``while not stop.wait(60): ...``; the service doesn't wait long for it.
-        An exception is logged and ends the thread.
+        An exception is logged and ends the thread. A picture instead of the
+        photo for a time (e.g. the cover of the song playing):
+        ``frame.show_temporary(Content(Kind.IMAGE, until, image=path,
+        owner=self.folder))``, its end moved with ``frame.extend_temporary``.
         """

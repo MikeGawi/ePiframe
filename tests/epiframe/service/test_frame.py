@@ -1,5 +1,6 @@
 import os
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,7 @@ from epiframe.service.frame import (
     timestamp_text,
 )
 from epiframe.service.hold import FOREVER
+from epiframe.temporary.model import Content, Kind
 from tests.epiframe.service.conftest import MakeFrame, write_config
 
 # a Wednesday
@@ -450,3 +452,133 @@ def test_commands_are_made_once(frame: Frame) -> None:
 
     assert frame.commands is commands
     assert [command.name for command in commands][:2] == ["next", "longer"]
+
+
+def test_overlays_keep_the_display_time(
+    frame: Frame, triggers: list[Trigger], tmp_path: Path
+) -> None:
+    (tmp_path / "time").write_text("3")
+
+    frame.overlays()
+
+    assert triggers == [Trigger.OVERLAYS]
+    assert frame.multiplier.read() == 3
+
+
+# --------------------------------------------------------- temporary content
+
+
+def message(until: datetime) -> Content:
+    return Content(Kind.MESSAGE, until, "Dinner")
+
+
+def test_trigger_of_the_temporary_content() -> None:
+    assert Trigger.TEMPORARY.arguments == ("prepare", "--temporary")
+
+
+def test_show_and_end_temporary(frame: Frame, triggers: list[Request]) -> None:
+    content = message(NOON + timedelta(hours=1))
+    assert frame.temporary_file.read() is None
+
+    frame.show_temporary(content)
+
+    assert frame.temporary == content
+    assert triggers == [Trigger.TEMPORARY]
+    frame.end_temporary()
+    assert frame.temporary is None
+
+
+def test_next_update_text_with_temporary_content(make_frame: MakeFrame) -> None:
+    frame = make_frame(slide_interval="600")
+    frame.timetable.changed = NOON
+    frame.schedule_next(NOON)
+    frame.show_temporary(message(NOON + timedelta(hours=1)))
+
+    assert frame.next_update_text(NOON) == "Message until 13:00\nthen the photo again"
+    tomorrow = NOON + timedelta(days=1, hours=1)
+    frame.show_temporary(Content(Kind.IMAGE, tomorrow))
+    assert frame.next_update_text(NOON) == (
+        "Image until 2026-11-26 13:00\nthen the photo again"
+    )
+    later = NOON + timedelta(days=2)
+    assert "the photo again" not in frame.next_update_text(later)  # it has ended
+
+
+def test_release_ends_the_temporary_content(
+    frame: Frame, triggers: list[Request]
+) -> None:
+    now = datetime.now().astimezone()
+    frame.show_temporary(message(now + timedelta(hours=1)))
+
+    frame.release()
+
+    content = frame.temporary
+    assert content is not None  # the scheduler puts the photo back
+    assert not content.active(datetime.now().astimezone())
+    assert triggers == [Trigger.TEMPORARY, Wake.CHECK]
+
+
+def test_extend_temporary(frame: Frame, triggers: list[Request]) -> None:
+    now = datetime.now().astimezone()
+    cover = Content(Kind.IMAGE, now + timedelta(minutes=5), owner="spotify")
+    frame.show_temporary(cover)
+    later = now + timedelta(minutes=30)
+
+    assert frame.extend_temporary("spotify", later)
+    assert frame.temporary == replace(cover, until=later)
+    assert triggers == [Trigger.TEMPORARY]  # not drawn again
+    assert not frame.extend_temporary("other", later)
+
+
+def test_extend_temporary_of_others_or_ended(frame: Frame) -> None:
+    now = datetime.now().astimezone()
+    later = now + timedelta(minutes=30)
+    assert not frame.extend_temporary("spotify", later)  # nothing shown
+    frame.show_temporary(message(now + timedelta(minutes=5)))
+    assert not frame.extend_temporary("spotify", later)  # a message of a user
+    frame.show_temporary(
+        Content(Kind.IMAGE, now - timedelta(seconds=1), owner="spotify")
+    )
+    assert not frame.extend_temporary("spotify", later)  # resumed / over
+
+
+def test_release_without_temporary_content(
+    frame: Frame, triggers: list[Request]
+) -> None:
+    frame.show_temporary(message(NOON))  # ended long ago
+
+    frame.release()
+
+    assert frame.temporary == message(NOON)
+
+
+def test_shown_file(photos: Frame, tmp_path: Path) -> None:
+    folder = tmp_path / "convert"
+    now = datetime.now().astimezone()
+    assert photos.shown_file() is None
+    assert photos.temporary_picture() is None
+    (folder / "photo.bmp").write_bytes(b"BMP")
+    assert photos.shown_file() == folder / "photo.bmp"
+
+    photos.show_temporary(message(now + timedelta(hours=1)))
+    assert photos.shown_file() == folder / "photo.bmp"  # not made yet
+    (folder / "temporary_photo.bmp").write_bytes(b"BMP")
+    assert photos.temporary_picture() == folder / "temporary_photo.bmp"
+    assert photos.shown_file() == folder / "temporary_photo.bmp"
+    assert photos.shown_file(now + timedelta(hours=2)) == folder / "photo.bmp"
+
+
+def test_clean_photo(photos: Frame, tmp_path: Path) -> None:
+    assert not photos.clean_photo()
+
+    (tmp_path / "convert" / "clean_photo.bmp").write_bytes(b"BMP")
+
+    assert photos.clean_photo()
+
+
+def test_temporary_commands_are_there(frame: Frame) -> None:
+    names = [command.name for command in frame.commands]
+
+    # right after Hold Photo: on the Tools page under its button
+    assert names.index("message") == names.index("hold") + 1
+    assert names.index("image") == names.index("hold") + 2

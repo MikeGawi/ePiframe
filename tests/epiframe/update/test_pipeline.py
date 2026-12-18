@@ -2,6 +2,7 @@ import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,8 +19,10 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.layout import write_layout
+from epiframe.tiles.model import Edge, Placement, Tile, TileSize
 from epiframe.update import UpdateError
-from epiframe.update.pipeline import WORK_PREFIX, Pipeline
+from epiframe.update.pipeline import NEW_PREFIX, WORK_PREFIX, Pipeline, clean_file
 from epiframe.weather.openweather import API_URL
 from tests.epiframe.update.conftest import add_photo, make_plugin
 
@@ -52,9 +55,10 @@ def test_convert(
     pipeline.convert(original, pipeline.target, PHOTO)
 
     assert pipeline.target.read_bytes() == original.read_bytes()
+    assert pipeline.clean.read_bytes() == original.read_bytes()
     magick.convert.assert_called_once_with(
         str(original),  # no plugin edits it: no copy
-        "photo.bmp",
+        "clean_photo.bmp",
         ConvertSettings.from_config(pipeline.config, hdmi=False),
         Thumbnails.from_config(pipeline.config),
     )
@@ -168,10 +172,13 @@ def test_plugins(
 
     pre, post = received
     assert pre.path == original.with_name(f"{WORK_PREFIX}origphoto.jpg")
-    assert post.path == pipeline.target
+    assert post.path == pipeline.target.with_name(f"{NEW_PREFIX}photo.bmp")
     assert (pre.photo, pre.width, pre.height) == (PHOTO, 800, 480)
     assert (pre.horizontal, pre.rotation, pre.image_magick) == (False, 270, magick)
     assert pipeline.target.read_bytes().startswith(b"edited edited ")
+    assert pipeline.clean.read_bytes().startswith(b"edited ")  # no overlays
+    assert not pipeline.clean.read_bytes().startswith(b"edited edited ")
+    assert not post.path.exists()
     assert original.read_bytes() == content  # the plugins edit a copy
     assert "Preprocessing photo by plugin 'Clock'..." in caplog.messages
     assert "Postprocessing photo by plugin 'Clock'..." in caplog.messages
@@ -236,6 +243,148 @@ def test_weather_error_is_logged(
     assert pipeline.target.exists()
 
 
+def test_stamp_error_is_logged(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = make_pipeline(show_weather="1", apikey="key", lat="53.2", lon="7.7")
+    Image.new("RGB", (200, 100), "white").save(original, format="BMP")
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER | {"weather": [{"icon": "99x"}]})
+        pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert caplog.messages[-2:] == [
+        "Putting weather stamp...",
+        "Fail! Unknown weather icon '99x'",
+    ]
+    assert pipeline.target.exists()
+
+
+# ------------------------------------------------------------------- compose
+
+
+def overlay(photo: PhotoFile) -> None:
+    photo.path.write_bytes(photo.path.read_bytes() + b" overlay")
+
+
+def test_compose_puts_the_overlays_on_the_clean_photo(
+    make_pipeline: MakePipeline, plugins: MagicMock, magick: MagicMock
+) -> None:
+    plugins.with_hook.side_effect = lambda hook: (
+        [make_plugin(postprocess_photo=overlay)] if hook == "postprocess_photo" else []
+    )
+    pipeline = make_pipeline()
+    pipeline.clean.write_bytes(b"clean")
+    pipeline.target.write_bytes(b"clean overlay")
+
+    pipeline.compose(pipeline.clean, pipeline.target, None)
+    pipeline.compose(pipeline.clean, pipeline.target, None)
+
+    assert pipeline.target.read_bytes() == b"clean overlay"  # never twice
+    assert pipeline.clean.read_bytes() == b"clean"
+    magick.convert.assert_not_called()
+    assert not Path(f"{NEW_PREFIX}photo.bmp").exists()
+
+
+def test_a_failed_composition_leaves_the_shown_photo(
+    make_pipeline: MakePipeline, plugins: MagicMock
+) -> None:
+    def broken(photo: PhotoFile) -> None:
+        raise ValueError("broken")
+
+    plugins.with_hook.side_effect = lambda hook: [make_plugin(postprocess_photo=broken)]
+    pipeline = make_pipeline()
+    pipeline.clean.write_bytes(b"clean")
+    pipeline.target.write_bytes(b"shown")
+
+    with pytest.raises(ValueError, match="broken"):
+        pipeline.compose(pipeline.clean, pipeline.target, None)
+
+    assert pipeline.target.read_bytes() == b"shown"
+    assert not pipeline.target.with_name(f"{NEW_PREFIX}photo.bmp").exists()
+
+
+def tile_plugin(draw: Any) -> MagicMock:
+    plugin = make_plugin(tile_sizes=[TileSize.STRIP], draw_tile=draw)
+    plugin.folder = "calendar"
+    return plugin
+
+
+def test_tiles_on_the_photo_and_a_strip_beside_it(
+    make_pipeline: MakePipeline,
+    plugins: MagicMock,
+    magick: MagicMock,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def draw(tile: Tile) -> None:
+        tile.image.paste("black", (0, 0, tile.width, tile.height))
+
+    plugin = tile_plugin(draw)
+    plugins.with_hook.side_effect = lambda hook: [plugin] if hook == "draw_tile" else []
+    Path("plugins").mkdir()
+    write_layout(
+        Path("plugins", "tiles.cfg"),
+        [Placement("calendar", TileSize.STRIP, edge=Edge.RIGHT)],
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pipeline = make_pipeline()
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    # the photo is fitted beside the strip (5x3 cells of 160 px)
+    assert magick.convert.call_args.args[2].margins == SafeMargins(right=160)
+    with Image.open(pipeline.target) as shown:
+        assert shown.getpixel((700, 100)) == (0, 0, 0)
+        assert shown.getpixel((100, 100)) == (255, 255, 255)
+    with Image.open(pipeline.clean) as clean:
+        assert clean.getpixel((700, 100)) == (255, 255, 255)
+    assert caplog.messages[-2:] == ["Drawing the tiles...", "Success!"]
+
+
+@pytest.mark.parametrize("status", [200, 500])
+def test_weather_tile_instead_of_the_stamp(
+    make_pipeline: MakePipeline,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+) -> None:
+    Path("plugins").mkdir()
+    write_layout(
+        Path("plugins", "tiles.cfg"),
+        [Placement("epiframe.weather", TileSize.SMALL, column=4, row=0)],
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pipeline = make_pipeline(
+        show_weather="1", apikey="key", lat="53.2", lon="7.7", position="4"
+    )
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER, status_code=status)
+        pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert "Putting weather stamp..." not in caplog.messages
+    assert "Drawing the tiles..." in caplog.messages
+    with Image.open(pipeline.target) as shown:
+        tile = shown.convert("L").crop((640, 0, 800, 160))
+        drawn = sum(tile.histogram()[:128]) > 0
+    assert drawn is (status == 200)  # no weather: an empty tile
+
+
+def test_no_tiles_no_drawing(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = make_pipeline()
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    assert "Drawing the tiles..." not in caplog.messages
+
+
+def test_clean_file() -> None:
+    assert clean_file(Path("/a/photo.bmp")) == Path("/a/clean_photo.bmp")
+
+
 # ------------------------------------------------------------------- prepare
 
 
@@ -259,8 +408,11 @@ def test_prepare_without_conversion(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     pipeline = make_pipeline(convert="0")
+    pipeline.clean.write_bytes(b"of the photo before")
 
     pipeline.prepare(original, PHOTO)
+
+    assert not pipeline.clean.exists()  # no overlays on a photo shown as is
 
     assert pipeline.target.read_bytes() == original.read_bytes()
     magick.convert.assert_not_called()

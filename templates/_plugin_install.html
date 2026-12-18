@@ -1,0 +1,120 @@
+{# The plugin catalog with the install buttons (epiframe.web.installer_page), inside plugins.html. #}
+<section class="plugin-install" aria-label="Install plugins">
+	<p class="text-body-secondary mb-3">
+		The plugins of the <a href="{{ site }}" target="_blank" rel="noopener">list of ePiframe plugins</a>, downloaded
+		from GitHub into <code class="text-break">{{ directory }}</code>. An update keeps the settings and the data of
+		the plugin. Changes are loaded after a restart of the service: <strong>Restart now</strong> above the list
+		(after all the changes you want).
+	</p>
+	{% if catalog.error %}
+	<div class="alert alert-warning py-2" role="status">
+		<i class="bi bi-wifi-off me-1"></i>
+		{% if catalog.entries %}The list can't be updated now, it is the one of {{ catalog.fetched.strftime("%d.%m.%Y %H:%M") }}{% else %}The list can't be downloaded now{% endif %}:
+		{{ catalog.error }}
+	</div>
+	{% endif %}
+	<form class="row g-2 align-items-center mb-2" id="plugin-filters" role="search" autocomplete="off" hidden>
+		<div class="col-12 col-md-3">
+			<input class="form-control form-control-sm" type="search" name="q" aria-label="Search the plugins"
+				placeholder="Search the plugins...">
+		</div>
+		<div class="col-6 col-md-2">
+			<select class="form-select form-select-sm" name="type" aria-label="Filter by type">
+				<option value="">All types</option>
+				{% for kind in types %}<option value="{{ kind }}">{{ kind }}</option>{% endfor %}
+			</select>
+		</div>
+		<div class="col-6 col-md-2">
+			<select class="form-select form-select-sm" name="services" aria-label="Filter by external services">
+				<option value="">Any services</option>
+				<option value="none">No services</option>
+				<option value="free">Free, no API key</option>
+				<option value="key">Needs an API key or account</option>
+				<option value="paid">Paid</option>
+			</select>
+		</div>
+		<div class="col-6 col-md-2">
+			<select class="form-select form-select-sm" name="state" aria-label="Filter by installed">
+				<option value="">Any state</option>
+				<option value="installed">Installed</option>
+				<option value="available">Not installed</option>
+			</select>
+		</div>
+		<div class="col-12 col-md d-flex align-items-center gap-3 text-nowrap">
+			<div class="form-check form-check-inline mb-0">
+				<input class="form-check-input" type="checkbox" name="all" value="1" id="plugin-filter-all">
+				<label class="form-check-label small" for="plugin-filter-all">Other versions</label>
+			</div>
+			<button class="btn btn-sm btn-link px-0" type="reset">Clear</button>
+		</div>
+		<div class="col-12 small text-body-secondary" id="plugin-count" aria-live="polite"></div>
+	</form>
+	<p class="text-body-secondary" id="plugin-none" hidden>No plugin matches the filters.</p>
+	<div class="list-group mb-3" id="plugin-list">
+		{% for row in rows %}
+		{% set entry = row.entry %}
+		{% set installed = row.installed %}
+		<div class="list-group-item py-3" id="plugin-{{ entry.name }}" data-search="{{ row.search }}"
+			data-types="{{ entry.types | join(' ') }}" data-services="{{ row.services }}"
+			data-installed="{{ 1 if installed else 0 }}" data-supported="{{ 0 if row.unsupported else 1 }}">
+			<div class="d-flex flex-wrap align-items-baseline gap-2">
+				<a class="fw-semibold" href="{{ entry.url }}" target="_blank" rel="noopener">{{ entry.name }}</a>
+				<span class="small text-body-secondary">by {{ entry.author }}</span>
+				{% for kind in entry.types %}<span class="badge rounded-pill text-bg-light border">{{ kind }}</span>{% endfor %}
+				{% if installed %}
+				<span class="badge rounded-pill bg-success-subtle text-success-emphasis">installed{% if installed.commit %} ({{ installed.commit }}, {{ installed.installed.strftime("%d.%m.%Y") }}){% endif %}</span>
+				{% endif %}
+			</div>
+			{% if entry.description %}<p class="mt-1 mb-1">{{ entry.description }}</p>{% endif %}
+			<div class="small text-body-secondary">
+				ePiframe {{ entry.epiframe or "2.0" }}+
+				{% for service in entry.services %} · <a href="{{ service.url }}" target="_blank" rel="noopener">{{ service.name }}</a>{% if service.key %} (account or key){% endif %}{% if service.paid %} (paid){% endif %}{% endfor %}
+			</div>
+			{% if not entry.official %}
+			<div class="small text-warning-emphasis mt-1">
+				<i class="bi bi-exclamation-triangle me-1"></i>Not an official plugin: its code isn't checked by ePiframe and
+				runs with the rights of the service.
+			</div>
+			{% endif %}
+			<div class="d-flex flex-wrap gap-2 mt-2">
+			{% if row.unsupported %}
+				<span class="small text-danger-emphasis"><i class="bi bi-x-circle me-1"></i>Can't be installed: {{ row.unsupported }}</span>
+			{% elif installed and installed.git %}
+				<span class="small text-body-secondary"><i class="bi bi-git me-1"></i>A git checkout: update it with git (<code>git pull</code>)</span>
+			{% else %}
+				<form method="POST" action="">
+					<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+					<input type="hidden" name="name" value="{{ entry.name }}"/>
+					{% if installed %}
+					<button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="install"
+						data-confirm="Update {{ entry.name }} to its newest version? Its settings and data stay.">
+						<i class="bi bi-arrow-repeat me-1"></i>Update
+					</button>
+					{% else %}
+					<button class="btn btn-sm btn-primary" type="submit" name="action" value="install"
+						{% if not entry.official %}data-confirm="Install {{ entry.name }} by {{ entry.author }}? It isn't an official plugin: its code runs with the rights of the service."{% endif %}>
+						<i class="bi bi-download me-1"></i>Install
+					</button>
+					{% endif %}
+				</form>
+				{% if installed %}
+				<form method="POST" action="">
+					<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+					<input type="hidden" name="name" value="{{ entry.name }}"/>
+					<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="remove"
+						data-confirm="Remove {{ entry.name }} with its settings and data?">
+						<i class="bi bi-trash me-1"></i>Remove
+					</button>
+				</form>
+				{% endif %}
+			{% endif %}
+			</div>
+		</div>
+		{% endfor %}
+	</div>
+	<p class="small text-body-secondary mb-0">
+		A plugin with a <code>requirements.txt</code> needs its Python packages: <code>{{ packages }}</code> on the
+		frame, then the restart. Other plugins: copy their folder into the plugins folder by hand.
+	</p>
+</section>
+<script src="{{ url_for('static', filename='js/plugin_install.js') }}"></script>

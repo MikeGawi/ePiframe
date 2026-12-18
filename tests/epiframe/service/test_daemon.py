@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, suppress
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from types import FrameType
@@ -30,6 +31,7 @@ from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.mqtt.client import HomeAssistant
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.problems import ProblemStore
 from epiframe.service import daemon, unclean
 from epiframe.service.daemon import (
     BOT_START,
@@ -60,6 +62,8 @@ from epiframe.service.refresh import Refresher
 from epiframe.service.unclean import SERVICE_WARNING, SYSTEM_WARNING
 from epiframe.service.watchdog import ALIVE, READY, STOPPING
 from epiframe.stats.recorder import Recorder
+from epiframe.temporary.model import Content
+from epiframe.temporary.model import Kind as ContentKind
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from epiframe.update.times import Step
 from tests.epiframe.service.conftest import WORKING, write_config
@@ -226,7 +230,62 @@ def test_start_update(
     # a hanging update is stopped after the slide interval
     refresher.run.assert_called_once_with(("prepare", "--again"), 600)
     display.change_icons.assert_called_once_with((Icon.BUSY,), ())
-    display.show.assert_called_once_with(Path("photo.bmp"))
+    display.show.assert_called_once_with(Path("photo.bmp"), overlays=False)
+
+
+def test_overlays_without_the_busy_icon(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.OVERLAYS.arguments)) is True
+
+    display.change_icons.assert_not_called()  # it takes a second
+    # a small change of the overlays may get a partial refresh
+    display.show.assert_called_once_with(Path("photo.bmp"), overlays=True)
+
+
+def test_temporary_content_is_shown(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    (tmp_path / "temporary_photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.TEMPORARY.arguments)) is True
+
+    display.change_icons.assert_called_once_with((Icon.BUSY,), ())
+    display.show.assert_called_once_with(Path("temporary_photo.bmp"), overlays=False)
+    assert not service.photo_times  # not a photo change
+
+
+def test_temporary_content_without_its_picture(
+    make_service: MakeService, refresher: MagicMock, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    assert service.start_update(list(Trigger.TEMPORARY.arguments)) is False
+
+    display.show.assert_not_called()
+
+
+def test_temporary_content_shown_again(
+    make_service: MakeService, display: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+    (tmp_path / "temporary_photo.bmp").write_bytes(b"BM")
+    until = datetime.now().astimezone() + timedelta(hours=1)
+    service.frame.temporary_file.save(Content(ContentKind.MESSAGE, until, "Dinner"))
+
+    service.take_care(Care.SHOW)
+
+    display.show.assert_called_once_with(Path("temporary_photo.bmp"))
 
 
 def test_clean_the_display(
@@ -286,13 +345,16 @@ def test_storage_stays_on_when_the_clearing_fails(
     assert "Error cleaning the display: SPI" in messages(caplog)
 
 
-def test_cleaning_only_with_the_schedule(make_service: MakeService) -> None:
+def test_cleaning_and_overlays_only_with_the_schedule(
+    make_service: MakeService,
+) -> None:
     service = make_service(PARTS["telegram"])
 
     service.start()
     service.shutdown()
 
     assert "cleaning" not in [thread.name for thread in service.threads]
+    assert "overlays" not in [thread.name for thread in service.threads]
 
 
 def test_photo_change_times_go_to_the_next_sample(
@@ -361,7 +423,9 @@ def test_busy_until_the_display_shows_the_photo(
         return 0
 
     refresher.run.side_effect = run
-    display.show.side_effect = lambda path: seen.append(("show", service.frame.busy))
+    display.show.side_effect = lambda path, **_: seen.append(
+        ("show", service.frame.busy)
+    )
 
     service.start_update(("prepare",))
 
@@ -397,7 +461,7 @@ def test_prepared_photo_is_shown(
 
     service.updated(0)
 
-    display.show.assert_called_once_with(Path("photo.bmp"))
+    display.show.assert_called_once_with(Path("photo.bmp"), overlays=False)
 
 
 def test_failed_update_shows_nothing(
@@ -721,6 +785,7 @@ def test_run_serves_the_webui_until_stopped(
         "mqtt",
         "buttons",
         "cleaning",
+        "overlays",
         "network",
         "releases",
     ]
@@ -1011,6 +1076,9 @@ def test_plugin_threads(
     assert seen == [service.frame]
     assert "Service thread of plugin Clock failed: RuntimeError('no clock')" in (
         caplog.text
+    )
+    assert ProblemStore().problems()["clock"].problem == (
+        "Its service thread failed: RuntimeError('no clock')"
     )
     assert [thread.name for thread in service.threads][-2:] == [
         "plugin clock",
@@ -1331,3 +1399,19 @@ def test_notification_error_is_logged(
     assert messages(caplog) == [
         "Error sending the Telegram notifications! broken config"
     ]
+
+
+def test_problems_of_other_plugins_forgotten_at_the_start(
+    make_service: MakeService, plugins: MagicMock
+) -> None:
+    ProblemStore().report(plugin(lambda frame, stop: None), "x")
+    kept = plugin(lambda frame, stop: None)
+    kept.folder = "kept"
+    ProblemStore().report(kept, "y")
+    plugins.return_value.enabled.return_value = [kept]
+    service = make_service(PARTS["web"])
+
+    service.start()
+    service.shutdown()
+
+    assert list(ProblemStore().problems()) == ["kept"]

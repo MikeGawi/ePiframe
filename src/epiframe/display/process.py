@@ -87,7 +87,7 @@ class PhotoDisplay(Protocol):
     """What the service needs: :class:`DisplayProcess` or a
     ``DisplayController``."""
 
-    def show(self, file: Path) -> None: ...
+    def show(self, file: Path, *, overlays: bool = False) -> None: ...
 
     def clean(self, file: Path | None) -> None: ...
 
@@ -143,10 +143,13 @@ class DisplayProcess:
     def command(self, arguments: Sequence[str]) -> list[str]:
         return [self.python, "-P", "-m", self.module, *arguments]
 
-    def show(self, file: Path) -> None:
-        """Show the image ``file``; raise ``DisplayError`` when it fails (a hung
-        refresh is tried :data:`PHOTO_ATTEMPTS` times)."""
+    def show(self, file: Path, *, overlays: bool = False) -> None:
+        """Show the image ``file`` (``overlays``: only the overlays changed);
+        raise ``DisplayError`` when it fails (a hung refresh is tried
+        :data:`PHOTO_ATTEMPTS` times)."""
         arguments = ["show", str(Path(file).absolute())]
+        if overlays:
+            arguments.append("--overlays")
         _attempts(lambda: self._show(arguments))
 
     def clean(self, file: Path | None) -> None:
@@ -267,6 +270,11 @@ def parser() -> argparse.ArgumentParser:
     actions = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     show = actions.add_parser("show", help="show FILE (converted for the display)")
     show.add_argument("file", type=Path, metavar="FILE")
+    show.add_argument(
+        "--overlays",
+        action="store_true",
+        help="only the overlays of the shown photo changed (partial refresh)",
+    )
     clean = actions.add_parser("clean", help="clean an e-Paper panel (black, white)")
     clean.add_argument(
         "file", type=Path, nargs="?", metavar="FILE", help="then show FILE"
@@ -295,7 +303,7 @@ def change(controller: DisplayController, namespace: argparse.Namespace) -> None
     """Run the display change of the command line."""
     match namespace.action:
         case "show":
-            controller.show(namespace.file)
+            controller.show(namespace.file, overlays=namespace.overlays)
         case "clean":
             controller.clean(namespace.file)
         case _:

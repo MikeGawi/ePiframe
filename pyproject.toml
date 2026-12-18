@@ -1,6 +1,6 @@
 [project]
 name = "epiframe"
-version = "2.3.2"
+version = "2.4.0"
 description = "Photo frame for Raspberry Pi with e-Paper and HDMI displays"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -120,6 +120,8 @@ max-complexity = 5
 # SQL is composed only from module constants; all values are bound parameters
 "src/epiframe/photos/index.py" = ["S608"]
 "tests/**" = ["S101", "PLR0913", "PLR0915"]
+# the pytest plugin of the plugins' tests (assert rewritten by pytest)
+"src/epiframe/plugins/testing.py" = ["S101"]
 # smoke tests start ePiframe processes with fixed arguments
 "tests/smoke/**" = ["S603"]
 # the shell script tests run bash, git and dpkg (from PATH) with fixed arguments
@@ -174,5 +176,5 @@ output = "coverage.xml"
 
 # ------------------------------------------------------------------------ codespell
 [tool.codespell]
-skip = "./static/js,config_v1.cfg,./lib,./venv,./.venv,*.svg,*.gif,*.png,*.jpg,uv.lock"
+skip = "./static/js,config_v1.cfg,./lib,./venv,./.venv,*.svg,*.gif,*.png,*.jpg,uv.lock,names.py,test_names.py"
 ignore-words-list = "exten,valu"

@@ -1,8 +1,13 @@
 """Converts the original photo for the display and shows it.
 
 The conversion: plugins' ``preprocess_photo`` (on a copy of the original, turned
-upright for them), ImageMagick (turns the photo upright itself), plugins'
-``postprocess_photo`` and the weather stamp. The original file is never changed.
+upright for them) and ImageMagick (turns the photo upright itself) make the clean
+converted photo (``clean_`` + ``photo_convert_filename``); the overlays are put
+on a copy of it: plugins' ``postprocess_photo``, the tiles and the weather stamp.
+The strips of tiles take their edges from the photo (it is fitted into the rest).
+A changed
+overlay needs only a new composition (:meth:`Pipeline.compose`), not a new
+conversion. The original file is never changed.
 The photo is shown through the :class:`~epiframe.display.controller.DisplayController`
 (manual commands; the service shows the photos of its updates itself).
 """
@@ -24,11 +29,16 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.compose import FrameTiles
+from epiframe.tiles.sources import tile_sources
 from epiframe.update import UpdateError
-from epiframe.weather.openweather import fetch_weather
+from epiframe.weather.openweather import Weather, fetch_weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
+from epiframe.weather.tile import is_tile
 
 WORK_PREFIX = "pre_"  # the copy of the original edited by the plugins
+CLEAN_PREFIX = "clean_"  # the converted photo without the overlays
+NEW_PREFIX = "new_"  # the composition until it replaces the shown photo
 
 log = get_logger("update")
 
@@ -57,6 +67,11 @@ class Pipeline:
         )
 
     @property
+    def clean(self) -> Path:
+        """The clean converted photo of :attr:`target` (no overlays)."""
+        return clean_file(self.target)
+
+    @property
     def hdmi(self) -> bool:
         return DisplayType.is_hdmi(self.config.get("display_type"))
 
@@ -71,6 +86,7 @@ class Pipeline:
         log.info(
             "Conversion disabled by the 'convert' setting: the photo is shown as is"
         )
+        self.clean.unlink(missing_ok=True)  # no overlays on it
         shutil.copyfile(original, self.target)
 
     # -------------------------------------------------------------- conversion
@@ -78,14 +94,34 @@ class Pipeline:
     def convert(
         self, source: Path, target: Path, photo: Photo | None, thumbnails: bool = True
     ) -> None:
-        """Convert ``source`` to ``target``; raise ``UpdateError`` on failure."""
+        """Convert ``source`` to ``target`` with the overlays, keep the clean
+        conversion next to it; raise ``UpdateError`` on failure."""
+        clean = clean_file(target)
         if self.plugins.with_hook("preprocess_photo"):
-            self._convert_preprocessed(source, target, photo, thumbnails)
+            self._convert_preprocessed(source, clean, photo, thumbnails)
         else:
-            self._convert(source, target, thumbnails)
-        self._plugins("postprocess_photo", target, photo)
-        if bool(self.config.getint("show_weather")):
-            self._weather(target)
+            self._convert(source, clean, thumbnails)
+        self.compose(clean, target, photo)
+
+    def convert_plain(self, source: Path, target: Path) -> None:
+        """Convert ``source`` to ``target`` for the whole display: no overlays,
+        no strips of tiles, no thumbnails (an image of the temporary content)."""
+        self._convert(source, target, thumbnails=False, reserved=SafeMargins())
+
+    def compose(self, clean: Path, target: Path, photo: Photo | None) -> None:
+        """Put the overlays on a copy of the ``clean`` converted photo and make it
+        ``target`` (replaced at once: the display may be reading it)."""
+        new = target.with_name(NEW_PREFIX + target.name)
+        shutil.copyfile(clean, new)
+        try:
+            self._plugins("postprocess_photo", new, photo)
+            weather = self._weather()
+            self._tiles(new, photo, weather)
+            if weather is not None and not is_tile(self.config):
+                self._stamp(new, weather)
+            new.replace(target)
+        finally:
+            new.unlink(missing_ok=True)
 
     def _convert_preprocessed(
         self, source: Path, target: Path, photo: Photo | None, thumbnails: bool
@@ -113,13 +149,21 @@ class Pipeline:
             return
         log.info("Success!" if turned else "Success! Already upright")
 
-    def _convert(self, source: Path, target: Path, thumbnails: bool) -> None:
+    def _convert(
+        self,
+        source: Path,
+        target: Path,
+        thumbnails: bool,
+        reserved: SafeMargins | None = None,
+    ) -> None:
         log.info("Processing the photo...")
+        if reserved is None:
+            reserved = self.tiles().reserved()
         try:
             self.magick.convert(
                 str(source),
                 str(target),
-                ConvertSettings.from_config(self.config, self.hdmi),
+                ConvertSettings.from_config(self.config, self.hdmi, reserved),
                 Thumbnails.from_config(self.config) if thumbnails else None,
             )
         except ImageMagickError as error:
@@ -145,8 +189,25 @@ class Pipeline:
             getattr(plugin, hook)(self._photo_file(path, photo))
             log.info("Success!")
 
-    def _weather(self, target: Path) -> None:
-        # the stamp is optional: any failure is logged, the photo is shown anyway
+    def tiles(self, weather: Weather | None = None) -> FrameTiles:
+        """The tiles of the layout (``tiles.cfg`` in the plugins folder): of the
+        plugins and of the ``weather``."""
+        sources = tile_sources(self.config, self.plugins, weather)
+        return FrameTiles(self.config, sources, self.plugins.directory)
+
+    def _tiles(self, path: Path, photo: Photo | None, weather: Weather | None) -> None:
+        tiles = self.tiles(weather)
+        if not (tiles.placements or tiles.problems):
+            return
+        log.info("Drawing the tiles...")
+        tiles.draw(path, photo)
+        log.info("Success!")
+
+    def _weather(self) -> Weather | None:
+        """The weather for the stamp or its tile (``None``: off, or it couldn't be
+        got: logged, the photo is shown anyway)."""
+        if not bool(self.config.getint("show_weather")):
+            return None
         log.info("Getting weather data...")
         try:
             weather = fetch_weather(
@@ -155,17 +216,25 @@ class Pipeline:
                 self.config.get("lon"),
                 self.config.get("units"),
             )
-            log.info("Success!")
-            log.info("Putting weather stamp...")
+        except Exception as error:
+            log.error(f"Fail! {error}")
+            return None
+        log.info("Success!")
+        return weather
+
+    def _stamp(self, target: Path, weather: Weather) -> None:
+        log.info("Putting weather stamp...")
+        try:
             draw_stamp(
                 str(target),
                 weather,
                 self.config.get("units"),
                 StampSettings.from_config(self.config),
             )
-            log.info("Success!")
         except Exception as error:
             log.error(f"Fail! {error}")
+            return
+        log.info("Success!")
 
     # ----------------------------------------------------------------- display
 
@@ -175,3 +244,8 @@ class Pipeline:
             self.display.show(file)
         except Exception as error:
             raise UpdateError(f"Error sending photo to display: {error}") from error
+
+
+def clean_file(target: Path) -> Path:
+    """The clean converted photo kept for the converted ``target``."""
+    return target.with_name(CLEAN_PREFIX + target.name)

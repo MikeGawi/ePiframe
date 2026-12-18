@@ -44,18 +44,20 @@ flowchart LR
     scheduler -->|photo, icons| display(["display process"])
     network["network thread<br/>internet check"] -->|offline icon| display
     indexer["indexer thread"] -->|epiframe index, nice 19| indexing(["background indexing"])
+    overlays["overlays thread<br/>plugin refresh"] -->|overlays again| scheduler
 ```
 
 Rectangles are threads of the service, rounded boxes its child processes; the other threads are in the table.
 
 | Thread | What it does |
 |---|---|
-| `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
+| `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). Temporary content (a message, an image from an address, a picture of a plugin; `temporary.json`, drawn by `prepare --temporary` next to the converted photo) holds the scheduled changes and the overlays until its end, then the same photo is shown again with fresh overlays ([`temporary/`](../src/epiframe/temporary/)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
 | `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
 | `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
 | `buttons` | The push buttons on the frame when `use_buttons` is on: `gpiozero` watches the pins, this thread runs the commands one after another. ([`buttons/watcher.py`](../src/epiframe/buttons/watcher.py)) |
+| `overlays` | Calls `refresh` of the plugins with a `schedule` (once at the start, then at their times) and, when a picture changed or the weather stamp is due (`weather_refresh`), asks the scheduler to put the overlays on the photo again: within the working hours, on e-Paper not more often than `overlay_interval`, not when the next photo change comes within 2 minutes. That runs `epiframe prepare --overlays` (no busy icon) and doesn't move the next photo change. ([`overlays.py`](../src/epiframe/service/overlays.py)) |
 | `cleaning` | Asks the scheduler for the nightly cleaning of an e-Paper panel (`nightly_cleaning`). ([`cleaning.py`](../src/epiframe/service/cleaning.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
@@ -86,7 +88,7 @@ sequenceDiagram
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
-    U->>U: preprocess_photo, ImageMagick,<br/>postprocess_photo, weather stamp
+    U->>U: preprocess_photo, ImageMagick (clean_photo.bmp),<br/>postprocess_photo, weather stamp
     U-->>S: exit code 0, photo.bmp ready
     S->>D: show photo.bmp
     D->>D: display lock, init, full refresh, sleep
@@ -108,8 +110,11 @@ sequenceDiagram
    tries at most. The hot word of the photo's description sets how much longer it stays.
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
-   [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)), the plugins'
-   `postprocess_photo`, the weather stamp ([`weather/`](../src/epiframe/weather/)). After a failed conversion the
+   [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
+   (`clean_photo.bmp`; a strip of tiles takes its edge from the photo), then the overlays on a copy of it: the
+   plugins' `postprocess_photo`, the tiles ([`tiles/`](../src/epiframe/tiles/)), the weather stamp
+   ([`weather/`](../src/epiframe/weather/)). `prepare --overlays` repeats only this step (a plugin's picture
+   changed). After a failed conversion the
    next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
    settings: after two such failures the index skips them for 30 days or until their file changes.
 7. The service shows the converted photo through a display process, which also ends the busy and the error
@@ -156,6 +161,12 @@ both processes write it in short transactions, so neither blocks the other for l
   flashes the whole refreshed window, so it gets only the area of the changed pixels
   ([`display/icons.py`](../src/epiframe/display/icons.py)). The refresh counters and the shown icons are kept
   in `display.json`, shared by all processes.
+* **Overlays on e-Paper:** the service shows the photo of `prepare --overlays` with `show --overlays`. On a
+  black and white panel with the partial refresh the controller compares it with the shown image (kept as
+  `display_shown.png` also without icons): a change in a box of at most `max_partial_area` percent of the panel
+  gets a partial refresh, a larger one, colors and grays the full refresh. The partial refreshes of the overlays
+  and the icons share the `max_partial_refreshes` count
+  ([`display/controller.py`](../src/epiframe/display/controller.py)).
 * **Care for an e-Paper panel:** the `clean` and `storage` commands and the nightly cleaning are requests to the
   scheduler thread (`Care`), so they never meet a photo change. The display process shows black, white and the photo
   again (`storage`: stays white, then the frame powers off). `display.json` also counts all refreshes of the panel.
@@ -195,10 +206,45 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index |
 | `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
-| `postprocess_photo` | photo update | after ImageMagick, before the weather stamp |
+| `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
+| `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`) |
+| `schedule`, `refresh` | service (`overlays` thread) | `refresh` once at the start, then at the times of `schedule`; a changed picture puts the overlays on the photo again |
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
 | `service_thread` | service | when the service starts, until it stops |
+| `oauth_login` | WebUI | the *Login* tab of the plugin page ([`web/oauth_page.py`](../src/epiframe/web/oauth_page.py)) |
+
+Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
+
+* `problems.py`: `Plugin.report_problem()` / `report_success()` keep the problems of the plugins in
+  `plugin_problems.json` of the data folder (every process writes it, under a lock); ePiframe reports an exception of
+  `refresh`, `draw_tile` and `service_thread` itself and ends it when the hook works again. The diagnostics
+  (*Plugins* check), the *Problem* entity of Home Assistant and the Telegram notifier (after `notify_after`, an hour by
+  default) read it; the service forgets the plugins that aren't enabled when it starts.
+* `network.py`: sessions with time limits and retries, `get_json` / `fetch_json` with `DataCache` (ETag, the last
+  data offline), `redact` and `SecretFilter` (on the loggers of the plugins and urllib3).
+* `google.py`: the service account key of Google Drive shared with the plugins, an OAuth client file recognized.
+* `catalog.py`: the plugin catalog (`catalog/plugins.json` of `ePiframe_plugin`), kept in the data folder for offline
+  use; `installer.py`: installs the ZIP archive of a catalog plugin's GitHub repository (checked: one top folder, no
+  paths out of it, no links, sizes, `_plugin.py` and its `requires` read with `ast`), prepared in `.installer` of the
+  plugins folder and swapped in by a rename; an update keeps `config.cfg` and the data files; `.git` folders are
+  refused. The WebUI page is `web/installer_page.py` (*Plugins* → *Install*); packages of `requirements.txt` stay
+  with `install.sh --plugins` / `dpkg-reconfigure` (root).
+* `testing.py`: the pytest plugin for the tests of plugins (`pytest_plugins = ["epiframe.plugins.testing"]`): the
+  plugin repository bound as its package (`epiframe_plugin` in `pyproject.toml`), `make_plugin`, `make_photo`,
+  `make_tile`, `global_config`, the problems file of the test, `check_plugin` (the generic checks). The plugins run it
+  in the shared workflow of `ePiframe_plugin` (`plugin-ci.yml`).
+* `oauth.py`: the OAuth 2 login with PKCE by a pasted address (no server on the frame), the tokens in
+  `oauth_token.json` of the plugin folder (mode 600), refreshed when they expire; with the time of the login, so a
+  service whose logins end (`Provider.login_days`, Spotify: 180) gives `login_ends()` and the *Login* tab shows it.
+
+A plugin shows a picture instead of the photo with the temporary content of the core: `frame.show_temporary(Content(
+Kind.IMAGE, until, image=..., owner=<folder>))` from its service thread, `frame.extend_temporary(<folder>, until)`
+moves the end without drawing it again (only its own content, still shown: not a message of a user, not after
+*Resume*). Used by `spotify_ePiframe`.
+
+A plugin's `requires` (e.g. `"2.4"`) is checked before the plugin is created: an older ePiframe skips it
+(`PluginManager.not_loaded`, shown on the *Plugins* page).
 
 The [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) repository has the plugin documentation,
 a template and a tutorial.
@@ -235,4 +281,6 @@ a template and a tutorial.
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
 | `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
-| `plugins/` | The Plugin API v2 base class and the plugin manager. |
+| `plugins/` | The Plugin API v2 base class, the plugin manager and the schedule of the plugins' refresh. |
+| `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page; the drawing kit of the plugins: themes in the display's colors (`theme.py`), the painter (`paint.py`: cards, texts that fit, badges, icons), names of days and months (`names.py`). |
+| `fonts/` | The bundled fonts (OFL): Noto Sans SemiCondensed regular and bold, Weather Icons. |

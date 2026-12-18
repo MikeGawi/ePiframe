@@ -1,31 +1,41 @@
 {% extends "base.html" %}
 {% from "_settings_form.html" import settings_form %}
+{% from "_not_loaded.html" import not_loaded_plugins %}
+{% from "_restart_waiting.html" import restart_waiting %}
 {% block title %}Plugins{% endblock %}
 
 {% block content %}
 <div class="plugins">
-{% if not plugins %}
+{% if not plugins and not install_page %}
 	<div class="plugins-empty px-3 py-4">
+		{{ not_loaded_plugins(not_loaded) }}
+		{{ restart_waiting() }}
 		<h2 class="h4 mb-2"><i class="bi bi-plug me-2 text-primary"></i>No plugins installed</h2>
 		<p class="text-body-secondary">
 			Plugins add to what the frame does: new photo sources, information drawn on the photos,
 			buttons on the Tools page or whole new pages of this WebUI. Anybody can write one.
 		</p>
-		<h3 class="h6 mt-4">Installing a plugin</h3>
+		<a class="btn btn-primary mb-4" href="{{ url_for('plugin_install') }}">
+			<i class="bi bi-download me-1"></i>Install a plugin
+		</a>
+		<h3 class="h6">Installing a plugin by hand</h3>
 		<ol class="mb-4">
 			<li>Find one in the <a href="{{ site }}" target="_blank" rel="noopener">list of ePiframe plugins</a>
-				(it has to support ePiframe 2.0).</li>
+				(it has to support this version of ePiframe: see its <em>ePiframe</em> column).</li>
 			<li>Copy its folder into the plugins folder of the frame:
 				<code class="text-break">{{ directory }}</code></li>
 			<li>If it comes with a <code>requirements.txt</code>, install its Python packages:
 				<code>sudo ./install.sh --plugins</code> in the ePiframe folder
 				(installed from the package: <code>sudo dpkg-reconfigure epiframe</code>).</li>
-			<li>Restart the service (<a href="{{ url_for('tools') }}">Tools</a> → Restart Service) and set the
-				plugin up here.</li>
+			<li>Restart the service (<strong>Restart now</strong> at the top of this page, or
+				<a href="{{ url_for('tools') }}">Tools</a> → Restart Service) and set the plugin up here.</li>
 		</ol>
 		<a class="btn btn-outline-primary" href="{{ site }}" target="_blank" rel="noopener">
 			<i class="bi bi-box-arrow-up-right me-1"></i>Plugins, documentation and a tutorial
 		</a>
+		<p class="mt-4 mb-0 text-body-secondary">
+			The weather stamp can be a tile of the grid too: <a href="{{ url_for('tiles_page') }}">Tiles</a>.
+		</p>
 	</div>
 {% else %}
 	<nav class="section-tabs nav nav-underline flex-nowrap px-3" aria-label="Plugins">
@@ -35,12 +45,24 @@
 			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
 		</a>
 		{% endfor %}
-		<a class="nav-link ms-auto{{ ' active' if order is defined }}" href="{{ url_for('plugin_order') }}"{{ ' aria-current="page"' | safe if order is defined }}>
+		<a class="nav-link ms-auto{{ ' active' if install_page }}" href="{{ url_for('plugin_install') }}"{{ ' aria-current="page"' | safe if install_page }}>
+			<i class="bi bi-download me-1"></i>Install
+		</a>
+		<a class="nav-link" href="{{ url_for('tiles_page') }}">
+			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
+		</a>
+		{% if plugins %}
+		<a class="nav-link{{ ' active' if order is defined }}" href="{{ url_for('plugin_order') }}"{{ ' aria-current="page"' | safe if order is defined }}>
 			<i class="bi bi-sort-down me-1"></i>Execution order
 		</a>
+		{% endif %}
 	</nav>
 	<div class="settings-body px-3 py-3">
-	{% if order is defined %}
+	{{ not_loaded_plugins(not_loaded) }}
+	{{ restart_waiting() }}
+	{% if install_page %}
+		{% include "_plugin_install.html" %}
+	{% elif order is defined %}
 		<p class="text-body-secondary mb-3">
 			The plugins run in this order (e.g. the later one draws over the photo last). Saved at once.
 		</p>
@@ -92,19 +114,29 @@
 				{% if plugin.info %}<div><dt>Info</dt><dd class="plugin-text">{{ plugin.info }}</dd></div>{% endif %}
 			</dl>
 		</section>
-		{% if sections | length > 1 %}
+		{% set has_login = plugin.implements("oauth_login") %}
+		{% if sections | length > 1 or has_login %}
 		<nav class="section-tabs section-tabs-sub nav nav-underline flex-nowrap mb-2" aria-label="Sections">
 			{% for name in sections %}
 			<a class="nav-link{{ ' active' if name == section }}" href="{{ url_for('plugin_settings', folder=plugin.folder, section=name) }}"{{ ' aria-current="page"' | safe if name == section }}>{{ name }}</a>
 			{% endfor %}
+			{% if has_login %}
+			<a class="nav-link{{ ' active' if login_page }}" href="{{ url_for('plugin_login', folder=plugin.folder) }}"{{ ' aria-current="page"' | safe if login_page }}>
+				<i class="bi bi-box-arrow-in-right me-1"></i>Login
+			</a>
+			{% endif %}
 		</nav>
 		{% endif %}
+		{% if login_page %}
+		{% include "_plugin_login.html" %}
+		{% else %}
 		{% if unsaved %}
 		<div class="alert alert-info d-flex align-items-center gap-2 py-2" role="status">
 			<i class="bi bi-info-circle"></i><span>Some changes are not saved yet: <strong>Save</strong> keeps them, <strong>Discard changes</strong> drops them.</span>
 		</div>
 		{% endif %}
 		{{ settings_form(form, reset_needed, unsaved) }}
+		{% endif %}
 	{% endif %}
 	</div>
 {% endif %}
@@ -112,4 +144,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+<script src="{{ url_for('static', filename='js/restart_waiting.js') }}"></script>
 {% endblock %}

@@ -17,7 +17,7 @@ didn't read the error output, so a failed conversion went unnoticed.
 import os
 import subprocess
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import astuple, dataclass, field, replace
 from typing import Protocol, Self
 
 from epiframe.core.logs import get_logger
@@ -112,7 +112,10 @@ class ConvertSettings:
     )  # in stored photo orientation
 
     @classmethod
-    def from_config(cls, config: Settings, hdmi: bool) -> Self:
+    def from_config(
+        cls, config: Settings, hdmi: bool, reserved: SafeMargins | None = None
+    ) -> Self:
+        """``reserved``: the edges the strips of tiles take (the viewer's view)."""
         flag = config.getint
         return cls(
             width=flag("image_width"),
@@ -133,7 +136,7 @@ class ConvertSettings:
             enhance=_enhance(config, hdmi),
             bilevel=_shows(config, hdmi, ColorMode.BW),
             grays=_shows(config, hdmi, ColorMode.GRAY4),
-            margins=_image_margins(config),
+            margins=_image_margins(config, reserved),
         )
 
     @property
@@ -147,10 +150,15 @@ class ConvertSettings:
         return self.background if self.background in colors else Background.WHITE
 
 
-def _image_margins(config: Settings) -> SafeMargins:
-    if not config.getint("safe_margin_image"):
-        return SafeMargins()
-    return SafeMargins.from_config(config).stored(_rotation(config))
+def _image_margins(config: Settings, reserved: SafeMargins | None) -> SafeMargins:
+    """The edges left out of the photo (stored orientation): the safe margins
+    (``safe_margin_image``) and the strips of tiles, the wider of both."""
+    safe = SafeMargins()
+    if config.getint("safe_margin_image"):
+        safe = SafeMargins.from_config(config)
+    strips = reserved or SafeMargins()
+    widest = SafeMargins(*map(max, astuple(safe), astuple(strips)))
+    return widest.stored(_rotation(config))
 
 
 def _shows(config: Settings, hdmi: bool, *modes: ColorMode) -> bool:

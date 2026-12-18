@@ -8,6 +8,9 @@
 	<select class="form-select" name="argument" aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}">
 		{% for value, label in command.argument.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
 	</select>
+	{% elif command.argument.text %}
+	<input class="form-control" type="text" maxlength="250" required name="argument"
+		placeholder="{{ command.argument.question }}" aria-label="{{ command.argument.question }}"/>
 	{% else %}
 	<input class="form-control" type="number" min="1" step="1" value="2" required name="argument"
 		aria-label="{{ command.argument.question }}" title="{{ command.argument.question }}"/>
@@ -41,10 +44,10 @@
 			<i class="bi bi-arrow-up-circle me-2"></i>ePiframe <a class="ms-1" href="{{ release.url }}" target="_blank" rel="noopener">{{ release.tag }}</a>&nbsp;is available
 		</h2>
 		{% if deb %}
-		<p class="mb-1">Download the DEB package for this device from the release page and install it (see <a href="{{ steps }}" target="_blank" rel="noopener"><em>Install the DEB package</em> in INSTALL.md</a>):</p>
+		<p class="mb-1">Download the DEB package for this device from the release page and install it (see <em>Install the DEB package</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
 		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb</code></pre>
 		{% else %}
-		<p class="mb-1">Update it in the ePiframe folder (see <a href="{{ steps }}" target="_blank" rel="noopener"><em>Update</em> in INSTALL.md</a>):</p>
+		<p class="mb-1">Update it in the ePiframe folder (see <em>Update</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
 		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo ./install.sh --update</code></pre>
 		{% endif %}
 	</section>

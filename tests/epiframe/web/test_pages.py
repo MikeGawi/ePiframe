@@ -53,6 +53,8 @@ def test_tools_buttons(client: FlaskClient) -> None:
     assert 'id="clean"' in page
     assert '<option value="3h">3 hours</option>' in page  # of the hold
     assert page.count('type="number"') == 1  # of longer
+    assert page.count('type="text"') == 1  # of the message
+    assert 'placeholder="What should the frame show?"' in page
     assert 'hx-get="/api/action=restart"' in page
     assert "hx-confirm=\"Are you sure you want to run 'Reboot'?\"" in page
     assert 'data-done="Power Off: requested."' in page
@@ -88,7 +90,7 @@ def test_tools_update(
     if command:
         assert command in page
     assert ("install.sh" in page) is (release_available and not deb)
-    steps = "https://github.com/MikeGawi/ePiframe/blob/v9.0.0/INSTALL.md#"
+    steps = "https://mikegawi.github.io/ePiframe/install/#"
     anchor = "install-the-deb-package" if deb else "update"
     assert (f'href="{steps}{anchor}"' in page) is release_available
 
@@ -476,6 +478,24 @@ def test_no_plugins(client: FlaskClient, frame: Frame) -> None:
     assert str(frame.plugins.directory) in page  # where to copy a plugin
     assert "sudo ./install.sh --plugins" in page
     assert "js/jquery" not in page
+
+
+def test_plugins_that_arent_loaded_are_listed(make_web: MakeWeb) -> None:
+    web = make_web()
+    web.frame.plugins.not_loaded["newer"] = "it needs ePiframe 9.0 or newer"
+    client = web.app.test_client()
+
+    for url in ("/plugins", "/plugins/tiles"):
+        page = client.get(url).text
+
+        assert 'id="plugins-not-loaded"' in page
+        assert "<code>newer</code>: it needs ePiframe 9.0 or newer" in page
+
+
+def test_no_list_when_all_are_loaded(make_web: MakeWeb) -> None:
+    page = make_web(plugins=True).app.test_client().get("/plugins/order").text
+
+    assert 'id="plugins-not-loaded"' not in page
 
 
 @pytest.fixture

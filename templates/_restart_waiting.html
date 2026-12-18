@@ -1,0 +1,21 @@
+{# The plugin folders changed since the service start (PluginManager.waiting) with a restart button; static/js/restart_waiting.js waits for the service and reloads the page. #}
+{% macro restart_waiting() %}
+{% set changed = plugin_changes() %}
+{% if changed %}
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2 mb-3" role="status" id="restart-waiting">
+	<i class="bi bi-arrow-repeat"></i>
+	<span class="flex-grow-1">Loaded after a restart of the service:
+		{% for folder in changed %}<code>{{ folder }}</code>{{ ", " if not loop.last }}{% endfor %}.</span>
+	<button class="btn btn-sm btn-warning d-flex align-items-center" type="button" id="restart-now"
+		hx-get="{{ url_for('action', action='restart') }}" hx-swap="none"
+		hx-confirm="Restart the service now? The photo on the frame stays."
+		data-poll="{{ url_for('plugins') }}">
+		<span class="spinner-border spinner-border-sm me-2" aria-hidden="true" hidden></span>
+		<i class="bi bi-arrow-repeat me-1"></i><span class="restart-label">Restart now</span>
+	</button>
+	<span class="w-100 small" id="restart-late" hidden>
+		The service isn't back yet: reload the page in a while, or look at the log.
+	</span>
+</div>
+{% endif %}
+{% endmacro %}

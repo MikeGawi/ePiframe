@@ -2,6 +2,8 @@
 
 from enum import StrEnum
 
+from epiframe.config.property import ValueSource
+
 
 class _Option(StrEnum):
     @classmethod
@@ -57,3 +59,13 @@ class EpaperType(_Option):
 
     WAVESHARE = "Waveshare"
     PIMORONI = "Pimoroni"
+
+
+def partial_overlays(config: ValueSource) -> bool:
+    """Whether changed overlays may be shown with a partial refresh: on a black
+    and white e-Paper panel (the partial refresh has no colors and no grays),
+    unless ``max_partial_area`` is 0."""
+    if DisplayType.is_hdmi(config.get("display_type")):
+        return False
+    black_and_white = config.get("epaper_color") == ColorMode.BW
+    return black_and_white and config.getint("max_partial_area") > 0

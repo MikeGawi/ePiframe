@@ -11,12 +11,15 @@ through the command registry, with the level of ``mqtt_level`` and a log line.
   a retained ``reboot`` would reboot the frame over and over.
 - An entity that isn't announced any more (a removed plugin, a lower level) is
   removed from Home Assistant; all of them when ``use_mqtt`` is turned off.
-- The connection is opened again by itself; a problem is logged once.
+- The connection is opened again by itself; a problem is logged once. A broker
+  name that can't be found (a ``.local`` name may stop answering) has its own
+  message: the IP address of the broker works then.
 
 Changed settings end :meth:`HomeAssistant.run`: the service starts it again.
 """
 
 import json
+import socket
 import ssl
 import threading
 from typing import Any
@@ -37,7 +40,7 @@ POLL = 2  # seconds between two looks at the state of the frame
 KEEPALIVE = 60
 RECONNECT_MAX = 120  # seconds between two attempts to connect, at most
 STOP_WAIT = 2  # seconds for the last message
-ARGUMENT_LIMIT = 100  # characters
+ARGUMENT_LIMIT = 2000  # characters: an address of an image may be long
 QOS = 1  # delivered at least once
 
 log = get_logger("mqtt")
@@ -53,6 +56,15 @@ def make_client(settings: MqttSettings, topics: Topics) -> mqtt.Client:
     client.will_set(topics.availability, OFFLINE, QOS, retain=True)
     client.reconnect_delay_set(max_delay=RECONNECT_MAX)
     return client
+
+
+def found(host: str, port: int) -> bool:
+    """Whether the name of the broker can be found (an IP address always)."""
+    try:
+        socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return False
+    return True
 
 
 def _argument(command: Command, payload: bytes | bytearray) -> str:
@@ -204,7 +216,13 @@ class HomeAssistant:
         self.connected.set()
 
     def on_connect_fail(self, _client: Any, _data: Any) -> None:
-        self._failed(f"can't connect to {self._broker}")
+        host = self.settings.host
+        if found(host, self.settings.port):
+            self._failed(f"can't connect to {self._broker}")
+        else:
+            self._failed(
+                f"can't find {host}, use the IP address of the broker in mqtt_host"
+            )
 
     def on_disconnect(
         self, _client: Any, _data: Any, _flags: Any, reason: Any, _properties: Any

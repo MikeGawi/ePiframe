@@ -27,6 +27,10 @@ from epiframe.processing.orientation import (
     check_safe_margins,
 )
 from epiframe.sources.local import create_directory
+from epiframe.temporary.model import Layout
+from epiframe.tiles import grid, names
+from epiframe.tiles.theme import ThemeName
+from epiframe.weather import tile as weather_tile
 from epiframe.weather.openweather import Units
 from epiframe.weather.stamp import FontColor
 from epiframe.web.extensions import Level
@@ -90,6 +94,7 @@ def _source_settings() -> list[ConfigProperty]:
 def _general_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("units", possible=Units.values()),
+        ConfigProperty("language", possible=list(names.LANGUAGES)),
         ConfigProperty("photo_convert_path", PropertyType.FILE),
         ConfigProperty("log_files", not_empty=False),
         ConfigProperty("convert_bin_path", PropertyType.FILE),
@@ -153,6 +158,19 @@ def _display_settings() -> list[ConfigProperty]:
             for name in SAFE_MARGIN_ENTRIES
         ),
         ConfigProperty("safe_margin_image", BOOLEAN),
+        ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
+        ConfigProperty("tile_theme", possible=ThemeName.values()),
+        ConfigProperty("message_layout", possible=Layout.values()),
+        ConfigProperty(
+            "message_strip_rows",
+            INTEGER,
+            dependency="message_layout",
+            dependency_value=Layout.STRIP.value,
+            min_value=1,
+            max_value=6,
+        ),
+        ConfigProperty("message_minutes", INTEGER, min_value=1, max_value=10080),
+        ConfigProperty("image_minutes", INTEGER, min_value=1, max_value=1440),
         ConfigProperty("slide_interval", INTEGER, min_value=180),
         ConfigProperty("change_times", not_empty=False, check=rhythm.parse_times),
         ConfigProperty("interval_mult", BOOLEAN),
@@ -172,6 +190,8 @@ def _display_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("control_display_power", BOOLEAN, **hdmi),
         ConfigProperty("allow_triggers", BOOLEAN),
+        ConfigProperty("overlay_interval", INTEGER, min_value=0),
+        ConfigProperty("max_partial_area", INTEGER, min_value=0, max_value=100, **spi),
     ]
 
 
@@ -255,13 +275,16 @@ def _weather_settings() -> list[ConfigProperty]:
             "position",
             INTEGER,
             dependency="show_weather",
-            possible=Position.values(),
+            possible=[*Position.values(), weather_tile.TILE_POSITION],
         ),
         ConfigProperty("font", INTEGER, dependency="show_weather", min_value=8),
         ConfigProperty(
             "font_color",
             dependency="show_weather",
             possible=FontColor.values(),
+        ),
+        ConfigProperty(
+            "weather_refresh", INTEGER, dependency="show_weather", min_value=0
         ),
     ]
 

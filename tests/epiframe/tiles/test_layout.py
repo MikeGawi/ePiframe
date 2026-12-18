@@ -1,0 +1,74 @@
+import logging
+from pathlib import Path
+
+import pytest
+
+from epiframe.tiles.layout import read_layout, write_layout
+from epiframe.tiles.model import Edge, Placement, TileSize
+from epiframe.tiles.theme import ThemeName
+
+PLACEMENTS = [
+    Placement("calendar", TileSize.STRIP, edge=Edge.RIGHT),
+    Placement("epiframe.weather", TileSize.SMALL, column=0, row=2),
+]
+
+
+def test_write_and_read(tmp_path: Path) -> None:
+    path = tmp_path / "plugins" / "tiles.cfg"  # no plugins folder yet
+
+    write_layout(path, PLACEMENTS)
+
+    assert path.read_text() == (
+        "[calendar]\nsize = strip\nedge = right\n\n"
+        "[epiframe.weather]\nsize = small\ncolumn = 0\nrow = 2\n"
+    )
+    assert read_layout(path) == PLACEMENTS
+
+
+def test_no_file(tmp_path: Path) -> None:
+    assert read_layout(tmp_path / "tiles.cfg") == []
+
+
+def test_wrong_entries_are_skipped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "tiles.cfg"
+    path.write_text(
+        "[clock]\nsize = huge\n\n[moon]\nsize = small\ncolumn = x\n\n"
+        "[air]\nsize = small\ncolumn = 1\n"
+    )
+
+    with caplog.at_level(logging.ERROR):
+        assert read_layout(path) == [Placement("air", TileSize.SMALL, column=1)]
+
+    assert "Tile of clock skipped" in caplog.text
+    assert "Tile of moon skipped" in caplog.text
+
+
+@pytest.mark.parametrize("content", ["no section", None])
+def test_unreadable_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, content: str | None
+) -> None:
+    path = tmp_path / "tiles.cfg"
+    if content is None:
+        path.mkdir()  # not a file
+    else:
+        path.write_text(content)
+
+    assert read_layout(path) == []
+    assert "Can't read the tiles layout" in caplog.text
+
+
+def test_placement_text() -> None:
+    assert PLACEMENTS[0].text() == "strip at the right"
+    assert PLACEMENTS[1].text() == "small at column 1, row 3"
+
+
+def test_a_tile_with_its_own_theme(tmp_path: Path) -> None:
+    path = tmp_path / "tiles.cfg"
+    placement = Placement("clock", TileSize.SMALL, theme=ThemeName.DARK)
+
+    write_layout(path, [placement])
+
+    assert "theme = dark" in path.read_text()
+    assert read_layout(path) == [placement]

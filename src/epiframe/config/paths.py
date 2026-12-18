@@ -61,6 +61,14 @@ SECRET_KEY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "secret.key")
 DISPLAY_LOCK_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.lock")
 DISPLAY_STATE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.json")
 SCHEDULE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "schedule.json")
+TEMPORARY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "temporary.json")
+PLUGIN_PROBLEMS_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "plugin_problems.json"
+)
+# the plugin catalog of ePiframe_plugin, kept for the installer (offline)
+PLUGIN_CATALOG_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "plugin_catalog.json"
+)
 SERVICE_MARKER_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "service.running")
 UNCLEAN_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "unclean.json")
 RELEASE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "release.json")

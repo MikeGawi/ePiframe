@@ -12,8 +12,6 @@ from epiframe.processing.orientation import Position, SafeMargins
 from epiframe.weather.openweather import Weather, WeatherError
 from epiframe.weather.stamp import (
     ICONS,
-    TEXT_FONT,
-    WEATHER_FONT,
     FontColor,
     StampSettings,
     draw_stamp,
@@ -118,11 +116,6 @@ def test_unknown_icon_leaves_the_photo(tmp_path: Path) -> None:
 
 def test_every_openweather_icon_has_a_glyph() -> None:
     assert set(ICONS) == OPENWEATHER_ICONS
-
-
-def test_fonts_are_package_data() -> None:
-    assert WEATHER_FONT.is_file()
-    assert TEXT_FONT.is_file()
 
 
 @pytest.mark.parametrize(
@@ -263,3 +256,17 @@ def test_stamp_skips_an_area_that_is_too_small(tmp_path: Path) -> None:
     )
     draw_stamp(path, Weather(21, "01d"), "metric", settings)
     assert path.read_bytes() == before
+
+
+def test_font_names_of_older_versions() -> None:
+    """Plugins written for ePiframe 2.0-2.3 import them."""
+    from epiframe import fonts  # noqa: PLC0415
+    from epiframe.weather.stamp import FONTS, TEXT_FONT, WEATHER_FONT  # noqa: PLC0415
+
+    assert (FONTS, TEXT_FONT, WEATHER_FONT) == (
+        fonts.FOLDER,
+        fonts.REGULAR,
+        fonts.WEATHER_ICONS,
+    )
+    assert TEXT_FONT.is_file()
+    assert WEATHER_FONT.is_file()

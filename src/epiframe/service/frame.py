@@ -13,6 +13,7 @@ import os
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -30,9 +31,17 @@ from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
 from epiframe.plugins.manager import PluginManager
-from epiframe.service.commands import Commands, add_plugin_actions, frame_commands
+from epiframe.service.commands import (
+    Command,
+    Commands,
+    add_plugin_actions,
+    frame_commands,
+)
 from epiframe.service.setting_commands import setting_commands
+from epiframe.service.temporary_commands import temporary_commands
 from epiframe.service.timetable import Timetable
+from epiframe.temporary.model import Content, ContentFile, picture_file
+from epiframe.update.pipeline import clean_file
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
@@ -41,6 +50,7 @@ NEVER = "never (check start_times, stop_times and change_times)"
 CHANGING = "now (changing the photo)"
 HELD = "on hold (until it is resumed)"
 ON_HOLD = " (on hold)"
+SHOWING = "{} until {}\nthen the photo again"
 
 
 class Trigger(Enum):
@@ -49,6 +59,10 @@ class Trigger(Enum):
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
+    # the overlays again (a plugin's picture changed): the photo and its time stay
+    OVERLAYS = ("prepare", "--overlays")
+    # the temporary content (a message, an image): the photo and its time stay
+    TEMPORARY = ("prepare", "--temporary")
 
     @property
     def arguments(self) -> tuple[str, ...]:
@@ -76,6 +90,12 @@ TriggerHandler = Callable[[Request], None]
 
 def _now() -> datetime:
     return datetime.now().astimezone()
+
+
+def _clock(moment: datetime, now: datetime) -> str:
+    """``18:00``, another day ``2026-12-16 18:00``."""
+    same_day = local(moment).date() == local(now).date()
+    return moment.strftime("%H:%M" if same_day else "%Y-%m-%d %H:%M")
 
 
 def timestamp_text(moment: datetime) -> str:
@@ -106,6 +126,13 @@ def next_update_text(
     return f"{time}{ON_HOLD * held}\n{period}"
 
 
+def _after_hold(own: list[Command], temporary: list[Command]) -> list[Command]:
+    """The commands of ePiframe with those of the temporary content right after
+    Hold Photo (the order of the Tools page, the bot menu and the API)."""
+    place = [command.name for command in own].index("hold") + 1
+    return [*own[:place], *temporary, *own[place:]]
+
+
 class Frame:
     """The frame with the configuration in ``config_file``.
 
@@ -133,6 +160,7 @@ class Frame:
         self._commands_lock = threading.Lock()  # the WebUI and the bot ask
         self._load()
         self.timetable = Timetable(paths.SCHEDULE_FILE)
+        self.temporary_file = ContentFile(paths.TEMPORARY_FILE)
         self.next_update: datetime | None = None  # set by the photo scheduler
         self.plugins = PluginManager(Path(plugins_dir), self.config)
 
@@ -247,7 +275,8 @@ class Frame:
         the plugins' ``add_action`` runs once)."""
         with self._commands_lock:
             if self._commands is None:
-                commands = Commands([*frame_commands(self), *setting_commands(self)])
+                own = _after_hold(frame_commands(self), temporary_commands(self))
+                commands = Commands([*own, *setting_commands(self)])
                 add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
                 self._commands = commands
             return self._commands
@@ -317,6 +346,9 @@ class Frame:
 
     def next_update_text(self, now: datetime | None = None) -> str:
         now = now or _now()
+        content = self.temporary
+        if content is not None and content.active(now):
+            return SHOWING.format(content.kind.label, _clock(content.until, now))
         held = self.timetable.held(now)
         return next_update_text(self.next_update, now, held=held)
 
@@ -332,9 +364,61 @@ class Frame:
         self.on_trigger(Wake.CHECK)
 
     def release(self) -> None:
-        """End the hold: a photo whose time has passed changes right away."""
-        self.timetable.release(_now())
+        """End the hold and the temporary content: a photo whose time has passed
+        changes right away."""
+        now = _now()
+        self.timetable.release(now)
+        content = self.temporary
+        if content is not None and content.active(now):
+            self.temporary_file.save(content.ended(now))
         self.on_trigger(Wake.CHECK)
+
+    # ------------------------------------------------------- temporary content
+
+    @property
+    def temporary(self) -> Content | None:
+        """The temporary content (maybe ended: the photo comes back then)."""
+        return self.temporary_file.read()
+
+    def show_temporary(self, content: Content) -> None:
+        """Show ``content`` instead of the photo until its end; the scheduled photo
+        changes wait meanwhile (see :mod:`epiframe.temporary.model`)."""
+        self.temporary_file.save(content)
+        self.on_trigger(Trigger.TEMPORARY)
+
+    def extend_temporary(self, owner: str, until: datetime) -> bool:
+        """Show the temporary content of ``owner`` (a plugin folder) until
+        ``until`` instead, without drawing it again; return whether it is still
+        shown (else: another content or none, or it ended, e.g. resumed)."""
+        content = self.temporary
+        now = _now()
+        if content is None or content.owner != owner or not content.active(now):
+            return False
+        self.temporary_file.save(replace(content, until=until))
+        return True
+
+    def end_temporary(self) -> None:
+        """Forget the temporary content (the photo is shown, or comes now)."""
+        self.temporary_file.remove()
+
+    def temporary_picture(self) -> Path | None:
+        """The picture of the temporary content, if it is made."""
+        path = picture_file(self.path("photo_convert_filename"))
+        return path if path.is_file() else None
+
+    def shown_file(self, now: datetime | None = None) -> Path | None:
+        """What the display shows: the picture of the temporary content while it
+        lasts, otherwise the converted photo."""
+        content = self.temporary
+        picture = self.temporary_picture()
+        if content is not None and content.active(now or _now()) and picture:
+            return picture
+        return self.current_file()
+
+    def clean_photo(self) -> bool:
+        """Whether the clean converted photo is there (the overlays can be put on
+        it again)."""
+        return clean_file(self.path("photo_convert_filename")).is_file()
 
     def next_photo(self) -> None:
         self._trigger(Trigger.NEXT_PHOTO)
@@ -342,6 +426,11 @@ class Frame:
     def redisplay(self) -> None:
         """Convert and show the downloaded photo again (e.g. a new one uploaded)."""
         self._trigger(Trigger.REDISPLAY)
+
+    def overlays(self) -> None:
+        """Put the overlays on the photo again (a plugin's picture changed); the
+        photo, its display time and the next change stay."""
+        self.on_trigger(Trigger.OVERLAYS)
 
     def calibrate(self) -> None:
         """Show the pattern of the safe area (safe_margin_* settings) until the

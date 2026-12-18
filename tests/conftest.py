@@ -9,6 +9,8 @@ from epiframe.config import paths
 from tests.helpers.helpers import remove_file
 from tests.helpers.plugins import ORDER_FILE
 
+pytest_plugins = ["pytester"]  # tests of epiframe.plugins.testing
+
 
 @pytest.fixture(scope="module")
 def requests_mocker():
@@ -39,10 +41,17 @@ def display_files(display_folder, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def service_files(tmp_path, monkeypatch):
-    """The last photo change, the marker, the unclean stop record, the release check of the service in
+    """The last photo change, the temporary content, the marker, the unclean stop record, the release check of the service in
     the test folder (not ``misc/``), and its published status (no folder: not
     written)."""
     monkeypatch.setattr(paths, "SCHEDULE_FILE", str(tmp_path / "schedule.json"))
+    monkeypatch.setattr(paths, "TEMPORARY_FILE", str(tmp_path / "temporary.json"))
+    monkeypatch.setattr(
+        paths, "PLUGIN_PROBLEMS_FILE", str(tmp_path / "plugin_problems.json")
+    )
+    monkeypatch.setattr(
+        paths, "PLUGIN_CATALOG_FILE", str(tmp_path / "plugin_catalog.json")
+    )
     monkeypatch.setattr(paths, "SERVICE_MARKER_FILE", str(tmp_path / "service.running"))
     monkeypatch.setattr(paths, "UNCLEAN_FILE", str(tmp_path / "unclean.json"))
     monkeypatch.setattr(paths, "RELEASE_FILE", str(tmp_path / "release.json"))

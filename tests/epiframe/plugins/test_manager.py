@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 from epiframe.photos.model import Photo
-from epiframe.plugins.manager import PluginManager
+from epiframe.plugins import manager as manager_module
+from epiframe.plugins.manager import PluginManager, needs_newer
+from epiframe.plugins.network import SecretFilter
+from epiframe.version import UNKNOWN_VERSION
 from tests.epiframe.plugins.conftest import DEFAULT_CONFIG, GlobalConfig, WritePlugin
 
 
@@ -38,6 +41,7 @@ def test_discovery_in_name_order(plugins_dir: Path, write_plugin: WritePlugin) -
         f"{plugins_dir.name}.{f}" for f in ("alpha", "beta", "gamma")
     ]
     assert plugins.plugins[0].logger.name == "epiframe.plugins.alpha"
+    assert any(isinstance(f, SecretFilter) for f in plugins.plugins[0].logger.filters)
     assert plugins.plugins[0].path == plugins_dir / "alpha"
 
 
@@ -100,17 +104,78 @@ def test_broken_plugins_are_skipped(
         "failing", source="from epiframe.plugins.base import Plugin\n"
     )  # no name
     write_plugin("bad-name")
+    write_plugin("clone_ePiframe.github")
 
     plugins = manager(plugins_dir)
 
     assert [plugin.folder for plugin in plugins.plugins] == ["good"]
     for folder in ("syntax", "old_api", "no_class", "wrong_class", "failing"):
-        assert f"Error loading plugin {folder!r}, skipped" in caplog.text
+        assert f"Plugin {folder!r} not loaded: " in caplog.text
     assert "must subclass epiframe.plugins.base.Plugin" in caplog.text
     assert (
-        "'bad-name' skipped: the name must be a valid Python identifier" in caplog.text
+        "'bad-name' not loaded: the name must be a valid Python identifier"
+        in caplog.text
     )
     assert "rename it to 'bad_name'" in caplog.text
+    assert "rename it to 'clone_ePiframe'" in caplog.text
+    assert set(plugins.not_loaded) == {
+        "syntax",
+        "old_api",
+        "no_class",
+        "wrong_class",
+        "failing",
+        "bad-name",
+        "clone_ePiframe.github",
+    }
+    assert "TypeError" in plugins.not_loaded["wrong_class"]
+
+
+NEWER = """
+from epiframe.plugins.base import Plugin as Base
+
+
+class Plugin(Base):
+    name = "Newer"
+    requires = "{requires}"
+"""
+
+
+@pytest.mark.parametrize(
+    ("version", "loaded"), [("2.3.1", False), ("2.4.0", True), ("2.4.0a1", True)]
+)
+def test_a_plugin_for_a_newer_epiframe_isnt_loaded(
+    plugins_dir: Path,
+    write_plugin: WritePlugin,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    loaded: bool,
+) -> None:
+    monkeypatch.setattr(manager_module, "__version__", version)
+    write_plugin("newer", source=NEWER.format(requires="2.4"))
+
+    plugins = manager(plugins_dir)
+
+    assert bool(plugins.plugins) is loaded
+    reason = plugins.not_loaded.get("newer", "")
+    assert reason == ("" if loaded else needs_newer("2.4", "2.3.1"))
+    assert reason.endswith("" if loaded else "this is v2.3.1: update ePiframe")
+
+
+@pytest.mark.parametrize(
+    ("requires", "version", "reason"),
+    [
+        ("", "2.3.1", ""),
+        ("2.4", "2.4.0", ""),
+        ("2", "2.3.1", ""),
+        ("2.4", "2.10.0", ""),
+        ("2.4.1", "2.4.0", "it needs ePiframe 2.4.1 or newer, this is v2.4.0"),
+        ("3.0", "2.10.0", "it needs ePiframe 3.0 or newer"),
+        ("9.9", UNKNOWN_VERSION, ""),  # a development build
+        ("soon", "2.4.0", "requires = 'soon' is not a version like '2.4'"),
+    ],
+)
+def test_needs_newer(requires: str, version: str, reason: str) -> None:
+    assert needs_newer(requires, version).startswith(reason)
 
 
 def test_enabled_and_hooks(plugins_dir: Path, write_plugin: WritePlugin) -> None:
@@ -193,3 +258,18 @@ def test_logging_name(
     plugin.logger.info("hello")
 
     assert caplog.records[-1].name == "epiframe.plugins.talker"
+
+
+def test_waiting_changes(plugins_dir: Path, write_plugin: WritePlugin) -> None:
+    for folder in ("alpha", "beta"):
+        write_plugin(folder)
+    plugins = manager(plugins_dir)
+    nothing = plugins.waiting()
+
+    plugins.mark_changed("alpha")  # updated by the installer
+    write_plugin("gamma")  # copied by hand
+    (plugins_dir / "beta" / "_plugin.py").unlink()  # deleted by hand
+
+    assert nothing == []
+    assert plugins.waiting() == ["alpha", "beta", "gamma"]
+    assert [plugin.folder for plugin in plugins.plugins] == ["alpha", "beta"]

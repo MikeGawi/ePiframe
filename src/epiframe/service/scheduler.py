@@ -13,9 +13,18 @@ the bot or the API come from other threads; they only wake the scheduler, so the
 photo changes are always run by its thread, one at a time (1.x ran them in the
 caller's thread). A request that comes while a photo change runs waits for it and
 runs right after it (1.x stopped the running one; several requests count as one).
+The overlays again (:attr:`~epiframe.service.frame.Trigger.OVERLAYS`, a plugin's
+picture changed) never replace a photo change, nor move the next one; they are put
+on the photo only within the working hours (a photo change puts them on anyway).
 
 Care for the display (:class:`~epiframe.service.frame.Care`) runs in the same
 thread, so it never meets a photo change; it doesn't move the next one.
+
+Temporary content (:mod:`epiframe.temporary.model`: a message, an image from an
+address) is shown at once (out of the working hours only if triggers are
+allowed); the scheduled photo changes and the overlays wait while it lasts. At
+its end the same photo comes back with fresh overlays, or the next one when its
+time has passed meanwhile. A photo asked for ends it at once.
 """
 
 import threading
@@ -26,6 +35,7 @@ from datetime import datetime, timedelta
 from epiframe.core.logs import get_logger
 from epiframe.service.frame import Care, Frame, Request, Trigger, Wake, timestamp_text
 from epiframe.service.published import publish
+from epiframe.temporary.model import Content
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
 CHECK = 60  # seconds between the checks, also until the next try after an error
@@ -40,6 +50,10 @@ RESUMED = PREFIX + "The photo on the display stays until its time"
 NEXT = PREFIX + "Next update scheduled at {}"
 ON_HOLD = PREFIX + "The photo is on hold until it is resumed"
 NO_NEXT = PREFIX + "No next update scheduled (check start_times and change_times)"
+OVERLAYS = PREFIX + "Putting the overlays on the photo again"
+TEMPORARY = PREFIX + "Showing the {} until {}"
+TEMPORARY_ENDED = PREFIX + "The {} has ended"
+TEMPORARY_OFF_HOURS = PREFIX + "The {} isn't shown: off hours (allow_triggers is off)"
 
 log = get_logger("service")
 
@@ -88,13 +102,13 @@ class PhotoScheduler:
     def trigger(self, trigger: Request) -> None:
         """Change the photo, care for the display or check the timetable now (the
         frame's ``on_trigger``)."""
-        if trigger is not Wake.CHECK:
+        if trigger not in (Wake.CHECK, Trigger.OVERLAYS):
             log.info(TRIGGERED)
         with self._wake:
             if isinstance(trigger, Wake):
                 self._check = True
             elif isinstance(trigger, Trigger):
-                self._trigger = trigger
+                self._trigger = _stronger(self._trigger, trigger)
             elif self._care is not Care.STORAGE:  # nothing replaces a power off
                 self._care = trigger
             self._wake.notify()
@@ -130,7 +144,9 @@ class PhotoScheduler:
         """Seconds until the next check (``None``: only a trigger wakes it up)."""
         if not self.scheduled:
             return None
-        following = self.frame.next_update
+        content = self.frame.temporary
+        # the scheduled change waits for the end of the temporary content
+        following = content.until if content else self.frame.next_update
         if following is None:
             return CHECK
         seconds = (following - (now or _now())).total_seconds()
@@ -193,10 +209,106 @@ class PhotoScheduler:
         self.frame.refresh()
         now = now or _now()
         self.announce(now)
+        if not self.temporary(trigger, now):
+            self.photo_task(trigger, now)
+
+    def photo_task(self, trigger: Trigger | None, now: datetime) -> None:
+        """Change the photo or put the overlays on it, if it is time to."""
+        overlays = trigger is Trigger.OVERLAYS
+        photo = None if overlays else trigger
         if self.frame.working(now):
-            self.work(trigger or self.due(now))
+            self.work_with(photo or self.due(now), overlays=overlays)
         else:
-            self.rest(trigger)
+            self.rest(photo)
+
+    # ------------------------------------------------------ temporary content
+
+    def temporary(self, trigger: Trigger | None, now: datetime) -> bool:
+        """Show the temporary content asked for, or keep or end the one on the
+        display; return whether the turn is over. A photo asked for ends it
+        and goes on."""
+        if trigger is Trigger.TEMPORARY:
+            self.show_temporary(now)
+            return True
+        content = self.frame.temporary
+        if content is None:
+            return False
+        if trigger not in (None, Trigger.OVERLAYS):
+            self.frame.end_temporary()
+            return False
+        self.temporary_turn(content, now)
+        return True
+
+    def show_temporary(self, now: datetime) -> None:
+        """Show the temporary content (the photo and its time stay)."""
+        content = self.frame.temporary
+        if content is None or not self.may_show(content, now):
+            return
+        until = content.until.strftime("%Y-%m-%d %H:%M")
+        log.info(TEMPORARY.format(content.kind, until))
+        self._show_again = self._asleep = False
+        self.frame.power_display(True)
+        if not self.start_refresh(Trigger.TEMPORARY.arguments):
+            self.frame.end_temporary()  # the photo stays on the display
+
+    def may_show(self, content: Content, now: datetime) -> bool:
+        """Whether ``content`` is shown now: not when it has ended, nor in the
+        off hours without triggers (then it is forgotten). In the off hours
+        the screen stays on until its end."""
+        if not content.active(now):
+            return False
+        if self.frame.working(now):
+            return True
+        if not self.frame.triggers_enabled:
+            log.info(TEMPORARY_OFF_HOURS.format(content.kind))
+            self.frame.end_temporary()
+            return False
+        self._lit_until = time.monotonic() + (content.until - now).total_seconds()
+        return True
+
+    def temporary_turn(self, content: Content, now: datetime) -> None:
+        """Keep the content while it lasts; at its end the photo again."""
+        if content.active(now):
+            self.keep_temporary(now)
+            return
+        log.info(TEMPORARY_ENDED.format(content.kind))
+        self.frame.end_temporary()
+        self.after_temporary(now)
+
+    def keep_temporary(self, now: datetime) -> None:
+        """The screen is on within the working hours, or for the content asked
+        for in the off hours."""
+        if self.frame.working(now):
+            self.wake()
+        elif time.monotonic() >= self._lit_until:
+            self.sleep()
+
+    def after_temporary(self, now: datetime) -> None:
+        """The next photo when its time has passed, otherwise the same one."""
+        if self.frame.working(now) and self.due(now):
+            self.change(Trigger.NEXT_PHOTO)
+        else:
+            self.restore()
+
+    def restore(self) -> None:
+        """The photo again after the temporary content, with fresh overlays when
+        its clean conversion is there; its time stays."""
+        if self.frame.clean_photo() and self.start_refresh(Trigger.OVERLAYS.arguments):
+            return
+        self.take_care(Care.SHOW)
+
+    # ---------------------------------------------------------------- photos
+
+    def work_with(self, photo: Trigger | None, *, overlays: bool) -> None:
+        """Within the working hours: a photo change puts the overlays on too."""
+        self.work(photo)
+        if overlays and photo is None:
+            self.overlays()
+
+    def overlays(self) -> None:
+        """Put the overlays on the photo again; the next change stays."""
+        log.info(OVERLAYS)
+        self.start_refresh(Trigger.OVERLAYS.arguments)
 
     def due(self, now: datetime) -> Trigger | None:
         """The photo change the schedule wants now."""
@@ -260,3 +372,10 @@ class PhotoScheduler:
         when = self.frame.next_update
         never = ON_HOLD if self.frame.held else NO_NEXT
         log.info(NEXT.format(timestamp_text(when)) if when else never)
+
+
+def _stronger(waiting: Trigger | None, new: Trigger) -> Trigger:
+    """The request to keep of two: the overlays never replace a photo change."""
+    if new is Trigger.OVERLAYS and waiting is not None:
+        return waiting
+    return new

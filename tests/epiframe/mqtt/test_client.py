@@ -1,5 +1,6 @@
 import json
 import logging
+import socket
 import ssl
 import threading
 from pathlib import Path
@@ -110,6 +111,15 @@ def test_makes_its_client(make_mqtt_frame: MakeFrame) -> None:
     assert client.client.on_message == client.on_message
 
 
+@pytest.fixture
+def resolved(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The name of the broker can be found."""
+    getaddrinfo = MagicMock(return_value=[])
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    return getaddrinfo
+
+
+@pytest.mark.usefixtures("resolved")
 def test_problems_are_logged_once(
     make_client: MakeClient, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -136,6 +146,29 @@ def test_problems_are_logged_once(
         " (trying again)",
         "Home Assistant: connected to broker:1883",
     ]
+
+
+def test_a_broker_name_that_cant_be_found(
+    make_client: MakeClient, resolved: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    resolved.side_effect = socket.gaierror(socket.EAI_NONAME, "Name not known")
+    client = make_client()
+
+    client.on_connect_fail(None, None)
+    client.on_connect_fail(None, None)
+    resolved.side_effect = None  # found again, the broker is down
+    client.on_connect_fail(None, None)
+
+    resolved.assert_called_with("broker", 1883, type=socket.SOCK_STREAM)
+    assert caplog.messages == [
+        "Home Assistant: can't find broker, use the IP address of the broker in"
+        " mqtt_host (trying again)",
+        "Home Assistant: can't connect to broker:1883 (trying again)",
+    ]
+
+
+def test_an_ip_address_is_always_found() -> None:
+    assert client_module.found("127.0.0.1", 1883)
 
 
 # ------------------------------------------------------------------- what it sends
@@ -320,9 +353,9 @@ def test_long_argument_is_cut(make_client: MakeClient) -> None:
         argument=client.commands["longer"].argument,
     )
 
-    run_command(client, "longer", b"1\n2 " + b"3" * 200)
+    run_command(client, "longer", b"1\n2 " + b"3" * 2100)
 
-    run.assert_called_once_with("1 2 " + "3" * 96)
+    run.assert_called_once_with("1 2 " + "3" * 1996)
 
 
 def test_error_of_a_command(

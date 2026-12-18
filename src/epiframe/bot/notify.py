@@ -7,7 +7,9 @@ The service reports what goes wrong to :class:`Notifier`:
   next photo is shown, the next indexing works); an incident that starts again
   within :data:`REPEAT_LIMIT` of the last message of its kind is not announced
   until that hour has passed, so a flapping problem doesn't flood the chat;
-- an event, e.g. an unclean stop of the last run: one message.
+- an event, e.g. an unclean stop of the last run: one message;
+- a problem of a plugin (:mod:`epiframe.plugins.problems`): one message once it
+  has lasted the time the plugin chose (an hour by default), one when it ends.
 
 The messages are sent by :meth:`Notifier.flush`, which the internet connection
 check of the service calls every minute while the frame is online: a message
@@ -33,6 +35,7 @@ from telebot.apihelper import ApiTelegramException
 
 from epiframe.bot.telegram import allowed_chats, hide_token
 from epiframe.core.logs import get_logger
+from epiframe.plugins.problems import PluginState, ProblemStore
 
 REPEAT_LIMIT = 60 * 60  # seconds between two problem messages of a kind
 TIME_FORMAT = "%H:%M"
@@ -82,6 +85,7 @@ class Frame(Protocol):
 
 
 Send = Callable[[str, int, str], None]  # (token, chat id, text)
+PluginProblems = Callable[[], dict[str, PluginState]]  # by plugin folder
 
 
 def send_message(token: str, chat_id: int, text: str) -> None:
@@ -132,11 +136,14 @@ class Notifier:
         send: Send = send_message,
         clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
         host: str | None = None,
+        plugin_problems: PluginProblems | None = None,
     ) -> None:
         self.frame = frame
         self.send = send
         self.clock = clock
         self.host = socket.gethostname() if host is None else host
+        self.plugin_problems = plugin_problems or ProblemStore().problems
+        self._plugins: dict[str, str] = {}  # announced: plugin folder -> name
         self._lock = threading.Lock()
         self._incidents: dict[Kind, Incident] = {}
         self._notes: list[str] = []  # waiting texts: events, resolutions
@@ -163,9 +170,13 @@ class Notifier:
                 self._notes.append(f"{RESOLVED_MARK} {incident.resolution_text()}")
 
     def problems(self) -> dict[str, str]:
-        """The incidents going on: the problem, with its reason."""
+        """The incidents going on and the problems of the plugins: the problem,
+        with its reason."""
         with self._lock:
-            return {i.kind.problem: i.detail for i in self._incidents.values()}
+            found = {i.kind.problem: i.detail for i in self._incidents.values()}
+        for state in self.plugin_problems().values():
+            found[f"plugin {state.name}"] = state.problem
+        return found
 
     def event(self, text: str) -> None:
         """Something to tell once."""
@@ -193,6 +204,7 @@ class Notifier:
     def clear(self) -> None:
         with self._lock:
             self._notes.clear()
+            self._plugins.clear()
             for incident in self._incidents.values():
                 incident.announced = False
 
@@ -205,7 +217,35 @@ class Notifier:
                     incident.announced = True
                     self._last_message[incident.kind] = now
                     lines.append(f"{PROBLEM_MARK} {incident.problem_text()}")
-            return lines
+        return lines + self.plugin_lines(now)
+
+    def plugin_lines(self, now: datetime) -> list[str]:
+        """The ended problems of the plugins announced before and the problems
+        due to be announced (marked so)."""
+        states = self.plugin_problems()
+        return self._ended_plugins(states) + self._due_plugins(states, now)
+
+    def _ended_plugins(self, states: dict[str, PluginState]) -> list[str]:
+        ended = [folder for folder in self._plugins if folder not in states]
+        return [
+            f"{RESOLVED_MARK} plugin {self._plugins.pop(folder)} works again"
+            for folder in ended
+        ]
+
+    def _due_plugins(self, states: dict[str, PluginState], now: datetime) -> list[str]:
+        return [
+            f"{PROBLEM_MARK} plugin {state.name}: {state.problem}"
+            for folder, state in states.items()
+            if self._announced(folder, state, now)
+        ]
+
+    def _announced(self, folder: str, state: PluginState, now: datetime) -> bool:
+        """Whether the problem of the plugin in ``folder`` is to be announced now
+        (then it is marked so)."""
+        if folder in self._plugins or not state.due(now):
+            return False
+        self._plugins[folder] = state.name
+        return True
 
     def due(self, kind: Kind, now: datetime) -> bool:
         last = self._last_message.get(kind)

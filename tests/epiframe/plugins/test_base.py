@@ -1,6 +1,6 @@
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,6 +15,7 @@ from epiframe.plugins.base import (
     PluginConfig,
     PluginContext,
 )
+from epiframe.plugins.problems import ProblemStore
 from tests.epiframe.plugins.conftest import DEFAULT_CONFIG, GlobalConfig
 
 
@@ -77,6 +78,10 @@ def test_default_hooks_do_nothing(folder: Path, tmp_path: Path) -> None:
     assert plugin.add_website(None) == []  # type: ignore[arg-type]
     assert plugin.add_action(None) == []  # type: ignore[arg-type]
     plugin.service_thread(None, threading.Event())  # type: ignore[arg-type]
+    assert list(plugin.tile_sizes()) == []
+    plugin.draw_tile(None)  # type: ignore[arg-type]
+    assert plugin.schedule() is None
+    assert plugin.refresh(None) is False  # type: ignore[arg-type]
 
 
 def test_hooks_and_settings(folder: Path, tmp_path: Path) -> None:
@@ -110,6 +115,16 @@ def test_name_is_required(folder: Path) -> None:
         Nameless(context(folder))
 
 
+def test_enabling_a_service_thread_needs_a_restart(folder: Path) -> None:
+    class Worker(Minimal):
+        def service_thread(self, frame: object, stop: threading.Event) -> None:
+            stop.wait()
+
+    enabled = "is_enabled"
+    assert not Minimal(context(folder)).config.get_property(enabled).reset_needed
+    assert Worker(context(folder)).config.get_property(enabled).reset_needed
+
+
 def test_settings_must_contain_is_enabled(folder: Path) -> None:
     with pytest.raises(ConfigError, match="must contain 'is_enabled'"):
         PluginConfig(folder, [ConfigProperty("size", PropertyType.INTEGER)])
@@ -135,3 +150,26 @@ def test_legacy_entries_are_migrated(folder: Path) -> None:
 
     assert plugin.config.get("size") == "9"
     assert "old_size" not in (folder / "config.cfg").read_text()
+
+
+def test_report_problem_and_success(folder: Path) -> None:
+    plugin = Minimal(context(folder))
+
+    plugin.report_problem("The login has expired", notify_after=timedelta())
+    state = ProblemStore().problems()["my_plugin"]
+    plugin.report_success()
+
+    assert (state.name, state.problem, state.notify_after) == (
+        "Minimal",
+        "The login has expired",
+        timedelta(),
+    )
+    assert ProblemStore().problems() == {}
+    assert ProblemStore().read()["my_plugin"].success is not None
+
+
+def test_no_login_by_default(folder: Path) -> None:
+    plugin = Minimal(context(folder))
+
+    assert plugin.oauth_login() is None
+    assert not plugin.implements("oauth_login")

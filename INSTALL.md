@@ -24,6 +24,8 @@
    * [Buttons on the Frame](#buttons-on-the-frame)
    * [e-Paper Care](#e-paper-care)
    * [Plugins](#plugins)
+      * [Overlays](#overlays)
+      * [Tiles](#tiles)
    * [Update](#update)
       * [New version notice](#new-version-notice)
    * [Uninstalling](#uninstalling)
@@ -326,8 +328,12 @@ To get the needed values:
 * Create an account in [OpenWeather](https://home.openweathermap.org/users/sign_up) and sign in
 * Go to _Profile → My API Keys_ and copy the generated API key to `[Weather]->apikey`
 * Find the coordinates of the place, e.g. on [Maps.ie](https://www.maps.ie/coordinates.html), and put them in `[Weather]->lat` and `[Weather]->lon`
-* Enable `[Weather]->show_weather=1` and set the other weather stamp options (size, position and color)
+* Enable `[Weather]->show_weather=1` and set the other weather stamp options (size, position and color; position `4`
+  makes it a [tile](#tiles))
 * The weather stamp appears on the photo after the next photo change
+* `[Weather]->weather_refresh` (minutes, `0` by default) refreshes the weather stamp between the photo changes too:
+  only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)), not more often
+  than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
 
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
 
@@ -368,6 +374,8 @@ restart - Restart the ePiframe service
 reboot - Reboot the frame
 poweroff - Power off the frame
 storage - Clear the e-Paper display to white and power off (to store the frame)
+message - Show a message on the frame (# = the text; 30m, 2h or 18:00 first: its time)
+image - Show the image of an address (# = http(s) address; 2m first: its time)
 weather - Show or change the weather stamp (# = on/off)
 filter - Show or change the dates of the photos (# = from to, or off)
 interval - Show or change the time between photos (# = 30m, 2h)
@@ -403,7 +411,10 @@ With `[Telegram bot]->notify_chat_id` (comma separated chat ids) the frame tells
 
 * a failed photo change (the error icon), with the reason: the last error of the update, e.g. a Google Drive error;
 * a failed background photo indexing, e.g. a local folder that is not mounted;
-* an unclean stop of the service (a power cut, a hang or a crash).
+* an unclean stop of the service (a power cut, a hang or a crash);
+* a problem a plugin reports (e.g. a calendar that can't be read, an expired login), once it has lasted an hour (or
+  at once, when the plugin says it doesn't end by itself), and when it ends. It is shown at once in the
+  [diagnostics](#diagnostics) and in the *Problem* entity of [Home Assistant](#home-assistant).
 
 A problem gets one message when it starts and one when it is resolved (the next photo is shown, the next indexing
 works). The same problem again within an hour waits until the hour has passed. Nothing comes out of the working hours
@@ -496,17 +507,21 @@ to write in YAML.
   appears in *Settings → Devices & services → MQTT* as a device named `mqtt_name`
 * The WebUI menu links to Home Assistant at `[Home Assistant]->home_assistant_url` (default
   `http://homeassistant.local:8123`; empty: no link)
+* If a `.local` name stops working (the log says `Home Assistant: can't find homeassistant.local, ...`), use the IP
+  address of the broker in `mqtt_host` (reserve it in the DHCP settings of the router), and the same for
+  `home_assistant_url`
 
 | Entity | What it is |
 |---|---|
 | State, Next photo, Photo changed, Photos | `Idle` or `Busy`, the time of the next and of the last photo change, the number of photos in the library |
 | CPU temperature, Used memory, Load, Wi-Fi signal | Read once a minute; the load is the 1-minute load average, the Wi-Fi signal in dBm (*unknown* without Wi-Fi) |
 | Internet | On while the internet connection check of the frame works (checked every minute); the frame stays in Home Assistant while only the internet is down |
-| Problem | On while the photo change or the background indexing fails; its attributes say what failed and why. Off again after the next good one |
+| Problem | On while the photo change or the background indexing fails or a plugin reports a problem; its attributes say what failed and why. Off again after the next good one |
 | Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. It doesn't install: [update](#update) on the frame |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
+| Message | A text: what is set is shown on the frame for `message_minutes` (`30m Dinner is ready`: for 30 minutes), see [Message on the frame](#message-on-the-frame) (`control`) |
 | Clean Display | A button, only for an e-Paper display (`control`) |
 | Display | A switch, only for an HDMI display (`control`) |
 | Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
@@ -612,14 +627,72 @@ ePiframe has three things for it. They don't apply to an HDMI display.
 
 ePiframe supports plugins that anybody can write: new photo sources, photo processing, API endpoints, buttons and pages in the WebUI, background threads. See [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin) for the documentation, a tutorial, examples and the list of available plugins.
 
-To install a plugin:
+To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin); search the list and filter it by type,
+external services, installed or not (plugins for a newer ePiframe: *Other versions*). It downloads the plugin from GitHub
+into the plugins folder (*Update* gets its newest version and keeps its settings and data, *Remove* deletes its folder);
+then restart the ePiframe service with *Restart now* on the *Plugins* pages (they list the changes waiting for it, also
+plugin folders copied or deleted by hand; the page reloads when the service is back, the photo stays) and set the plugin
+up on the *Plugins* page. A plugin with a
+`requirements.txt` still needs its Python packages (step 2 below: the page says so). Plugins of other authors than
+MikeGawi are marked: their code isn't checked by ePiframe and runs with the rights of the service. A plugin kept with
+git (a `.git` folder) is left to git.
+
+To install a plugin by hand:
 1. Copy (or `git clone`) its folder into the plugins folder: `~/ePiframe/plugins` (DEB package: `/var/lib/epiframe/plugins`, as the `epiframe` user: `sudo -u epiframe git clone ...`). The folder name may contain letters, digits and `_` only.
 2. If it has a `requirements.txt`, install its Python packages: `sudo ~/ePiframe/install.sh --plugins` (DEB package: `sudo dpkg-reconfigure epiframe`). Never use `sudo pip3 install`: ePiframe doesn't see the system Python packages.
 3. [Restart](#service-control) the ePiframe service and set the plugin up on the *Plugins* page of the WebUI (or in its `config.cfg`).
 
 **_NOTE_** - ePiframe 2.0 uses the Plugin API v2: plugins written for ePiframe 1.x must be updated (a plugin that can't be loaded is skipped with an error in the log, the frame keeps working).
 
+**_NOTE_** - A plugin can need a newer ePiframe (e.g. 2.4 for the [tiles](#tiles)): the *ePiframe* column of the plugin
+list says which. An older ePiframe doesn't load it and says why in the log and on the *Plugins* page: update ePiframe.
+
 **_NOTE_** - Plugins that change the photo can overlap each other (e.g. a frame drawn over the information on the photo). Their execution order is kept in `plugins/order.cfg` and can be changed on the *Plugins* page of the WebUI (*Execution order*).
+
+### Overlays
+
+What plugins draw on the converted photo (e.g. a calendar or a clock) and the weather stamp are overlays: ePiframe
+keeps the converted photo without them (`clean_` + `photo_convert_filename`) and puts them on a copy of it. A plugin
+with a schedule gets new data at its times (e.g. every hour, at midnight, at sunset) and when its picture changed,
+only the overlays are put on the photo again: about a second instead of a whole conversion, and the photo and the
+time of the next photo change stay. The changes of all plugins are shown together and only within the working hours.
+They wait until `[Display]->overlay_interval` minutes (15 by default; on e-Paper every refresh makes the panel flash)
+have passed since the last refresh of the display; when the next photo change comes within 2 minutes, it shows them.
+`overlay_interval=1` shows them almost at once (e.g. on HDMI). With `overlay_interval=0` the display is refreshed only
+at the photo changes: they show the new data of the plugins.
+
+On a black and white Waveshare panel with the partial refresh (see the status icons in [Service control](#service-control)) a small change
+of the overlays gets a partial refresh: when the box around the changed pixels is at most
+`[Display]->max_partial_area` percent of the panel (30 by default). On `epd7in5_V2` only that box flashes, other
+panels refresh the whole frame without the flashing of a full refresh. A larger change, a color or 4-gray panel and
+`max_partial_area=0` get the full refresh. The partial refreshes of the overlays count to
+`[Display]->max_partial_refreshes` together with those of the status icons: then a full refresh clears the ghosting.
+Panels whose partial refresh needs the full one to prepare it use it only without `fast_refresh` or with the status
+icons on.
+
+### Tiles
+
+Plugins that support it (and the weather stamp) draw a **tile** in a grid on the photo, like the widgets of a phone's
+home screen. The grid has cells of `[Display]->tile_cell` pixels (empty: about a fifth of the longer side, e.g. 160 at
+800x480: 5x3 cells), lies inside the [safe margins](#safe-margins) and is aligned to whole bytes of the panel. A tile is
+`small` (1 cell), `wide` (2x1), `large` (2x2) or a `strip` along an edge (a whole column or row): the photo is then
+fitted into the rest of the display, e.g. a calendar beside the photo
+([calendar_ePiframe](https://github.com/MikeGawi/calendar_ePiframe): the next events of Google Calendars). Each
+plugin draws what fits the size it got and offers only the sizes it can draw.
+
+Set them on *Plugins → Tiles* in the WebUI: the size and the place of each tile (or *no tile*); *Preview* shows the
+current photo with the tiles of the form and the grid, *Save* checks that no two tiles share a cell and puts them on the
+frame (a new or moved strip converts the photo again). The layout is kept in `tiles.cfg` in the plugins folder; a tile
+of a plugin that is turned off stays there and comes back with it.
+
+The weather stamp becomes a tile with `[Weather]->position=4` (small: the icon above the temperature; wide: side by
+side, both as big as the tile allows); `0`-`3` keep it in a corner as before.
+
+All tiles have one look, `[Display]->tile_theme`: `light` (a white card), `dark` (a black card) or `clear` (no card,
+white text outlined in black, right on the photo); a tile can have its own theme on the *Tiles* page. The colors follow
+the display: what stands out (today, a count) is red on a red or a color e-Paper, yellow on a yellow one, gray on a
+4-gray one, and the tiles use only colors the display has (they are not dithered). Names of days and months (e.g. in a
+calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt` or `cs`.
 
 ## Update
 
@@ -639,11 +712,11 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md of that release,
-* in the status bar of the WebUI (*Update: v2.3.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
+* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md on the documentation site,
+* in the status bar of the WebUI (*Update: v2.5.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package) and the link to the update steps,
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
-* once in the log of the service (`ePiframe v2.3.0 is available: ...`).
+* once in the log of the service (`ePiframe v2.5.0 is available: ...`).
 
 Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
 
@@ -717,6 +790,32 @@ Times out of the [working hours](#working-hours) are skipped; there must be at l
 * After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
 * *Next update* in the status bar says *on hold*
 
+### Message on the frame
+
+A message or a picture can be shown on the frame for a time instead of the photo: "Dinner is ready", "Dentist at
+18:00", or who rings at the door. The scheduled photo changes wait meanwhile; then the same photo comes back (with
+fresh tiles), or the next one when its time has passed.
+
+* **A message:** *Show Message* on the *Tools* page of the WebUI, `/message Dinner is ready` in the Telegram bot
+  (`/message 30m ...`, `/message 2h ...`, `/message 18:00 ...`: for that time, as for `/hold`), `show_message` in the
+  [API](#api) (also with the layout), the *Message* text in [Home Assistant](#home-assistant). Up to 200 characters
+  with the letters of all European languages; emoji and symbols are left out. `[Display]->message_layout`: `screen`
+  (big text on the whole display without the tiles, default) or `strip` (a strip at the bottom of the photo,
+  `[Display]->message_strip_rows` rows of the grid of tiles high (1); the tiles above it stay), in the look of the tiles
+  (`tile_theme`). It stays for `[Display]->message_minutes` (60) when no time is given.
+* **An image from an address:** `/image http://...` in the bot (`/image 2m http://...`: for 2 minutes), `show_image` in
+  the API: a JPEG, PNG, GIF, WebP or BMP image of an `http` or `https` address (at most 10 MB, downloaded within 15
+  seconds) converted like a photo (with the tiles and the weather), for `[Display]->image_minutes` (5) when no time is
+  given. E.g. a doorbell camera
+  snapshot from Home Assistant: see [ePiframe API](docs/API.md#home-assistant).
+* `/resume` (*Resume*, the *Hold Photo* switch off) or `/next` ends it earlier. *Next update* in the status bar says
+  e.g. *Message until 18:00*. A restart of the service goes on with it.
+* Out of the [working hours](#working-hours) it is shown only with `allow_triggers=1`, otherwise it is refused.
+* On e-Paper each message is a refresh of the panel; a message in a strip often goes away with a partial refresh
+  (see [Overlays](#overlays)).
+* The address of an image may be in the home network (e.g. Home Assistant): only users and keys with the `control`
+  level can ask for it.
+
 ### Working hours
 
 The photo changes only within the working hours of the day: from `start_times` to `stop_times` (`[Display]` section), one value for each day from Monday to Sunday. Out of them an e-Paper display keeps its photo and an HDMI screen goes off (`control_display_power`). `allow_triggers` decides whether *Next Photo* and the other requests work then.
@@ -758,7 +857,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.
@@ -880,7 +979,7 @@ If the problem still occurs, please [report a bug](https://github.com/MikeGawi/e
 | Photos | ImageMagick runs; the local folder exists, can be read and has files; every Google Drive folder can be read with the key (without counting the photos) |
 | Network | the internet connection (the address the service checks); the Wi-Fi is connected, the router answers and the signal is good (a warning below -70 dBm, a problem below -80 dBm); [Wi-Fi power saving](#wi-fi-power-saving) is off |
 | System | free space on the disk of the databases (a warning below 1 GiB, a problem below 100 MiB); the clock is synchronised (NTP); no under-voltage or throttling since the system start (`vcgencmd get_throttled`); the CPU temperature (a warning from 70°C, a problem from 80°C); the [hardware watchdog](#hardware-watchdog) is on |
-| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)); the installed version is the newest ([New version notice](#new-version-notice), skipped with `check_new_version=0`) |
+| Service | the ePiframe service runs and has the systemd watchdog (a service unit of ePiframe 2.1 or newer); no [unclean stop](#unclean-stops) in the last 7 days; the WebUI asks for a login ([WebUI Users](#webui-users)); the installed version is the newest ([New version notice](#new-version-notice), skipped with `check_new_version=0`); no plugin reports a problem (a warning with the problem, since when and the last success) |
 
 `epiframe doctor` ends with exit code 1 when it finds a problem (warnings don't count), 0 otherwise. The Internet and Google Drive checks wait for the network: the checks take a few seconds, longer when the frame is offline.
 

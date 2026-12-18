@@ -25,6 +25,8 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (photo changes meanwhile use the photos indexed so far); the job has no time
   limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
   and resumes (local folder) or starts over (Drive) later;
+- the refresh of the plugins with a schedule and of the weather stamp, which puts
+  the changed overlays on the photo (:mod:`epiframe.service.overlays`);
 - the service threads of the plugins (``Plugin.service_thread``);
 - the systemd watchdog (:mod:`epiframe.service.watchdog`, when the unit asks
   for it): it tells systemd that the service is alive only while :meth:`Service.health`
@@ -84,10 +86,12 @@ from epiframe.display.process import (
 )
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.problems import ProblemStore
 from epiframe.service import unclean
 from epiframe.service.cleaning import NightlyCleaning
-from epiframe.service.frame import Care, Frame, Request
+from epiframe.service.frame import Care, Frame, Request, Trigger
 from epiframe.service.health import Health
+from epiframe.service.overlays import OverlayRefresh
 from epiframe.service.published import publish
 from epiframe.service.recovery import NetworkRecovery, RecoverySettings
 from epiframe.service.refresh import OUTPUT_WAIT, STOP_GRACE, Refresher
@@ -226,8 +230,12 @@ class Service:
         with self.frame.changing():
             self.publish(busy=True)
             try:
-                self.icons(on=(Icon.BUSY,))
-                return self.updated(self.refresher.run(arguments, interval))
+                overlays = tuple(arguments) == Trigger.OVERLAYS.arguments
+                temporary = tuple(arguments) == Trigger.TEMPORARY.arguments
+                if not overlays:  # ~1 s, no icon
+                    self.icons(on=(Icon.BUSY,))
+                code = self.refresher.run(arguments, interval)
+                return self.updated(code, overlays=overlays, temporary=temporary)
             finally:
                 self.update_deadline = None
                 self.publish()
@@ -255,7 +263,7 @@ class Service:
         return True
 
     def care(self, care: Care) -> None:
-        photo = self.frame.current_file()
+        photo = self.frame.shown_file()
         if care is Care.CLEAN:
             self.display.clean(photo)
         elif care is Care.STORAGE:
@@ -263,29 +271,39 @@ class Service:
         elif photo is not None:
             self.display.show(photo)
 
-    def updated(self, code: int | None) -> bool:
-        """Show the photo prepared by the update that ended with exit ``code``;
-        return whether it is shown."""
+    def updated(
+        self, code: int | None, *, overlays: bool = False, temporary: bool = False
+    ) -> bool:
+        """Show the photo prepared by the update that ended with exit ``code``
+        (``overlays``: only its overlays changed; ``temporary``: the picture of
+        the temporary content instead); return whether it is shown."""
         if code != 0:
             self.failed(
                 self.refresher.problem
             )  # not started, failed or stopped (logged)
             return False
-        photo = self.frame.current_file()
+        photo = self._prepared(temporary=temporary)
         if photo is None:
             log.error("Error sending photo to display: no converted photo!")
             self.failed("no converted photo")
             return False
         started = time.monotonic()
         try:
-            self.display.show(photo)  # ends the busy icon and the error
+            # ends the busy icon and the error
+            self.display.show(photo, overlays=overlays)
         except Exception as error:  # a vendor driver must not end the service
             log.error(f"Error sending photo to display: {error}")
             self.failed(f"the display: {error}")
             return False
+        # the temporary content logs no times: not a photo change
         self.measured(time.monotonic() - started)
         self.notifier.resolved(Kind.PHOTO)
         return True
+
+    def _prepared(self, *, temporary: bool) -> Path | None:
+        if temporary:
+            return self.frame.temporary_picture()
+        return self.frame.current_file()
 
     def measured(self, display: float) -> None:
         """Keep the times of the finished photo change, with the seconds of the
@@ -317,6 +335,7 @@ class Service:
     def start(self) -> None:
         log.info(STARTED)
         self.check_last_stop()
+        ProblemStore().keep({plugin.folder for plugin in self.frame.plugins.enabled()})
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
@@ -326,6 +345,7 @@ class Service:
             self._spawn(
                 "cleaning", lambda: self._repeat(cleaning.check, "nightly cleaning")
             )
+            self._spawn("overlays", OverlayRefresh(self.frame, self.stopping).run)
         self._spawn("network", self.watch_network)
         self._spawn("releases", self.watch_releases)
         for plugin in self.frame.plugins.with_hook("service_thread"):
@@ -609,6 +629,8 @@ class Service:
                 plugin.service_thread(self.frame, self.stopping)
             except Exception as error:
                 log.error(f"Service thread of plugin {plugin.name} failed: {error!r}")
+                problem = f"Its service thread failed: {error!r}"
+                ProblemStore().report(plugin, problem, by_core=True)
 
         return target
 

@@ -1,16 +1,20 @@
 """Commands working on single photo files: ``test-convert``, ``test-display``,
-``redisplay``, ``convert`` and ``prepare --calibrate``."""
+``redisplay``, ``convert``, ``prepare --calibrate``, ``prepare --overlays`` and
+``prepare --temporary``."""
 
 import shutil
 import tempfile
 from pathlib import Path
 
+from epiframe.config import paths
 from epiframe.display.calibration import calibration_image, save_calibration
 from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
 from epiframe.processing.orientation import Orientation, SafeMargins
+from epiframe.temporary.message import message_picture
+from epiframe.temporary.model import ContentFile, Kind, Layout, picture_file
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Originals
-from epiframe.update.pipeline import Pipeline
+from epiframe.update.pipeline import Pipeline, clean_file
 from epiframe.update.times import Step, StepTimes
 
 CONVERTED_SUFFIX = ".bmp"
@@ -47,6 +51,45 @@ class FileCommands:
             raise UpdateError(f"No file: {pattern}!")
         return newest
 
+    def overlays(self) -> None:
+        """Put the overlays on the clean converted photo again (the picture of a
+        plugin changed): no new conversion."""
+        clean = self.pipeline.clean
+        if not clean.is_file():  # a calibration pattern, convert=0
+            raise UpdateError(f"No converted photo to put the overlays on: {clean}!")
+        self.pipeline.compose(clean, self.pipeline.target, None)
+
+    def temporary(self) -> None:
+        """Make the picture of the temporary content (a message on the whole
+        screen on the clean converted photo, a strip on the photo with its
+        overlays, an image of a user converted like a photo with the overlays,
+        a picture of a plugin converted for the whole display); the service
+        shows it."""
+        content = ContentFile(paths.TEMPORARY_FILE).read()
+        if content is None:
+            raise UpdateError("No temporary content to show!")
+        target = picture_file(self.pipeline.target)
+        if content.kind is Kind.IMAGE:
+            self._image(existing(Path(content.image)), target, content.owner)
+            return
+        clean = self.pipeline.clean
+        # the strip keeps the overlays: on the photo with them
+        on_overlays = content.layout is Layout.STRIP or not clean.is_file()
+        base = existing(self.pipeline.target) if on_overlays else clean
+        message_picture(
+            base, target, content.text, content.layout, self.pipeline.config
+        )
+
+    def _image(self, image: Path, target: Path, owner: str) -> None:
+        """The image of the temporary content as ``target``: a plugin's picture
+        fills the display, a user's image gets the tiles and the weather as a
+        photo (its clean conversion isn't kept: the overlays wait meanwhile)."""
+        if owner:
+            self.pipeline.convert_plain(image, target)
+            return
+        self.pipeline.convert(image, target, None, thumbnails=False)
+        clean_file(target).unlink(missing_ok=True)
+
     def test_display(self, file: Path | None = None) -> None:
         """Show ``file`` (default: the converted photo) on the display."""
         self.pipeline.show(existing(file or self.pipeline.target))
@@ -58,8 +101,10 @@ class FileCommands:
 
     def calibrate(self) -> None:
         """Make the pattern of the display safe area the converted photo (and its
-        thumbnail); the service shows it, the next photo change replaces it."""
+        thumbnail); the service shows it, the next photo change replaces it (no
+        overlays are put on it)."""
         config = self.pipeline.config
+        self.pipeline.clean.unlink(missing_ok=True)
         size = (config.getint("image_width"), config.getint("image_height"))
         try:
             image = calibration_image(
@@ -88,5 +133,7 @@ class FileCommands:
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory, source.name)
             shutil.copyfile(source, copy)
-            self.pipeline.convert(copy, target, None, thumbnails=False)
+            converted = Path(directory, target.name)  # its clean photo stays there
+            self.pipeline.convert(copy, converted, None, thumbnails=False)
+            shutil.move(converted, target)
         return target

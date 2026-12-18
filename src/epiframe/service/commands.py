@@ -81,6 +81,7 @@ class Argument:
     question: str  # asked when it is missing, e.g. "How many times longer?"
     # (value, label) pairs to choose from in the WebUI (none: a number)
     choices: tuple[tuple[str, str], ...] = ()
+    text: bool = False  # a text field in the WebUI (not a number)
 
 
 @dataclass(frozen=True)

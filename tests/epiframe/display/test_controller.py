@@ -24,6 +24,7 @@ from epiframe.display.controller import (
     DisplayController,
     DisplayState,
     StateFile,
+    changed_area,
     display_lock,
 )
 from epiframe.display.factory import create_display
@@ -46,6 +47,8 @@ class Config:
             "icons_position": "1",
             "icons_size": "16",
             "max_partial_refreshes": "3",
+            "epaper_color": "BW",
+            "max_partial_area": "0",
             "image_width": "120",
             "image_height": "60",
             "horizontal": "1",
@@ -621,6 +624,185 @@ def test_failed_partial_refresh(
     partial_display.show.assert_called_once()
     partial_display.show_partial.assert_not_called()
     assert StateFile(state_file).read().partial_refreshes == 0
+
+
+# ------------------------------------------------------------- the overlays
+
+OVERLAYS = {"max_partial_area": "30"}
+
+
+def with_overlay(photo: Path, box: tuple[int, int, int, int]) -> Path:
+    """A copy of ``photo`` with a black ``box`` (a changed overlay)."""
+    path = photo.with_name("overlays.bmp")
+    with Image.open(photo) as image:
+        changed = image.copy()
+    changed.paste(0, box)
+    changed.save(path)
+    return path
+
+
+SMALL = (8, 8, 32, 24)  # 5 % of the panel
+LARGE = (0, 0, 100, 40)  # 56 %
+
+
+def test_overlays_with_partial_refresh(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    controller = make_controller(**OVERLAYS)
+    controller.show(photo)
+    shown = state_file.with_name(SHOWN_FILE)
+    assert image_of(shown) == image_of(photo)  # kept without the icons too
+    seen: list[tuple[list[int], list[int]]] = []
+    partial_display.show_partial.side_effect = lambda new, old: seen.append(
+        (image_of(new), image_of(old))
+    )
+    changed = with_overlay(photo, SMALL)
+
+    controller.show(changed, overlays=True)
+
+    assert seen == [(image_of(changed), image_of(photo))]
+    partial_display.show.assert_called_once_with(photo)  # the first photo only
+    assert image_of(shown) == image_of(changed)
+    assert not state_file.with_name(FRAME_FILE).exists()
+    state = StateFile(state_file).read()
+    assert state.partial_refreshes == state.partial_total == 1
+    assert "The overlays changed 5 % of the panel: partial refresh" in caplog.messages
+
+
+def test_large_change_of_the_overlays_gets_a_full_refresh(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    controller = make_controller(**OVERLAYS)
+    controller.show(photo)
+    changed = with_overlay(photo, LARGE)
+
+    controller.show(changed, overlays=True)
+
+    partial_display.show_partial.assert_not_called()
+    partial_display.show.assert_called_with(changed)
+    assert "The overlays changed 56 % of the panel: full refresh" in caplog.messages
+
+
+def test_overlays_without_a_change(
+    make_controller: MakeController, partial_display: MagicMock, photo: Path
+) -> None:
+    controller = make_controller(**OVERLAYS)
+    controller.show(photo)
+
+    controller.show(photo, overlays=True)
+
+    partial_display.show_partial.assert_not_called()
+    partial_display.show.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"max_partial_area": "0"},
+        # the partial refresh has no colors
+        {**OVERLAYS, "epaper_color": "BW+Red"},
+        {**OVERLAYS, "display_type": "HDMI"},
+    ],
+)
+def test_overlays_with_a_full_refresh(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+    settings: dict[str, str],
+) -> None:
+    controller = make_controller(**settings)
+    controller.show(photo)
+    changed = with_overlay(photo, SMALL)
+
+    controller.show(changed, overlays=True)
+
+    partial_display.show_partial.assert_not_called()
+    partial_display.show.assert_called_with(changed)
+    assert not state_file.with_name(SHOWN_FILE).exists()
+
+
+def test_overlays_on_a_display_without_partial_refresh(
+    make_controller: MakeController,
+    display: MagicMock,
+    photo: Path,
+    state_file: Path,
+) -> None:
+    controller = make_controller(**OVERLAYS)
+    controller.show(photo)
+    changed = with_overlay(photo, SMALL)
+
+    controller.show(changed, overlays=True)
+
+    display.show_partial.assert_not_called()
+    display.show.assert_called_with(changed)
+    assert not state_file.with_name(SHOWN_FILE).exists()
+
+
+def test_overlays_before_any_photo(
+    make_controller: MakeController, partial_display: MagicMock, photo: Path
+) -> None:
+    make_controller(**OVERLAYS).show(photo, overlays=True)
+
+    partial_display.show_partial.assert_not_called()
+    partial_display.show.assert_called_once_with(photo)
+
+
+def test_overlays_with_icons(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+) -> None:
+    controller = make_controller(**OVERLAYS, **ICONS_ON)
+    controller.show(photo)
+    controller.change_icons(on=[Icon.OFFLINE, Icon.ERROR])
+    changed = with_overlay(photo, SMALL)
+    seen: list[list[int]] = []
+    partial_display.show_partial.side_effect = lambda new, old: seen.append(
+        image_of(new)
+    )
+
+    controller.show(changed, overlays=True)
+
+    # the update didn't fail: no error icon
+    assert seen[-1] == expected(changed, {Icon.OFFLINE})
+    assert image_of(state_file.with_name(SHOWN_FILE)) == seen[-1]
+    assert image_of(state_file.with_name(FRAME_FILE)) == image_of(changed)
+    state = StateFile(state_file).read()
+    assert state.icons == state.shown == {Icon.OFFLINE}
+    assert state.partial_refreshes == 2  # shared with the icons
+
+
+def test_overlays_count_to_max_partial_refreshes(
+    make_controller: MakeController,
+    partial_display: MagicMock,
+    photo: Path,
+    state_file: Path,
+) -> None:
+    controller = make_controller(**OVERLAYS, max_partial_refreshes="1")
+    controller.show(photo)
+    changed = with_overlay(photo, SMALL)
+
+    controller.show(changed, overlays=True)
+    controller.show(photo, overlays=True)
+
+    partial_display.show_partial.assert_called_once()
+    # the full refresh shows the kept image
+    assert partial_display.show.call_count == 2
+    assert StateFile(state_file).read().partial_refreshes == 0
+    assert image_of(state_file.with_name(SHOWN_FILE)) == image_of(photo)
+
+
+def test_changed_area_of_another_size(photo: Path) -> None:
+    assert changed_area(Image.new("1", (60, 120), 1), photo) == 100.0
 
 
 # ---------------------------------------------------- cleaning and the counters
