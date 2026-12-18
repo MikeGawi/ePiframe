@@ -12,6 +12,12 @@ from epiframe import fonts
 from epiframe.processing.orientation import Orientation, Position, SafeMargins
 from epiframe.weather.openweather import Units, Weather, WeatherError
 
+# the font files of ePiframe 2.0-2.3 under their old names: plugins import them
+# (e.g. cryptocurrency_ePiframe: TEXT_FONT); the fonts are in epiframe.fonts now
+FONTS = fonts.FOLDER
+WEATHER_FONT = fonts.WEATHER_ICONS
+TEXT_FONT = fonts.REGULAR
+
 MARGIN = 10
 SPACE = 5  # between the icon and the temperature
 STROKE_WIDTH = 2

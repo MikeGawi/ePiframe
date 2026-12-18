@@ -256,3 +256,17 @@ def test_stamp_skips_an_area_that_is_too_small(tmp_path: Path) -> None:
     )
     draw_stamp(path, Weather(21, "01d"), "metric", settings)
     assert path.read_bytes() == before
+
+
+def test_font_names_of_older_versions() -> None:
+    """Plugins written for ePiframe 2.0-2.3 import them."""
+    from epiframe import fonts  # noqa: PLC0415
+    from epiframe.weather.stamp import FONTS, TEXT_FONT, WEATHER_FONT  # noqa: PLC0415
+
+    assert (FONTS, TEXT_FONT, WEATHER_FONT) == (
+        fonts.FOLDER,
+        fonts.REGULAR,
+        fonts.WEATHER_ICONS,
+    )
+    assert TEXT_FONT.is_file()
+    assert WEATHER_FONT.is_file()

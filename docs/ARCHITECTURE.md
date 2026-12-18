@@ -224,6 +224,10 @@ Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
 * `network.py`: sessions with time limits and retries, `get_json` / `fetch_json` with `DataCache` (ETag, the last
   data offline), `redact` and `SecretFilter` (on the loggers of the plugins and urllib3).
 * `google.py`: the service account key of Google Drive shared with the plugins, an OAuth client file recognized.
+* `testing.py`: the pytest plugin for the tests of plugins (`pytest_plugins = ["epiframe.plugins.testing"]`): the
+  plugin repository bound as its package (`epiframe_plugin` in `pyproject.toml`), `make_plugin`, `make_photo`,
+  `make_tile`, `global_config`, the problems file of the test, `check_plugin` (the generic checks). The plugins run it
+  in the shared workflow of `ePiframe_plugin` (`plugin-ci.yml`).
 * `oauth.py`: the OAuth 2 login with PKCE by a pasted address (no server on the frame), the tokens in
   `oauth_token.json` of the plugin folder (mode 600), refreshed when they expire.
 

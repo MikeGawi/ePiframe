@@ -9,6 +9,8 @@ from epiframe.config import paths
 from tests.helpers.helpers import remove_file
 from tests.helpers.plugins import ORDER_FILE
 
+pytest_plugins = ["pytester"]  # tests of epiframe.plugins.testing
+
 
 @pytest.fixture(scope="module")
 def requests_mocker():

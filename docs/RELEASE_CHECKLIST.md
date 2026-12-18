@@ -230,3 +230,6 @@ HDMI:
       documentation of this release)
 - [ ] The plugin repositories (`ePiframe_plugin` and the example plugins) are released together when the Plugin
       API changed (their `master` matches this release)
+- [ ] The plugin workflows (`.github/workflows/plugin.yml` of the template and the plugins) check against the
+      released ePiframe: `epiframe-ref` back to `master` (it is the branch of the release while it is developed, e.g.
+      `v2.4`); their badges are green after the change
