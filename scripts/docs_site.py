@@ -13,9 +13,9 @@ GitHub and Zensical (Python-Markdown) read differently, and runs
   only by 4);
 - the hand-made tables of contents (``<!--ts-->`` … ``<!--te-->``, with their
   heading) are dropped: every page of the site shows its own;
-- HTML blocks (``<div>``) get the ``markdown`` attribute: GitHub reads the
-  Markdown inside them (e.g. the centered table of the README), Python-Markdown
-  only with it (``md_in_html``).
+- HTML blocks (``<div>``, ``<details>``) get the ``markdown`` attribute: GitHub
+  reads the Markdown inside them (e.g. the earlier releases of the README),
+  Python-Markdown only with it (``md_in_html``).
 
 The docs workflow runs it for every pull request and publishes the site from
 master::
@@ -60,8 +60,8 @@ TOC = re.compile(
     r"(?:^#+ Table of Contents\n+)?^<!--ts-->$.*?^<!--te-->\n", re.M | re.S
 )
 INDENT = 4  # spaces per list level for Python-Markdown
-# an opening <div ...> tag without the markdown attribute
-HTML_BLOCK = re.compile(r"^(<div\b(?![^>]*\bmarkdown\b)[^>]*)>", re.M)
+# an opening <div ...> or <details ...> tag without the markdown attribute
+HTML_BLOCK = re.compile(r"^(<(?:div|details)\b(?![^>]*\bmarkdown\b)[^>]*)>", re.M)
 
 
 def site_link(target: str, source: str) -> str:
@@ -169,7 +169,7 @@ def indent_lists(text: str) -> str:
 
 
 def markdown_in_html(text: str) -> str:
-    """``text`` with the Markdown inside its ``<div>`` blocks read on the site."""
+    """``text`` with the Markdown inside its HTML blocks read on the site."""
     return HTML_BLOCK.sub(r"\1 markdown>", text)
 
 

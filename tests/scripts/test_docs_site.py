@@ -129,6 +129,7 @@ def test_indent_lists(text: str, expected: str) -> None:
         ('<div align="center">\n', '<div align="center" markdown>\n'),
         ("<div>\n", "<div markdown>\n"),
         ('<div markdown="1">\n', '<div markdown="1">\n'),  # kept
+        ("<details>\n", "<details markdown>\n"),
         ("<divider>\n", "<divider>\n"),
         ("text <div>\n", "text <div>\n"),  # inline: not a block
     ],
