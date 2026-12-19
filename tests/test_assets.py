@@ -2,7 +2,8 @@
 to any more fails here (the WebUI and the docs would carry it for nothing).
 
 A file counts as used when its name appears in the files that can refer to it
-(templates, Python code, the CSS and JS of ``static/``, the Markdown docs).
+(templates, Python code, the CSS and JS of ``static/``, the Markdown docs and
+the configuration of the docs site).
 Licence texts that come with vendored files are kept without a reference.
 """
 
@@ -47,7 +48,13 @@ def web_references() -> str:
 
 
 def doc_references() -> str:
-    return text_of([*REPOSITORY.glob("*.md"), *(REPOSITORY / "docs").rglob("*.md")])
+    return text_of(
+        [
+            *REPOSITORY.glob("*.md"),
+            *(REPOSITORY / "docs").rglob("*.md"),
+            REPOSITORY / "zensical.toml",  # the docs site
+        ]
+    )
 
 
 def test_static_files_are_used() -> None:

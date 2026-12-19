@@ -1,0 +1,4 @@
+/* The logo of the docs site (header, menu, README) follows the theme of the
+   site, also when it is switched by hand: white in the dark theme. */
+[data-md-color-scheme="default"] img[src$="assets/logo.png"] { content: url("logo.png"); }
+[data-md-color-scheme="slate"] img[src$="assets/logo.png"] { content: url("logo-dark.png"); }
