@@ -13,6 +13,7 @@ repo_name = "MikeGawi/ePiframe"
 copyright = "ePiframe is licensed under the GPL-3.0"
 docs_dir = "build/docs"
 site_dir = "build/site"
+extra_css = ["assets/docs-site.css"]
 nav = [
   { "Home" = "index.md" },
   { "Documentation" = "install.md" },
@@ -26,7 +27,7 @@ nav = [
 [project.theme]
 language = "en"
 logo = "assets/logo.png"
-favicon = "assets/logo.png"
+favicon = "assets/docs-favicon.svg"  # black or white, as the theme of the browser
 features = [
   "content.code.copy",
   "navigation.footer",
