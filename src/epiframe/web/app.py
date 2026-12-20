@@ -26,6 +26,7 @@ from epiframe.version import VERSION
 from epiframe.web import (
     auth,
     csrf,
+    display_page,
     fragments,
     installer_page,
     oauth_page,
@@ -122,6 +123,7 @@ class WebUI:
         pages.register(self.app)
         fragments.register(self.app)
         tiles_page.register(self.app)
+        display_page.register(self.app)
         oauth_page.register(self.app)
         installer_page.register(self.app)
         self._drive_setup()

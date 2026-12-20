@@ -12,6 +12,7 @@ from epiframe.core import system
 from epiframe.diagnostics import frame
 from epiframe.diagnostics.frame import (
     CONFIG_HINT,
+    DISPLAY_HINT,
     DRIVE_HINT,
     FBI_HINT,
     I2C_HINT,
@@ -19,6 +20,7 @@ from epiframe.diagnostics.frame import (
     SPI_HINT,
     configuration,
     display_driver,
+    display_settings,
     driver_file,
     google_drive,
     i2c,
@@ -64,6 +66,33 @@ def test_configuration_error(
 
 
 # --------------------------------------------------------------------- display
+
+
+def test_display_settings(config: ConfigManager) -> None:
+    label = '7.5" V2, black and white, 800x480 (epd7in5_V2)'
+    assert display_settings(config) == ok(label)
+
+
+def test_display_settings_do_not_fit(config: ConfigManager) -> None:
+    config.set("image_width", "640")
+    config.set("epaper_color", "BW+Red")
+
+    assert display_settings(config) == warning(
+        "image_width and image_height are 640x480, not 800x480;"
+        " epaper_color is BW+Red, not BW or Other or 4 grays",
+        DISPLAY_HINT,
+    )
+
+
+def test_display_settings_not_compared(config: ConfigManager) -> None:
+    config.set("display", "epd3in7")
+    message = "epd3in7 isn't in the list of displays: not compared"
+    assert display_settings(config) == skipped(message)
+    config.set("display", "epd7in5_V2")
+    config.set("image_width", "wide")  # the check of the configuration says it
+    assert display_settings(config) == skipped("No valid size: not compared")
+    config.set("display_type", "HDMI")
+    assert display_settings(config) == skipped("Compared for e-Paper displays only")
 
 
 @pytest.fixture

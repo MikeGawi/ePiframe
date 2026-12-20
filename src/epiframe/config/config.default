@@ -138,7 +138,8 @@ check_new_version=1
 # Default: SPI
 display_type=SPI
 
-# Maker of the e-Paper display: Waveshare or Pimoroni.
+# Maker of the e-Paper display: Waveshare or Pimoroni. The WebUI sets this entry, the
+# colors, the module name and the size together: Settings -> Display -> Choose the display.
 # Default: Waveshare
 epaper_type=Waveshare
 

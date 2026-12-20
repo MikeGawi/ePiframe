@@ -197,21 +197,23 @@ def update(
         photo_update.run()
 
 
+# the flags of ``prepare`` that make another picture than the next photo
+INSTEAD: dict[str, Callable[[FileCommands], None]] = {
+    "again": lambda commands: commands.test_convert(),
+    "calibrate": lambda commands: commands.calibrate(),
+    "pattern": lambda commands: commands.test_pattern(),
+    "overlays": lambda commands: commands.overlays(),
+    "temporary": lambda commands: commands.temporary(),
+}
+
+
 def prepare(
     arguments: argparse.Namespace, config: ConfigManager, plugins: PluginManager
 ) -> None:
     """The photo change of the service, without showing the photo."""
-    if arguments.again:
-        FileCommands(pipeline(config, plugins)).test_convert()
-        return
-    if arguments.calibrate:
-        FileCommands(pipeline(config, plugins)).calibrate()
-        return
-    if arguments.overlays:
-        FileCommands(pipeline(config, plugins)).overlays()
-        return
-    if arguments.temporary:
-        FileCommands(pipeline(config, plugins)).temporary()
+    instead = next((name for name in INSTEAD if getattr(arguments, name)), None)
+    if instead:
+        INSTEAD[instead](FileCommands(pipeline(config, plugins)))
         return
     # run by the service: its background indexing does the full scans
     deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
@@ -293,6 +295,11 @@ def _frame_parsers(
         action="store_true",
         help="make the pattern of the display safe area (safe_margin_* settings) "
         "instead",
+    )
+    instead.add_argument(
+        "--pattern",
+        action="store_true",
+        help="make the test pattern of the display (its size and colors) instead",
     )
     instead.add_argument(
         "--overlays",

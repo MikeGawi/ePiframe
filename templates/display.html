@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Choose the display{% endblock %}
+
+{% block content %}
+<div class="choose-display container py-4">
+	<p><a href="{{ url_for('settings', section='Display') }}"><i class="bi bi-arrow-left me-1"></i>Display settings</a></p>
+	<h1 class="h5">Choose the display</h1>
+	<p>One choice sets the maker, the driver, the colors and the size of an e-Paper display. Now set: <strong>{{ name }}</strong>.</p>
+	{% if problems %}
+	<div class="alert alert-warning py-2" role="status">
+		<i class="bi bi-exclamation-triangle me-1"></i>The settings don't fit the driver: {{ problems | join('; ') }}.
+	</div>
+	{% endif %}
+	{% if unsaved %}
+	<div class="alert alert-info py-2" role="status">
+		<i class="bi bi-info-circle me-1"></i>Some settings are changed but not saved: save or discard them on the
+		<a href="{{ url_for('settings_home') }}">Settings</a> page first.
+	</div>
+	{% endif %}
+	<form method="post">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		<label class="form-label" for="display">Display</label>
+		<select class="form-select" id="display" name="display" aria-describedby="display-help">
+			<option value=""{{ ' selected' if not current }}>Other: keep the settings written by hand</option>
+			{% for maker, displays in groups.items() %}
+			<optgroup label="{{ maker }}">
+				{% for model in displays %}
+				<option value="{{ model.key }}"{{ ' selected' if model == current }}>{{ model.label }}</option>
+				{% endfor %}
+			</optgroup>
+			{% endfor %}
+		</select>
+		<div class="form-text mb-3" id="display-help">The name is on the box, the version (e.g. V2) on a sticker on the
+			back of the panel. An HDMI screen or a display that isn't here: <em>Other</em>, with the entries on the
+			Display and Image pages.</div>
+		<div class="d-flex flex-wrap gap-2">
+			<button class="btn btn-primary" name="action" value="pattern"{{ ' disabled' if unsaved }}>
+				<i class="bi bi-palette me-1"></i>Save and show the test pattern
+			</button>
+			<button class="btn btn-outline-primary" name="action" value="save"{{ ' disabled' if unsaved }}>
+				<i class="bi bi-check-lg me-1"></i>Save
+			</button>
+			<button class="btn btn-outline-secondary" name="action" value="done">
+				<i class="bi bi-image me-1"></i>Done: show the photo
+			</button>
+		</div>
+		<div class="form-text">An e-Paper display needs up to a minute or two to refresh.</div>
+	</form>
+	<h2 class="h6 mt-4">Does the test pattern look right?</h2>
+	<ul>
+		<li><strong>Nothing changes, or only noise:</strong> another version of the display or a bad connection. Compare the
+			name with the sticker on the panel, and see <a href="{{ url_for('diagnostics_page') }}">Diagnostics</a>.</li>
+		<li><strong>The line doesn't run along all four edges:</strong> the size is wrong, or the frame's mount hides the
+			edges (<a href="{{ url_for('calibrate_display') }}">Calibrate display margins</a>).</li>
+		<li><strong>A bar has another color than its name:</strong> choose the variant with the colors of your display.</li>
+		<li><strong>The text is upside down or sideways:</strong> change <code>horizontal</code>, <code>turned</code> or
+			<code>rotation</code> on the <a href="{{ url_for('settings', section='Image') }}">Image</a> page.</li>
+	</ul>
+</div>
+{% endblock %}

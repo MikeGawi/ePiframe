@@ -1,13 +1,18 @@
 """Commands working on single photo files: ``test-convert``, ``test-display``,
-``redisplay``, ``convert``, ``prepare --calibrate``, ``prepare --overlays`` and
-``prepare --temporary``."""
+``redisplay``, ``convert``, ``prepare --calibrate``, ``prepare --pattern``,
+``prepare --overlays`` and ``prepare --temporary``."""
 
 import shutil
 import tempfile
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+
+from PIL import Image
 
 from epiframe.config import paths
 from epiframe.display.calibration import calibration_image, save_calibration
+from epiframe.display.pattern import Pattern, pattern_image
 from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.temporary.message import message_picture
@@ -18,6 +23,7 @@ from epiframe.update.pipeline import Pipeline, clean_file
 from epiframe.update.times import Step, StepTimes
 
 CONVERTED_SUFFIX = ".bmp"
+DrawPattern = Callable[[tuple[int, int], Orientation, SafeMargins], Image.Image]
 
 
 def existing(file: Path) -> Path:
@@ -103,15 +109,23 @@ class FileCommands:
         """Make the pattern of the display safe area the converted photo (and its
         thumbnail); the service shows it, the next photo change replaces it (no
         overlays are put on it)."""
+        try:
+            self._pattern(calibration_image)
+        except ValueError as error:
+            raise UpdateError(f"No calibration pattern: {error}") from error
+
+    def test_pattern(self) -> None:
+        """Make the test pattern of the display the converted photo, like
+        :meth:`calibrate`."""
+        self._pattern(partial(pattern_image, Pattern.from_config(self.pipeline.config)))
+
+    def _pattern(self, draw: DrawPattern) -> None:
         config = self.pipeline.config
         self.pipeline.clean.unlink(missing_ok=True)
         size = (config.getint("image_width"), config.getint("image_height"))
-        try:
-            image = calibration_image(
-                size, Orientation.from_config(config), SafeMargins.from_config(config)
-            )
-        except ValueError as error:
-            raise UpdateError(f"No calibration pattern: {error}") from error
+        image = draw(
+            size, Orientation.from_config(config), SafeMargins.from_config(config)
+        )
         save_calibration(
             image, self.pipeline.target, Path(Thumbnails.from_config(config).converted)
         )

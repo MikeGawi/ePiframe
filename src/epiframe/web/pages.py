@@ -38,6 +38,7 @@ from epiframe.web.actor import address, who
 from epiframe.web.api import ApiError, allowed, level_required, login_required
 from epiframe.web.context import context
 from epiframe.web.csrf import check_csrf, token_valid
+from epiframe.web.display_page import display_name
 from epiframe.web.endpoints import save_upload
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
@@ -219,7 +220,8 @@ def settings(section: str) -> Any:
         "settings.html",
         form=settings_form(config, names),
         drive_setup=section == DRIVE_SECTION,
-        display_calibration=section == "Display",
+        display_setup=section == "Display",
+        display=display_name(config) if section == "Display" else "",
         section=section,
         sections=config.get_sections(),
         reset_needed=reset_needed(config, names),

@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from epiframe.config import paths
+from epiframe.config.manager import ConfigManager
+
 PACKAGES = ("waveshare_epd", "inky")
 
 
@@ -148,3 +151,10 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     _forget_packages()
     yield folder
     _forget_packages()
+
+
+@pytest.fixture
+def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ConfigManager:
+    """The default configuration."""
+    monkeypatch.chdir(tmp_path)  # relative paths of the default config
+    return ConfigManager(tmp_path / "config.cfg", paths.CONFIG_FILE_DEFAULT)
