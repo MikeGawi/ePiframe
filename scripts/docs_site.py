@@ -43,6 +43,7 @@ ASSETS = "docs/assets/"
 PAGES = {
     "README.md": "index.md",
     "INSTALL.md": "install.md",
+    "docs/DISPLAYS.md": "displays.md",
     "docs/ARCHITECTURE.md": "architecture.md",
     "docs/API.md": "api.md",
     "docs/MIGRATION.md": "migration.md",

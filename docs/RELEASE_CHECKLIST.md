@@ -22,6 +22,8 @@ Release: `vX.Y.Z` · Date: · Tested by:
       buffer layouts, the partial refresh recipes and the 4-gray mode, `epdconfig` (GPIO and SPI)
     - impact on `src/epiframe/display/pimoroni.py`: new or removed modules and classes (`CLASSES`,
       `MULTICOLOR`), `set_image` / `show` / `set_border`, the palettes and the blending formula
+    - a moved pin: `uv run python scripts/displays.py check` (the CI runs it too) lists new, removed or changed
+      displays; correct `src/epiframe/display/models.py`, then `uv run python scripts/displays.py docs`
     - new Python or system packages needed by the libraries (`pyproject.toml`, `install.sh`, the DEB `Depends`)
     - the decision for each library written below: pin moved (then section 2 on a panel of that maker) or kept,
       and why
@@ -71,6 +73,9 @@ On each:
 Waveshare e-Paper (e.g. `epd7in5_V2`):
 
 - [ ] Full refresh: `epiframe test-display`, then photo changes by the service
+- [ ] *Settings → Display → Choose the display*: the display of the panel is selected, the test pattern shows the
+      line at all four edges and bars in the colors of their names (also on a vertical frame); *Done* shows the photo
+- [ ] `epiframe doctor` with another `image_width`: a warning of *Display settings*; none with the right one
 - [ ] Fast refresh (`fast_refresh=1`): fast changes, every `full_refresh_every`-th one full
 - [ ] Status icons with the partial refresh (`busy_icon`, `offline_icon`, `error_icon` = 1): the hourglass
       during a change; the crossed Wi-Fi with the network down (e.g. `sudo ip link set wlan0 down` for a few

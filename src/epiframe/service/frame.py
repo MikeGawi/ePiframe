@@ -59,6 +59,7 @@ class Trigger(Enum):
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
+    TEST_PATTERN = ("prepare", "--pattern")  # the test pattern of the display
     # the overlays again (a plugin's picture changed): the photo and its time stay
     OVERLAYS = ("prepare", "--overlays")
     # the temporary content (a message, an image): the photo and its time stay
@@ -436,6 +437,10 @@ class Frame:
         """Show the pattern of the safe area (safe_margin_* settings) until the
         next photo change."""
         self._trigger(Trigger.CALIBRATE)
+
+    def test_pattern(self) -> None:
+        """Show the test pattern of the display until the next photo change."""
+        self._trigger(Trigger.TEST_PATTERN)
 
     @property
     def epaper(self) -> bool:

@@ -335,6 +335,7 @@ def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:
         ("next_photo", Trigger.NEXT_PHOTO),
         ("redisplay", Trigger.REDISPLAY),
         ("calibrate", Trigger.CALIBRATE),
+        ("test_pattern", Trigger.TEST_PATTERN),
     ],
 )
 def test_triggers(

@@ -273,7 +273,7 @@ a template and a tutorial.
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
 | `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
-| `display/` | Drivers, the display controller and process, status icons. |
+| `display/` | Drivers, the list of supported displays (`models.py`), the display controller and process, status icons. |
 | `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
 | `bot/` | The Telegram bot and the problem notifications. |
 | `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |

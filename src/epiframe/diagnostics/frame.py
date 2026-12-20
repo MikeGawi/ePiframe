@@ -11,7 +11,7 @@ from epiframe.config.manager import ConfigManager
 from epiframe.config.property import ConfigError
 from epiframe.core import system
 from epiframe.diagnostics.model import Finding, error, ok, skipped, warning
-from epiframe.display import pimoroni, waveshare
+from epiframe.display import models, pimoroni, waveshare
 from epiframe.display.controller import DisplayState, StateFile
 from epiframe.display.options import DisplayType, EpaperType
 from epiframe.display.system import spi_enabled
@@ -19,6 +19,10 @@ from epiframe.sources.drive import DriveClient, folder_ids
 from epiframe.sources.drive_setup import KeyFileError, SetupReport, check, read_key
 
 CONFIG_HINT = "Correct it on the WebUI Settings page or in config.cfg."
+DISPLAY_HINT = (
+    "Choose the display in the WebUI (Settings > Display > Choose the display) or"
+    " see docs/DISPLAYS.md."
+)
 REINSTALL_HINT = (
     "Update ePiframe (sudo ./install.sh --update in the ePiframe folder, or the"
     " DEB package again), see INSTALL.md 'Update'."
@@ -94,6 +98,20 @@ def _driver(package: str, name: str, known: Collection[str] | None = None) -> Fi
             f"Check the display setting; if it is right: {REINSTALL_HINT}",
         )
     return ok(f"{package}.{name} ({path})")
+
+
+def display_settings(config: ConfigManager) -> Finding:
+    """Whether the size and the colors fit the display driver."""
+    if _epaper(config) is None:
+        return skipped("Compared for e-Paper displays only")
+    if not models.of_driver(config):
+        name = config.get("display")
+        return skipped(f"{name} isn't in the list of displays: not compared")
+    problems = models.mismatches(config)
+    if problems:
+        return warning("; ".join(problems), DISPLAY_HINT)
+    model = models.current(config)
+    return ok(model.label) if model else skipped("No valid size: not compared")
 
 
 def _program(path: str, name: str, hint: str) -> Finding:

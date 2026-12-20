@@ -745,6 +745,10 @@ It stops and removes the service, the `epiframe` command, the sudoers rule and t
 
 Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but now it supports Pimoroni Inky e-Paper displays and any HDMI (there are also e-Paper HDMI displays) or Composite screen.
 
+The easiest way for an e-Paper display: *Settings → Display → Choose the display* in the WebUI. One choice from the [supported displays](docs/DISPLAYS.md) sets the maker, the module, the color schema and the size together. *Save and show the test pattern* then shows on the frame a line along the edges, the name of the display and a bar of every color; *Done* shows the photo again (the next photo change does it too). The same pattern comes from `epiframe prepare --pattern` (it becomes the converted photo; show it with `epiframe test-display`). `epiframe doctor` and the *Diagnostics* page warn when the size or the colors don't fit the display module.
+
+The settings by hand:
+
 #### Waveshare
 
 * Set `display_type` to SPI and the screen width and height (`[Image]->image_width`, `image_height`)
@@ -857,7 +861,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate | --pattern | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.
