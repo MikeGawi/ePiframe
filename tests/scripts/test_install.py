@@ -887,6 +887,83 @@ def test_show_next_steps(bash: Bash) -> None:
     assert "and reboot (SPI/I2C were enabled)" in reboot
 
 
+def test_show_next_steps_of_the_web_setup(bash: Bash) -> None:
+    host = 'function hostname { echo "10.0.0.5 fe80::1 "; };'
+    steps = bash(f"{host} WEB_SETUP=1; show_next_steps").stdout
+    reboot = bash(f"{host} WEB_SETUP=1; REBOOT_NEEDED=1; show_next_steps").stdout
+    unknown = bash("function hostname { :; }; web_address").stdout
+
+    assert "2. Open http://10.0.0.5/ in a browser" in steps
+    assert "check-config" not in steps
+    assert "2. After the reboot open http://10.0.0.5/" in reboot
+    assert unknown == "http://<address of the frame>/\n"
+
+
+def test_create_config(bash: Bash, checkout: Path) -> None:
+    (checkout / "misc").mkdir()
+    default = checkout / "src" / "epiframe" / "config" / "config.default"
+    default.parent.mkdir(parents=True, exist_ok=True)
+    default.write_text("use_web=0\n")
+    script = f'{AS_USER} INSTALL_DIR={checkout}; create_config; echo "$? $NEW_CONFIG"'
+
+    assert bash(script).stdout == "0 1\n"
+    assert (checkout / "config.cfg").read_text() == "use_web=0\n"
+    marker = checkout / "misc" / "setup.pending"
+    assert marker.read_text() == ""
+    # not for a frame that has its configuration
+    marker.unlink()
+    assert bash(script).stdout == "0 0\n"
+    assert not marker.exists()
+
+
+TERMINAL = "function has_terminal { :; };"
+
+
+@pytest.mark.parametrize(
+    ("setting", "answer", "on"),
+    [
+        (f"{TERMINAL} NEW_CONFIG=1;", "y", True),
+        (f"{TERMINAL} NEW_CONFIG=1;", "", True),  # Enter
+        (f"{TERMINAL} NEW_CONFIG=1;", "n", False),
+        (f"{TERMINAL} NEW_CONFIG=1; ASSUME_YES=1;", "y", False),
+        (f"{TERMINAL} NEW_CONFIG=0;", "y", False),
+        ("NEW_CONFIG=1;", "y", False),  # the input is not a terminal
+    ],
+)
+def test_offer_web_setup(
+    bash: Bash, tmp_path: Path, setting: str, answer: str, on: bool
+) -> None:
+    config = tmp_path / "config.cfg"
+    config.write_text("# use_web=1\nuse_web=0\nweb_port=80\n")
+    config.chmod(0o600)
+
+    result = bash(
+        f'{setting} offer_web_setup {config} <<< "{answer}"; echo "$? $WEB_SETUP"'
+    )
+
+    assert result.stdout.splitlines()[-1] == f"0 {int(on)}"
+    assert config.read_text() == f"# use_web=1\nuse_web={int(on)}\nweb_port=80\n"
+    assert config.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    ("setting", "started"),
+    [("WEB_SETUP=1;", True), ("WEB_SETUP=1; REBOOT_NEEDED=1;", False), ("", False)],
+)
+def test_start_web_setup(
+    bash: Bash, tmp_path: Path, setting: str, started: bool
+) -> None:
+    calls = tmp_path / "calls"
+
+    result = bash(
+        f'function systemctl {{ echo "$*" >> {calls}; }};'
+        f" LOG={tmp_path}/log; {setting} start_web_setup"
+    )
+
+    assert result.returncode == 0
+    assert calls.exists() is started
+
+
 def test_pinned_display_libraries_are_full_commits(bash: Bash) -> None:
     commits = bash('echo "$WAVESHARE_COMMIT $INKY_COMMIT"').stdout.split()
 

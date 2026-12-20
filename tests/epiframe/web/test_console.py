@@ -7,12 +7,11 @@ import pytest
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
+from epiframe.core.network import network_address, url
 from epiframe.web.console import (
     WebTest,
     bind,
     bind_problem,
-    network_address,
-    url,
 )
 from tests.helpers.console import Answer, Console
 

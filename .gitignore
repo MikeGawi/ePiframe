@@ -131,6 +131,8 @@ dmypy.json
 /pre_origphoto.*
 /misc/users.db
 /misc/before-restore.zip
+/misc/setup.pending
+/misc/welcome.json
 /misc/secret.key
 /misc/display.lock
 /misc/display.json

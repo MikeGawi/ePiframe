@@ -24,6 +24,7 @@ from epiframe.config import paths
 from epiframe.config.base import ConfigBase
 from epiframe.config.property import ConfigError
 from epiframe.core.audit import audit
+from epiframe.core.first_setup import FirstSetup
 from epiframe.core.releases import deb_installed, install_url
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
@@ -97,6 +98,8 @@ def logout() -> Any:
 
 @login_required
 def index() -> Any:
+    if FirstSetup().pending and allowed(Level.ADMIN):  # a new frame
+        return redirect(url_for("setup"))
     return render_template("index.html", version=VERSION)
 
 

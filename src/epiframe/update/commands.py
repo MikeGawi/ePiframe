@@ -1,6 +1,6 @@
 """Commands working on single photo files: ``test-convert``, ``test-display``,
 ``redisplay``, ``convert``, ``prepare --calibrate``, ``prepare --pattern``,
-``prepare --overlays`` and ``prepare --temporary``."""
+``prepare --welcome``, ``prepare --overlays`` and ``prepare --temporary``."""
 
 import shutil
 import tempfile
@@ -13,6 +13,7 @@ from PIL import Image
 from epiframe.config import paths
 from epiframe.display.calibration import calibration_image, save_calibration
 from epiframe.display.pattern import Pattern, pattern_image
+from epiframe.display.welcome import Welcome, welcome_image
 from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.temporary.message import message_picture
@@ -118,6 +119,11 @@ class FileCommands:
         """Make the test pattern of the display the converted photo, like
         :meth:`calibrate`."""
         self._pattern(partial(pattern_image, Pattern.from_config(self.pipeline.config)))
+
+    def welcome(self) -> None:
+        """Make the welcome screen (the address of the WebUI) the converted photo,
+        like :meth:`calibrate`."""
+        self._pattern(partial(welcome_image, Welcome.from_config(self.pipeline.config)))
 
     def _pattern(self, draw: DrawPattern) -> None:
         config = self.pipeline.config

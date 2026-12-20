@@ -12,6 +12,7 @@ from epiframe.backup.restore import Plan, Target, check, summary
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
 from epiframe.config.property import ConfigProperty, CrossCheck
+from epiframe.core.first_setup import FirstSetup
 from epiframe.plugins.catalog import Catalog
 from epiframe.users.store import Users
 from tests.epiframe.backup.conftest import (
@@ -257,6 +258,7 @@ def test_restore_on_a_new_card(
 def test_restore_over_the_same_frame(
     backup: Backup, frame: Target, before_restore: Path
 ) -> None:
+    FirstSetup().path.touch()
     (frame.plugins / "spotify" / "config.cfg").write_text("changed")
     (frame.plugins / "other").mkdir()
     (frame.plugins / "other" / "_plugin.py").touch()
@@ -275,6 +277,7 @@ def test_restore_over_the_same_frame(
     assert (frame.plugins / "spotify" / "now_playing.json").is_file()
     assert (frame.plugins / "other" / "_plugin.py").is_file()
     assert [user.username for user in Users(frame.users).all()] == ["ann"]
+    assert not FirstSetup().pending
     # undone with the backup of the state before
     undo = unpack(before_restore.read_bytes())
     restore.restore(check(undo, frame), frame, lambda: CATALOG)

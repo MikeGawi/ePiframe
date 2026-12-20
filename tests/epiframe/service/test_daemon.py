@@ -771,7 +771,7 @@ def test_run_serves_the_webui_until_stopped(
 
     assert not runner.is_alive()
     assert answer.json() == {"status": "OK"}
-    refresher.run.assert_called_once_with(("prepare",), service.frame.slide_interval)
+    refresher.run.assert_any_call(("prepare",), service.frame.slide_interval)
     refresher.stop.assert_called_once_with()  # at the stop
     assert messages(caplog)[0] == STARTED
     assert WEB_START in messages(caplog)

@@ -31,6 +31,7 @@ def write(path: Path, text: str) -> None:
 def before_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     file = tmp_path / "data" / "before-restore.zip"
     monkeypatch.setattr(paths, "BEFORE_RESTORE_FILE", str(file))
+    monkeypatch.setattr(paths, "SETUP_FILE", str(tmp_path / "setup.pending"))
     return file
 
 

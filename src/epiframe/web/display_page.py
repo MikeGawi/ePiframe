@@ -42,19 +42,21 @@ def choose_display() -> Any:
         check_csrf()
         _act(frame, request.form.get(ACTION, ""))
         return redirect(request.path)
-    config = frame.config
-    current = models.current(config)
-    return render_template(
-        "display.html",
-        groups={
+    return render_template("display.html", **choices(frame.config))
+
+
+def choices(config: ConfigBase) -> dict[str, Any]:
+    """What the pages with the list of displays show."""
+    return {
+        "groups": {
             maker: [model for model in models.MODELS if model.maker is maker]
             for maker in EpaperType
         },
-        current=current,
-        name=display_name(config),
-        problems=models.mismatches(config),
-        unsaved=config.unsaved,
-    )
+        "current": models.current(config),
+        "name": display_name(config),
+        "problems": models.mismatches(config),
+        "unsaved": config.unsaved,
+    }
 
 
 def _act(frame: Frame, action: str) -> None:
@@ -65,15 +67,19 @@ def _act(frame: Frame, action: str) -> None:
         return
     if action not in (SAVE, PATTERN):
         abort(400)
-    if not _save(frame, request.form.get("display", KEPT)):
+    if not save_display(frame, request.form.get("display", KEPT)):
         return
     if action == PATTERN:
-        audit(who(), "test pattern shown")
-        frame.test_pattern()
-        flash("The frame shows the test pattern after its refresh.", "success")
+        show_pattern(frame)
 
 
-def _save(frame: Frame, key: str) -> bool:
+def show_pattern(frame: Frame) -> None:
+    audit(who(), "test pattern shown")
+    frame.test_pattern()
+    flash("The frame shows the test pattern after its refresh.", "success")
+
+
+def save_display(frame: Frame, key: str) -> bool:
     """Save the chosen display; whether the settings are fine now."""
     config = frame.config
     if config.unsaved:
