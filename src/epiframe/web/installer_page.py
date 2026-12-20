@@ -18,7 +18,6 @@ from typing import Any
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
 from epiframe.core.audit import audit
-from epiframe.core.releases import deb_installed
 from epiframe.plugins.catalog import (
     CATALOG_SITE,
     Catalog,
@@ -33,6 +32,7 @@ from epiframe.plugins.installer import (
     InstallError,
     Result,
     installed_plugin,
+    packages_command,
 )
 from epiframe.web.actor import who
 from epiframe.web.api import level_required
@@ -44,8 +44,6 @@ from epiframe.web.forms import ACTION
 admin_required = level_required(Level.ADMIN)
 NAME = "name"  # the field with the folder name of the plugin
 RESTART = "Restart the service to load the change (Restart now)."
-DEB_PACKAGES = "sudo dpkg-reconfigure epiframe"
-PACKAGES = "sudo ./install.sh --plugins (in the ePiframe folder)"
 
 
 @dataclass(frozen=True)
@@ -92,11 +90,6 @@ def rows(catalog: Catalog, directory: Path) -> list[Row]:
 def types(catalog: Catalog) -> list[str]:
     """The types of the plugins of ``catalog`` (the type filter)."""
     return sorted({kind for entry in catalog.entries for kind in entry.types})
-
-
-def packages_command() -> str:
-    """The command that installs the Python packages of the plugins."""
-    return DEB_PACKAGES if deb_installed() else PACKAGES
 
 
 def _installed(result: Result, entry: Entry) -> None:

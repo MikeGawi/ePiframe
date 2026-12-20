@@ -513,6 +513,23 @@ def test_support_bundle(
     assert quick_checks[0].get("use_drive") == "1"
 
 
+def test_backup_and_restore(
+    frame_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = frame_folder / "before-restore.zip"
+    monkeypatch.setattr(paths, "BEFORE_RESTORE_FILE", str(before))
+    config = (frame_folder / "config.cfg").read_text()
+    assert cli.main(["backup", "my.zip", "--logins"]) == 0
+    write_config(frame_folder, slide_interval="999")
+
+    assert cli.main(["restore", "my.zip", "--check"]) == 0
+    assert (frame_folder / "config.cfg").read_text() != config
+    assert cli.main(["restore", "my.zip", "--yes"]) == 0
+    assert (frame_folder / "config.cfg").read_text() == config
+    assert before.is_file()
+    assert cli.main(["restore", "config.cfg", "--yes"]) == 1  # not a backup
+
+
 def test_panel(capsys: pytest.CaptureFixture[str], frame_folder: Path) -> None:
     StateFile(paths.DISPLAY_STATE_FILE).save(
         DisplayState(full_total=5, counted_from=1_700_000_000)
