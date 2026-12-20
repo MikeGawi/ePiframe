@@ -174,18 +174,12 @@ def temperature(config: ConfigManager) -> Finding:
     celsius = system.temperature()
     if celsius is None:
         return skipped("Unknown")
-    text = _degrees(celsius, config.get("units") == "metric")
+    text = system.degrees(celsius, metric=config.get("units") == "metric")
     if celsius >= TEMPERATURE_CRITICAL:
         return error(text, TEMPERATURE_HINT)
     if celsius >= TEMPERATURE_HIGH:
         return warning(text, TEMPERATURE_HINT)
     return ok(text)
-
-
-def _degrees(celsius: float, metric: bool) -> str:
-    if metric:
-        return f"{celsius:.1f}\N{DEGREE SIGN}C"
-    return f"{system.fahrenheit(celsius):.1f}\N{DEGREE SIGN}F"
 
 
 def hardware_watchdog(config: ConfigManager) -> Finding:

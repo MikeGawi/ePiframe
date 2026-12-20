@@ -17,6 +17,8 @@
    * [Weather Stamp](#weather-stamp)
    * [Telegram Bot](#telegram-bot)
       * [Problem Notifications](#problem-notifications)
+      * [More notifications](#more-notifications)
+      * [Webhooks](#webhooks)
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
@@ -450,6 +452,80 @@ The notifications use the bot's `token` but don't need the running bot (`use_tel
 have to be in `chat_id`: they get the messages but can't control the frame. `epiframe test-telegram` shows the id of a
 chat.
 
+### More notifications
+
+The `[Notifications]` section turns on more of them, each with its own setting (all off by default). They go to the
+same Telegram chats and to the [webhook](#webhooks):
+
+| Setting | Tells about |
+|---|---|
+| `notify_offline` | The internet connection was down for more than 10 minutes, e.g. *offline 14:02-14:40 (38 minutes)*; sent when it is back. |
+| `notify_disk` | Less than 1 GiB **and** less than 10% of the disk with the frame's data is free, and when there is space again. |
+| `notify_temperature` | The Raspberry Pi has been at 80°C (176°F) or more for 10 minutes, and when it is below 75°C (167°F) again. |
+| `notify_version` | A new ePiframe version, once (needs [`check_new_version`](#new-version-notice)). |
+| `notify_digest` | A daily summary at the set time, e.g. `20:00`: the photos shown since the last one, the next photo, the size of the library, the free disk space, the temperature and the problems. Empty: none. |
+
+Nothing comes out of the working hours here too: it waits for the wake-up, also the summary. The disk and the temperature
+are in the *Problem* entity of [Home Assistant](#home-assistant) too while their notifications are on.
+
+### Webhooks
+
+With `[Notifications]->webhook_url` every notification is also sent to that address as a `POST` request with JSON, e.g. to
+Home Assistant, Node-RED or your own script. Telegram is not needed for it. `epiframe test-webhook` sends a test
+(`event`: `test`) and shows the answer.
+
+```json
+{
+  "id": "0c6b7f0e6f1c4c8d9a3f0d4f5a8e2b71",
+  "event": "disk",
+  "state": "problem",
+  "message": "the disk is almost full: 0.8 GiB free of 14.4 GiB",
+  "detail": "0.8 GiB free of 14.4 GiB",
+  "frame": "epiframe",
+  "time": "2026-12-20T14:40:00+01:00",
+  "version": "v2.5.0"
+}
+```
+
+* `event` - `photo_change`, `indexing`, `unclean_stop`, `plugin` (`detail`: the name of the plugin), `offline`
+  (`detail`: how many minutes), `disk`, `temperature`, `new_version` (`detail`: the version), `daily_summary` and, with
+  `webhook_photo=1`, `photo_shown` (after every photo change of the display; not sent to Telegram). It is in the
+  `X-ePiframe-Event` header too
+* `state` - `problem`, `resolved` (it works again) or `info`
+* `time` - when it happened; a problem: when it started
+* `id` - different for every notification, the same when it is sent again
+
+The same rules as for Telegram apply: one notification when a problem starts and one when it ends, and nothing out of the
+working hours. An answer 2xx means received. When there is no answer (or 5xx, 408, 429) the frame tries again every
+minute; other answers (a wrong address) are only logged. Redirects are not followed.
+
+With `webhook_secret` set the requests are signed: the `X-ePiframe-Signature` header is `sha256=` and the HMAC-SHA256 of
+the body with the secret (as the webhooks of GitHub). A receiver in Python checks it so:
+
+```python
+expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+valid = hmac.compare_digest(expected, request.headers["X-ePiframe-Signature"])
+```
+
+A webhook of Home Assistant (`webhook_url=http://homeassistant.local:8123/api/webhook/<a long random id>`):
+
+```yaml
+triggers:
+  - trigger: webhook
+    webhook_id: <a long random id>
+    allowed_methods: [POST]
+    local_only: true
+conditions: "{{ trigger.json.state == 'problem' }}"
+actions:
+  - action: notify.notify
+    data:
+      title: "{{ trigger.json.frame }}"
+      message: "{{ trigger.json.message }}"
+```
+
+The address often is a secret itself (whoever knows it can use it), so the log, the support bundle and the REST API never
+show it. Home Assistant doesn't check the signature: use a long random id.
+
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 
 **_❗ IMPORTANT ❗_** - All bots are public and anybody can find them, so only the chats listed in `[Telegram bot]->chat_id` can control the frame. With an empty list nobody can (the bot only answers with the chat id); this is a change from ePiframe 1.x, where an empty list allowed everybody.
@@ -517,8 +593,9 @@ The frame can be controlled with a REST API (current photo, next photo, status, 
 
 Make the key on the *Users* (*Account*) page of the WebUI or with `epiframe users`. It is shown **once**: the frame keeps
 only its hash. A new key replaces the one before, *Revoke* leaves the user without a key, and the page shows when the key
-was used last (to about an hour). Keys made before ePiframe 2.5 keep working, but can't be shown any more. An older
-ePiframe doesn't know the hashes: after going back to one make the keys again.
+was used last (to about an hour). Keys made before ePiframe 2.5 keep working, but can't be shown any more. After going
+back to an older ePiframe the logins and levels work, but the keys don't: take the ones `epiframe users` shows there
+(*Show user API key*, it starts with `sha256$`). After the next update the first keys work again.
 
 * *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your login
 * `/api-docs/public` - the same documentation without logging in
@@ -934,6 +1011,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), make API keys, delete, etc.
 * `setup-drive [--web]` - set up the [Google Drive Source](#google-drive-source): shows the steps, stores the service account key, checks the access to the folders and saves the configuration; with `--web` the same in a browser on another computer (the key file is uploaded there; a temporary server with a one-time link printed in the console, it stops after saving or in 15 minutes)
 * `test-telegram` - test the [Telegram Bot](#telegram-bot) token and connection; the bot answers every chat that writes to it with the chat id; offers to save the token and the chat ids
+* `test-webhook` - send a test notification to the [webhook](#webhooks) and show the answer
 * `test-weather` - test the [Weather Stamp](#weather-stamp) OpenWeather API key and coordinates; offers to save them
 * `test-web` - check the [WebUI](#web-user-interface) address and port, offer to save them, then serve the WebUI until Ctrl+C
 * `service [web|telegram]` - run the [service](#service-control) in the terminal

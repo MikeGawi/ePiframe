@@ -239,6 +239,22 @@ class Frame:
         return self.config.get("notify_chat_id")
 
     @property
+    def webhook_url(self) -> str:
+        return self.config.get("webhook_url")
+
+    @property
+    def webhook_secret(self) -> str:
+        return self.config.get("webhook_secret")
+
+    @property
+    def webhook_photo(self) -> bool:
+        return self._enabled("webhook_photo")
+
+    def temperature_text(self, celsius: float) -> str:
+        """``celsius`` in the ``units`` of the settings."""
+        return system.degrees(celsius, metric=self.metric)
+
+    @property
     def interval_enabled(self) -> bool:
         return self._enabled("interval_mult")
 

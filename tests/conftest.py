@@ -54,6 +54,7 @@ def service_files(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(paths, "SERVICE_MARKER_FILE", str(tmp_path / "service.running"))
     monkeypatch.setattr(paths, "UNCLEAN_FILE", str(tmp_path / "unclean.json"))
+    monkeypatch.setattr(paths, "NOTIFY_FILE", str(tmp_path / "notify.json"))
     monkeypatch.setattr(paths, "RELEASE_FILE", str(tmp_path / "release.json"))
     monkeypatch.setattr(paths, "STATUS_FILE", str(tmp_path / "run" / "status.json"))
 

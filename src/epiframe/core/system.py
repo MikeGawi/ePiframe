@@ -199,6 +199,12 @@ def fahrenheit(celsius: float) -> float:
     return celsius * 1.8 + 32
 
 
+def degrees(celsius: float, *, metric: bool) -> str:
+    """E.g. ``48.3°C`` or ``118.9°F``."""
+    value, unit = (celsius, "C") if metric else (fahrenheit(celsius), "F")
+    return f"{value:.1f}\N{DEGREE SIGN}{unit}"
+
+
 def tool(name: str) -> str | None:
     """The path of the system tool ``name``, ``None`` if it isn't installed."""
     search = os.pathsep.join(filter(None, (os.environ.get("PATH"), SYSTEM_PATH)))

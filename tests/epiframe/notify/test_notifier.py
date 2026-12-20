@@ -1,3 +1,4 @@
+import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -6,8 +7,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from telebot.apihelper import ApiTelegramException
 
-from epiframe.bot import notify
-from epiframe.bot.notify import UNCLEAN_STOP, Incident, Kind, Notifier, heading
+from epiframe.notify import telegram, webhook
+from epiframe.notify.message import PHOTO_SHOWN, Message, State
+from epiframe.notify.notifier import UNCLEAN_STOP, Incident, Kind, Notifier, heading
 from epiframe.plugins.problems import PluginState, ProblemStore
 
 TOKEN = "123456:SECRET-token"  # noqa: S105 (fake)
@@ -18,6 +20,9 @@ class FakeFrame:
     def __init__(self) -> None:
         self.token = TOKEN
         self.notify_chat_id = "5"
+        self.webhook_url = ""
+        self.webhook_secret = ""
+        self.webhook_photo = False
         self.awake = True
 
     def working(self, now: datetime | None = None) -> bool:
@@ -140,7 +145,7 @@ def test_off_hours_collect_until_the_wake_up(
     notifier.flush()
     frame.awake = False
     notifier.resolved(Kind.PHOTO)
-    notifier.event(UNCLEAN_STOP)
+    notifier.event("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
     notifier.problem(Kind.INDEX, "the local folder is missing")
     notifier.problem(Kind.INDEX, "the local folder is missing")
     notifier.flush()
@@ -164,7 +169,7 @@ def test_off_hours_collect_until_the_wake_up(
 def test_off_without_chats_or_token(
     notifier: Notifier, frame: FakeFrame, sent: list[tuple[str, int, str]]
 ) -> None:
-    notifier.event(UNCLEAN_STOP)
+    notifier.event("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
     notifier.problem(Kind.PHOTO, "x")
     frame.notify_chat_id = ""
     notifier.flush()
@@ -183,7 +188,7 @@ def test_several_chats(
     notifier: Notifier, frame: FakeFrame, sent: list[tuple[str, int, str]]
 ) -> None:
     frame.notify_chat_id = "7, -3"
-    notifier.event("x")
+    notifier.event("test", "x")
     notifier.flush()
 
     assert [chat for _token, chat, _text in sent] == [-3, 7]
@@ -218,7 +223,7 @@ def test_refused_chat_is_dropped(
     send = MagicMock(side_effect=[refused, None])
     frame.notify_chat_id = "1,2"
     notifier = Notifier(frame, send, clock, host="frame")
-    notifier.event("x")
+    notifier.event("test", "x")
 
     notifier.flush()
     notifier.flush()
@@ -234,7 +239,7 @@ def test_failed_everywhere_but_refused_somewhere(
     send = MagicMock(side_effect=[refused, OSError("offline"), refused, None])
     frame.notify_chat_id = "1,2"
     notifier = Notifier(frame, send, clock, host="frame")
-    notifier.event("x")
+    notifier.event("test", "x")
 
     notifier.flush()  # chat 1 refused, chat 2 offline: again later
     notifier.flush()
@@ -259,13 +264,14 @@ def test_defaults(frame: FakeFrame) -> None:
         notifier = Notifier(frame)
 
     assert notifier.host == "pi"
-    assert notifier.send is notify.send_message
+    assert notifier.channels[0].send is telegram.send_message
+    assert notifier.channels[1].send is webhook.post
     assert notifier.clock().tzinfo is not None
 
 
 def test_send_message() -> None:
     with patch("telebot.TeleBot") as bot:
-        notify.send_message(TOKEN, 5, "hello")
+        telegram.send_message(TOKEN, 5, "hello")
 
     bot.assert_called_once_with(TOKEN, threaded=False)
     bot.return_value.send_message.assert_called_once_with(5, "hello")
@@ -345,3 +351,126 @@ def test_plugin_problems_from_the_store(frame: FakeFrame) -> None:
 class PluginRef:
     folder: str = "calendar"
     name: str = "Calendar"
+
+
+# -------------------------------------------------------------------- the webhook
+
+
+@pytest.fixture
+def posted() -> list[dict[str, str]]:
+    return []
+
+
+@pytest.fixture
+def hooked(
+    frame: FakeFrame,
+    clock: Clock,
+    sent: list[tuple[str, int, str]],
+    posted: list[dict[str, str]],
+) -> Notifier:
+    """A notifier with the webhook too."""
+
+    def post(url: str, data: bytes, headers: object) -> int:
+        posted.append(json.loads(data))
+        return 200
+
+    frame.webhook_url = "http://ha.local/hook"
+    notifier = Notifier(frame, lambda *args: sent.append(args), clock, host="frame")
+    notifier.channels[1].send = post
+    return notifier
+
+
+def events(posted: list[dict[str, str]]) -> list[tuple[str, str, str]]:
+    return [(item["event"], item["state"], item["detail"]) for item in posted]
+
+
+def test_both_channels_get_the_messages(
+    hooked: Notifier,
+    sent: list[tuple[str, int, str]],
+    posted: list[dict[str, str]],
+) -> None:
+    hooked.problem(Kind.DISK, "0.5 GiB free")
+    hooked.event("offline", "x", detail="12")
+    hooked.flush()
+    hooked.resolved(Kind.DISK)
+    hooked.flush()
+
+    assert len(sent) == 2  # one message with both, then the resolution
+    assert "\N{INFORMATION SOURCE}\N{VARIATION SELECTOR-16} x" in sent[0][2]
+    assert events(posted) == [
+        ("offline", "info", "12"),
+        ("disk", "problem", "0.5 GiB free"),
+        ("disk", "resolved", ""),
+    ]
+    assert posted[1]["message"] == "the disk is almost full: 0.5 GiB free"
+
+
+def test_webhook_without_telegram(
+    hooked: Notifier,
+    frame: FakeFrame,
+    sent: list[tuple[str, int, str]],
+    posted: list[dict[str, str]],
+) -> None:
+    frame.notify_chat_id = ""
+    hooked.event("a", "a")
+    hooked.flush()
+    frame.notify_chat_id = "5"
+    hooked.flush()
+
+    assert (len(posted), sent) == (1, [])
+
+
+def test_photo_shown_only_for_the_webhook(
+    hooked: Notifier,
+    frame: FakeFrame,
+    sent: list[tuple[str, int, str]],
+    posted: list[dict[str, str]],
+) -> None:
+    hooked.photo_shown()  # webhook_photo is off
+    frame.webhook_photo = True
+    hooked.photo_shown()
+    hooked.flush()
+    frame.webhook_url = ""
+    hooked.photo_shown()
+    hooked.flush()
+
+    assert events(posted) == [(PHOTO_SHOWN, "info", "")]
+    assert sent == []
+
+
+def test_dropped_incident(notifier: Notifier, sent: list[tuple[str, int, str]]) -> None:
+    notifier.problem(Kind.HEAT, "81 C")
+    notifier.flush()
+    notifier.drop(Kind.HEAT)
+    notifier.drop(Kind.HEAT)
+    notifier.flush()
+
+    assert len(sent) == 1  # nobody is told that it is fine again
+    assert notifier.problems() == {}
+
+
+def test_plugin_events(
+    hooked: Notifier, clock: Clock, posted: list[dict[str, str]]
+) -> None:
+    states = PluginProblems()
+    hooked.plugin_problems = states
+    states.states["cal"] = PluginState("Calendar", "x", MORNING, timedelta())
+    hooked.flush()
+    states.states.clear()
+    hooked.flush()
+
+    assert events(posted) == [
+        ("plugin", "problem", "Calendar"),
+        ("plugin", "resolved", "Calendar"),
+    ]
+
+
+def test_telegram_keeps_the_newest_lines(frame: FakeFrame) -> None:
+    send = MagicMock(side_effect=OSError("offline"))
+    channel = telegram.TelegramChannel(frame, send)
+
+    for number in range(telegram.MAX_WAITING + 5):
+        channel.deliver([Message("x", State.INFO, f"n{number}", MORNING)], "t")
+
+    assert len(channel.waiting) == telegram.MAX_WAITING
+    assert channel.waiting[-1].endswith(f"n{telegram.MAX_WAITING + 4}")
