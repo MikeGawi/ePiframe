@@ -2,7 +2,7 @@ from epiframe.users.model import User
 
 
 def test_user_for_flask_login() -> None:
-    user = User(3, "alice", "hash", "key")
+    user = User(3, "alice", "hash")
 
     assert user.get_id() == "alice"
     assert user.is_authenticated

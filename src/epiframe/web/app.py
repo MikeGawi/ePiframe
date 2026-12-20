@@ -35,6 +35,7 @@ from epiframe.web import (
     pages,
     setup_page,
     tiles_page,
+    users_page,
 )
 from epiframe.web.actor import who
 from epiframe.web.api import (
@@ -129,6 +130,7 @@ class WebUI:
         display_page.register(self.app)
         backup_page.register(self.app)
         setup_page.register(self.app)
+        users_page.register(self.app)
         oauth_page.register(self.app)
         installer_page.register(self.app)
         self._drive_setup()
@@ -247,6 +249,7 @@ class WebUI:
             "menu": self._menu(),
             "version": VERSION,
             "can_control": allowed(Level.CONTROL),  # the home page's controls
+            "is_admin": allowed(Level.ADMIN),
             "home_assistant": self._home_assistant(),
             # the banner of every page: go on with the first-run setup
             "setup_pending": FirstSetup().pending and allowed(Level.ADMIN),

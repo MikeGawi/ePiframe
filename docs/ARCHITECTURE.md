@@ -279,7 +279,7 @@ a template and a tutorial.
 | `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
 | `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
-| `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
+| `users/` | WebUI users, their API keys (stored as hashes) and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). The page is `web/users_page.py`. |
 | `backup/` | Backup and restore of the frame: the archive (`archive.py`: known names and limits only), its encryption, making it, checking and restoring it, `epiframe backup` / `restore`. The page is `web/backup_page.py`. |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
 | `plugins/` | The Plugin API v2 base class, the plugin manager and the schedule of the plugins' refresh. |

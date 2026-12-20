@@ -1,5 +1,5 @@
-{#- The REST API documentation in the WebUI (login): the API key of the user,
-    filled in for "Try", and a link to the public page without the menu. -#}
+{#- The REST API documentation in the WebUI (login): "Try" uses the
+    login of the user; and a link to the public page without the menu. -#}
 {% extends "base.html" %}
 {% from "_rapidoc.html" import rapidoc, rapidoc_scripts with context %}
 {% block title %}API{% endblock %}
@@ -12,20 +12,13 @@
 		<a class="text-nowrap" href="{{ url_for('api_docs_public') }}" target="_blank" id="public-docs"
 			title="The same documentation without the menu, also for people without a WebUI login">
 			<i class="bi bi-box-arrow-up-right me-1"></i>Public page</a>
-		<div class="ms-md-auto d-flex align-items-center gap-2 api-key-box">
+		<span class="ms-md-auto text-body-secondary" id="api-access">
 			{% if current_user.is_authenticated %}
-			<label class="text-body-secondary text-nowrap" for="api-key">Your API key</label>
-			<div class="input-group input-group-sm">
-				<input class="form-control font-monospace" type="password" id="api-key" value="{{ current_user.api_key }}" readonly
-					aria-describedby="api-key-help">
-				<button class="btn btn-outline-secondary" type="button" id="api-key-show" title="Show the key" aria-label="Show the key"><i class="bi bi-eye"></i></button>
-				<button class="btn btn-outline-secondary" type="button" id="api-key-copy" title="Copy the key" aria-label="Copy the key"><i class="bi bi-clipboard"></i></button>
-			</div>
-			<span class="visually-hidden" id="api-key-help">"Try" in the documentation below sends it.</span>
+			<i class="bi bi-person-check me-1"></i><em>Try</em> uses your login. A script needs your <a href="{{ url_for('users_page') }}">API key</a>.
 			{% else %}
-			<span class="text-body-secondary"><i class="bi bi-unlock me-1"></i>No WebUI users: the API needs no key.</span>
+			<i class="bi bi-unlock me-1"></i>No WebUI users: the API needs no key.
 			{% endif %}
-		</div>
+		</span>
 	</div>
 	{{ rapidoc(spec, open_api, "api-doc-in-page border rounded") }}
 </div>

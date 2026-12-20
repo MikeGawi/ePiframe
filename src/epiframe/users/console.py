@@ -14,7 +14,7 @@ TITLES = (
     "Adding new user",
     "Deleting user",
     "Changing user password",
-    "Showing user API key",
+    "New user API key",
     "Testing user password",
     "Changing user level",
 )
@@ -22,7 +22,7 @@ MENU = (
     "Add new user",
     "Delete user",
     "Change user password",
-    "Show user API key",
+    "New user API key",
     "Test user password",
     "Change user level",
     "Exit",
@@ -56,7 +56,7 @@ class UsersConsole:
             self._add_user,
             self._delete_user,
             self._change_password,
-            self._show_api_key,
+            self._new_api_key,
             self._test_password,
             self._change_level,
         )
@@ -145,6 +145,13 @@ class UsersConsole:
             except ValueError as error:
                 self.say(str(error))
 
+    def _sure(self, question: str) -> bool:
+        while True:
+            answer = self.ask(f"{question} [y/N]: ").strip().lower() or "no"
+            if answer in ANSWERS:
+                return ANSWERS[answer]
+            self.say("Please respond with 'yes' or 'no' (or 'y' or 'n')")
+
     def _add_user(self) -> None:
         username = self._new_username()
         password = self._new_password("Password")
@@ -163,13 +170,7 @@ class UsersConsole:
 
     def _delete_user(self) -> None:
         username = self._existing_user()
-        while True:
-            answer = self.ask("Do You really want to delete this user? [y/N]: ")
-            answer = answer.strip().lower() or "no"
-            if answer in ANSWERS:
-                break
-            self.say("Please respond with 'yes' or 'no' (or 'y' or 'n')")
-        if not ANSWERS[answer]:
+        if not self._sure("Do You really want to delete this user?"):
             self._done("USER WAS NOT DELETED")
             return
         self.users.delete(username)
@@ -185,11 +186,21 @@ class UsersConsole:
         log.info(USERS_ACTIONS_TAG + f"User {username} password changed!")
         self._done("PASSWORD CHANGED SUCCESSFULLY!")
 
-    def _show_api_key(self) -> None:
+    def _new_api_key(self) -> None:
         username = self._existing_user()
         self._password(username, "Password: ")
         user = self.users.by_username(username)
-        self._done(f"USER {username} API KEY: {user.api_key if user else ''}")
+        if (
+            user
+            and user.has_key
+            and not self._sure("The current key stops working. Make a new one?")
+        ):
+            self._done("THE KEY WAS NOT CHANGED")
+            return
+        api_key = self.users.new_key(username)
+        log.info(USERS_ACTIONS_TAG + f"User {username} got a new API key!")
+        self.say("Copy the key now: it can't be shown again.")
+        self._done(f"USER {username} API KEY: {api_key}")
 
     def _test_password(self) -> None:
         username = self._existing_user()

@@ -1,6 +1,7 @@
 import gc
 import sqlite3
 import warnings
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from epiframe.users.store import (
     PASSWORD_METHOD,
     UserError,
     Users,
-    new_api_key,
+    hash_key,
 )
 from epiframe.web.extensions import Level
 from tests.epiframe.users.conftest import FAST_METHOD, LEGACY_PASSWORDS
@@ -35,7 +36,7 @@ def test_new_database_has_the_1x_schema(users: Users, database: Path) -> None:
     # the 1.x table with the level column of 2.2 added
     assert schema["users"] == (
         "CREATE TABLE users (id INTEGER PRIMARY KEY ASC, username text, hash text,"
-        " api text, level text)"
+        " api text, level text, used text)"
     )
     assert "FOREIGN KEY(userid) REFERENCES users(id)" in schema["salts"]
     assert not users.login_needed()
@@ -57,18 +58,78 @@ def test_add_and_find(users: Users) -> None:
     assert user.username == "alice"
     assert user.password_hash.startswith(f"{FAST_METHOD}$")
     assert "secret" not in user.password_hash
-    assert len(user.api_key) == 32
+    assert not user.has_key
     assert users.login_needed()
     assert [u.username for u in users.all()] == ["alice"]
     assert users.by_username("alice") == user
-    assert users.by_api_key(user.api_key) == user
 
 
-def test_api_keys_are_unique(users: Users) -> None:
-    keys = {users.add(name, "").api_key for name in ("a", "b", "c")}
+def test_new_key(users: Users, database: Path) -> None:
+    users.add("alice", "secret")
+    old = users.new_key("alice")
+    users.mark_used(users.by_api_key(old))  # type: ignore[arg-type]
 
-    assert len(keys) == 3
-    assert new_api_key() != new_api_key()
+    key = users.new_key("alice")
+
+    assert len(key) == 32
+    assert users.by_api_key(old) is None
+    user = users.by_api_key(key)
+    assert user is not None
+    assert (user.username, user.has_key, user.key_used) == ("alice", True, None)
+    # only the hash is stored, and the hash is no key
+    assert rows(database, "SELECT api FROM users") == [(hash_key(key),)]
+    assert key.encode() not in database.read_bytes()
+    assert users.by_api_key(hash_key(key)) is None
+
+
+def test_revoke_key(users: Users) -> None:
+    users.add("alice", "secret")
+    key = users.new_key("alice")
+
+    users.revoke_key("alice")
+
+    assert users.by_api_key(key) is None
+    assert not users.authenticate("alice", "secret").has_key
+    with pytest.raises(UserError, match="doesn't exist"):
+        users.new_key("bob")
+
+
+def test_last_use_of_a_key(users: Users, database: Path) -> None:
+    users.add("alice", "secret")
+    noon = datetime(2026, 12, 20, 12)
+
+    def use(now: datetime) -> datetime | None:
+        users.mark_used(users.by_username("alice"), now)  # type: ignore[arg-type]
+        return users.by_username("alice").key_used  # type: ignore[union-attr]
+
+    assert use(noon) == noon
+    assert use(noon + timedelta(minutes=59)) == noon  # not written each time
+    assert use(noon + timedelta(hours=1)) == noon + timedelta(hours=1)
+    # the clock was wrong (no network at the start)
+    assert use(noon - timedelta(days=9)) == noon - timedelta(days=9)
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE users SET used = 'x'")
+    db.close()
+    assert users.by_username("alice").key_used is None  # type: ignore[union-attr]
+
+
+def test_last_use_of_a_file_that_cant_be_written(users: Users, database: Path) -> None:
+    user = users.add("alice", "secret")
+    with sqlite3.connect(database) as db:
+        db.execute("DROP TABLE users")
+    db.close()
+
+    users.mark_used(user)  # no error
+
+
+def test_set_password(users: Users) -> None:
+    users.add("alice", "secret")
+
+    users.set_password("alice", "new")
+
+    assert users.authenticate("alice", "new")
+    with pytest.raises(UserError, match="doesn't exist"):
+        users.set_password("bob", "new")
 
 
 def test_unknown_user(users: Users) -> None:
@@ -200,7 +261,7 @@ def test_1x_passwords_work_and_are_rehashed(
     )
     # the API key and the id stay
     assert user.id == {"alice": 1, "bob": 2, "carol": 3}[username]
-    assert user.api_key.startswith(username[0] * 4)
+    assert user.has_key
     # works again with the new hash
     assert users.authenticate(username, password) == user
 
@@ -232,10 +293,11 @@ def test_1x_api_keys_work(legacy_database: Path) -> None:
 
     user = users.by_api_key("aaaa1111bbbb2222cccc3333dddd4444")
 
-    assert user == User(
-        1, "alice", "1ff3bc398c2ac5cbc6c57b35a587d37f", user.api_key if user else ""
-    )
+    assert user == User(1, "alice", "1ff3bc398c2ac5cbc6c57b35a587d37f")
     assert users.login_needed()
+    # only the hashes are left in the file, also after the next start
+    assert b"aaaa1111bbbb2222cccc3333dddd4444" not in legacy_database.read_bytes()
+    assert Users(legacy_database).by_api_key("aaaa1111bbbb2222cccc3333dddd4444")
 
 
 def test_1x_users_are_admins(legacy_database: Path) -> None:
@@ -282,13 +344,13 @@ def test_oldest_1x_schema_without_api_keys(database: Path) -> None:
 
     user = users.by_username("old")
     assert user is not None
-    assert len(user.api_key) == 32
+    assert not user.has_key
     assert "salts" in {
         row[0] for row in rows(database, "SELECT name FROM sqlite_master")
     }
 
 
-def test_missing_api_keys_are_filled(legacy_database: Path) -> None:
+def test_users_without_a_key(legacy_database: Path) -> None:
     with sqlite3.connect(legacy_database) as db:
         db.execute("UPDATE users SET api = NULL WHERE id = 1")
         db.execute("UPDATE users SET api = '' WHERE id = 2")
@@ -296,8 +358,7 @@ def test_missing_api_keys_are_filled(legacy_database: Path) -> None:
 
     users = Users(legacy_database, method=FAST_METHOD)
 
-    assert all(len(user.api_key) == 32 for user in users.all())
-    assert users.by_username("carol").api_key.startswith("cccc")  # type: ignore[union-attr]
+    assert [user.has_key for user in users.all()] == [False, False, True]
 
 
 def test_connections_are_closed(database: Path) -> None:

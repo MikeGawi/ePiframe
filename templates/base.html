@@ -56,6 +56,12 @@
 					<i class="bi bi-github"></i><span class="d-none d-md-inline ms-2">GitHub</span>
 				</a>
 			</li>
+			{% set users_active = request.path == url_for('users_page') %}
+			<li class="nav-item">
+				<a href="{{ url_for('users_page') }}" class="nav-link users-menu{{ ' active' if users_active else ' link-body-emphasis' }}"{{ ' aria-current="page"' | safe if users_active }} title="{{ 'Users' if is_admin else 'Account' }}">
+					<i class="bi {{ 'bi-people' if is_admin else 'bi-person' }}"></i><span class="d-none d-md-inline ms-2">{{ 'Users' if is_admin else 'Account' }}</span>
+				</a>
+			</li>
 			{% if current_user.is_authenticated %}
 			<li class="nav-item">
 				<a href="{{ url_for('logout') }}" class="nav-link link-body-emphasis" title="Log out">

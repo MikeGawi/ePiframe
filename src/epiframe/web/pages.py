@@ -159,13 +159,13 @@ def _api_docs_page(template: str) -> Any:
 @login_required
 def api_docs() -> Any:
     """The REST API described by ``/api/openapi.json`` (RapiDoc) in the WebUI,
-    with the API key of the user (filled in for "Try")."""
+    "Try" uses the login of the user."""
     return _api_docs_page("api_docs.html")
 
 
 def api_docs_public() -> Any:
     """The same documentation on its own page without the menu, public like the
-    document; "Try" needs the API key (filled in for a logged-in user)."""
+    document; "Try" uses the login, if there is one, else it needs an API key."""
     return _api_docs_page("api_docs_public.html")
 
 

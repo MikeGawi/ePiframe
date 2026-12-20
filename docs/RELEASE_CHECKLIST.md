@@ -163,12 +163,15 @@ HDMI:
 - [ ] Cross-site requests: with a user logged in, a link on another page (e.g. a local HTML file) to
       `http://<frame>/api/action=next` is refused (403); the WebUI buttons (next, tools, display), the upload, the
       login, the settings and the Drive setup still work in Chrome, Firefox and Safari; `curl .../api/action=next`
-      (with the key when there are users) works; *Try* in `/api-docs` with the key works
+      (with the key when there are users) works; *Try* in `/api-docs` works
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
 - [ ] Settings over the API: `GET /api/settings` hides the Telegram token and the OpenWeather key; `PATCH /api/settings`
       with a new `slide_interval` shows in the WebUI and in the log, a wrong value is refused with its message
-- [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
+- [ ] The *Users* page: an admin adds a user, makes the key (shown once, *Copy* works over plain http), revokes it; a
+      `viewer` sees only *Account*; after the update from the previous release the old keys still work; *Try* in `/api-docs`
+      works with the login alone, also for `action=next`
+- [ ] User levels: a `viewer` user sees only Home, Stats, API and Account in the menu, its key gets `403` for
       `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
       as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins
 - [ ] Backup: *Settings → Full backup and restore* with the logins and a password; on another card (or after

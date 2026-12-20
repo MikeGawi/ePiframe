@@ -11,7 +11,6 @@ from collections.abc import Callable
 from typing import Any
 
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
-from flask_login import login_user
 from werkzeug.wrappers import Response
 
 from epiframe.config.base import ConfigBase
@@ -20,8 +19,7 @@ from epiframe.core.audit import audit
 from epiframe.core.first_setup import FirstSetup
 from epiframe.service.welcome import photo_count
 from epiframe.sources.local import create_directory
-from epiframe.users.store import UserError
-from epiframe.web import display_page
+from epiframe.web import display_page, users_page
 from epiframe.web.actor import who
 from epiframe.web.api import level_required
 from epiframe.web.context import context
@@ -93,23 +91,9 @@ def _change(values: Values) -> bool:
 
 
 def _add_user() -> str:
-    form = request.form
-    password = form.get("password", "")
-    if not password or password != form.get("repeated", ""):
-        flash("Not added: type the same password twice.")
-        return USER
-    users = context().users
-    if users.login_needed():  # added meanwhile, e.g. in another tab
+    if context().users.login_needed():  # added meanwhile, e.g. in another tab
         return DISPLAY
-    try:
-        user = users.add(form.get("username", "").strip(), password)
-    except UserError as error:
-        flash(f"Not added: {error}")
-        return USER
-    login_user(user)
-    audit(who(), "first user added")
-    flash("The WebUI asks for this login from now on.", "success")
-    return DISPLAY
+    return DISPLAY if users_page.add_first() else USER
 
 
 def _save_display() -> bool:

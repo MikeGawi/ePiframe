@@ -1,6 +1,6 @@
 {#- The REST API documentation on its own (public, no menu): RapiDoc on the
-    whole page. "Try" needs the API key, entered in Authentication (filled in
-    for a logged-in user; hidden without users: the API is open). -#}
+    whole page. "Try" uses the login, if there is one, else it needs the API key,
+    entered in Authentication (hidden without users: the API is open). -#}
 {% extends "base.html" %}
 {% from "_rapidoc.html" import rapidoc, rapidoc_scripts with context %}
 {% block title %}API{% endblock %}

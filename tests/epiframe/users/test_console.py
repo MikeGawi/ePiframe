@@ -12,6 +12,7 @@ from tests.helpers.console import Answer, Console
 ENTER = ""  # "Press Enter to continue..."
 DEFAULT = ""  # the default level
 EXIT = "7"
+SHOWN_ONCE = "Copy the key now: it can't be shown again."
 
 
 def run(users: Users, *answers: Answer) -> Console:
@@ -145,12 +146,28 @@ def test_change_password(alice: Users, caplog: pytest.LogCaptureFixture) -> None
     assert "Confirm new password [empty possible]: " in console.prompts
 
 
-def test_show_api_key(alice: Users) -> None:
-    key = alice.by_username("alice").api_key  # type: ignore[union-attr]
+def test_new_api_key(alice: Users, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="epiframe")
 
     console = run(alice, "4", "alice", "secret", ENTER, EXIT)
 
-    assert f"USER alice API KEY: {key}" in console.lines
+    key = console.lines[-1 - console.lines[::-1].index(SHOWN_ONCE) + 1]
+    key = key.removeprefix("USER alice API KEY: ")
+    assert alice.by_api_key(key)
+    assert key not in caplog.text
+    assert f"{USERS_ACTIONS_TAG}User alice got a new API key!" in caplog.text
+
+
+@pytest.mark.parametrize(("answer", "changed"), [("y", True), ("", False)])
+def test_new_api_key_replaces_the_old_one(
+    alice: Users, answer: str, changed: bool
+) -> None:
+    old = alice.new_key("alice")
+
+    console = run(alice, "4", "alice", "secret", answer, ENTER, EXIT)
+
+    assert (alice.by_api_key(old) is None) is changed
+    assert ("THE KEY WAS NOT CHANGED" in console.lines) is not changed
 
 
 def test_test_password(alice: Users) -> None:

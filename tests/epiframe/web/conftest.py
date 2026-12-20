@@ -21,6 +21,7 @@ from epiframe.service import frame as frame_module
 from epiframe.service.frame import Frame, Request
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
+from epiframe.web.extensions import Level
 from epiframe.web.openapi import document, openapi_path
 from tests.helpers.plugins import TEST_PLUGINS
 
@@ -125,9 +126,17 @@ def secured(make_web: MakeWeb) -> WebUI:
     return make_web(login=True)
 
 
+def add_with_key(
+    users: Users, username: str, password: str, level: Level = Level.ADMIN
+) -> str:
+    """Add a user and return their new API key."""
+    users.add(username, password, level)
+    return users.new_key(username)
+
+
 @pytest.fixture
 def user_key(users: Users) -> str:
-    return users.add("user", PASSWORD).api_key
+    return add_with_key(users, "user", PASSWORD)
 
 
 # ----------------------------------------------------- responses vs the document
