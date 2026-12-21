@@ -6,6 +6,7 @@ git repositories are local.
 """
 
 import getpass
+import json
 import os
 import subprocess
 import sys
@@ -713,7 +714,15 @@ def test_backup_and_restore_config(bash: Bash, checkout: Path) -> None:
     )
 
     assert backup.parent == checkout / "backup"
-    assert sorted(path.name for path in backup.iterdir()) == ["config.cfg", "users.db"]
+    assert sorted(path.name for path in backup.iterdir()) == [
+        "commit",
+        "config.cfg",
+        "users.db",
+    ]
+    # the version to go back to
+    assert (backup / "commit").read_text().strip() == git(
+        "-C", checkout, "rev-parse", "v2.0.0^{commit}"
+    )
     (checkout / "config.cfg").unlink()
     assert (
         bash(f"{AS_USER} INSTALL_DIR={checkout}; restore_config {backup}").returncode
@@ -794,6 +803,7 @@ def test_successful_update_code_keeps_the_hint_armed(
 RESUME = (
     "function check_user { :; }; function check_install_dir { :; };"
     " function install_system_packages { :; }; function install_frame { :; };"
+    " STABLE_SECONDS=0;"
 )
 
 
@@ -1409,3 +1419,394 @@ def test_runtime_watchdog_enabled(bash: Bash, value: str, enabled: bool) -> None
 
     assert (result.returncode == 0) is enabled
     assert bash("function systemctl { return 1; }; runtime_watchdog_enabled").returncode
+
+
+# -------------------------------------------------------------- going back
+
+
+@pytest.fixture
+def frame_dirs(tmp_path: Path) -> dict[str, Path]:
+    """The folders of a frame with its files (the 1.x layout of install.sh)."""
+    folders = {
+        name: tmp_path / "frame" / name
+        for name in ("config", "data", "work", "plugins")
+    }
+    files = {
+        "config/config.cfg": "settings",
+        "config/notes.txt": "not saved",
+        "data/users.db": "users",
+        "data/users.db-wal": "journal",
+        "data/schedule.json": "{}",
+        "data/secret.key": "key",
+        "data/display.lock": "not saved",
+        "work/photos.db": "photos",
+        "work/photo.bmp": "not saved",
+        "plugins/tiles.cfg": "tiles",
+        "plugins/calendar/config.cfg": "calendar",
+        "plugins/calendar/calendar.py": "not saved",
+    }
+    for name, text in files.items():
+        path = tmp_path / "frame" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return folders
+
+
+def frame_folders(frame_dirs: dict[str, Path]) -> str:
+    return " ".join(
+        str(frame_dirs[name]) for name in ("config", "data", "work", "plugins")
+    )
+
+
+def test_frame_files(bash: Bash, frame_dirs: dict[str, Path], tmp_path: Path) -> None:
+    result = bash(f"frame_files {frame_folders(frame_dirs)} {tmp_path}/missing")
+
+    base = f"{tmp_path}/frame/"
+    assert result.stdout.replace(base, "").splitlines() == [
+        "config/config.cfg",
+        "data/schedule.json",
+        "data/secret.key",
+        "data/users.db",
+        "data/users.db-wal",
+        "plugins/calendar/config.cfg",
+        "plugins/tiles.cfg",
+        "work/photos.db",
+    ]
+
+
+def test_saved_files_come_back(
+    bash: Bash, frame_dirs: dict[str, Path], tmp_path: Path
+) -> None:
+    archive = tmp_path / "frame.tar"
+    assert (
+        bash(f"save_frame_files {archive} {frame_folders(frame_dirs)}").returncode == 0
+    )
+    assert oct(archive.stat().st_mode & 0o777) == "0o600"
+    # the new version changed them
+    (frame_dirs["data"] / "users.db").write_text("migrated")
+    (frame_dirs["data"] / "users.db-wal").unlink()
+    (frame_dirs["work"] / "photos.db").write_text("migrated")
+    (frame_dirs["work"] / "photos.db-wal").write_text("new journal")
+    (frame_dirs["work"] / "photos.db-shm").write_text("new index")
+    (frame_dirs["config"] / "config.cfg").write_text("new entries")
+
+    assert bash(f"restore_frame_files {archive}").returncode == 0
+
+    assert (frame_dirs["data"] / "users.db").read_text() == "users"
+    assert (frame_dirs["data"] / "users.db-wal").read_text() == "journal"
+    assert (frame_dirs["work"] / "photos.db").read_text() == "photos"
+    assert not (frame_dirs["work"] / "photos.db-wal").exists()
+    assert not (frame_dirs["work"] / "photos.db-shm").exists()
+    assert (frame_dirs["config"] / "config.cfg").read_text() == "settings"
+
+
+@pytest.mark.parametrize(
+    ("active", "restarts", "kept"),
+    [("true", "0 0", True), ("false", "0 0", False), ("true", "0 1", False)],
+)
+def test_service_keeps_running(
+    bash: Bash, tmp_path: Path, active: str, restarts: str, kept: bool
+) -> None:
+    (tmp_path / "restarts").write_text(restarts.replace(" ", "\n") + "\n")
+    systemctl = (
+        "function systemctl { case $1 in"
+        f" show) head -n 1 {tmp_path}/restarts; sed -i 1d {tmp_path}/restarts ;;"
+        f" is-active) {active} ;; esac; }};"
+    )
+
+    result = bash(f"{systemctl} STABLE_SECONDS=0; service_keeps_running")
+
+    assert (result.returncode == 0) is kept
+
+
+def test_previous_commit(bash: Bash, checkout: Path, tmp_path: Path) -> None:
+    script = f"{AS_USER} INSTALL_DIR={checkout}; previous_commit {tmp_path}/backup"
+    before = git("-C", checkout, "rev-parse", "HEAD")
+    (tmp_path / "backup").mkdir()
+    git("-C", checkout, "checkout", "-q", "v2.1.0")
+    # an older installer saved no commit: the last place of the checkout
+    assert bash(script).stdout == f"{before}\n"
+    (tmp_path / "backup" / "commit").write_text(f"{before}\n")
+    assert bash(script).stdout == f"{before}\n"
+    (tmp_path / "backup" / "commit").write_text(
+        git("-C", checkout, "rev-parse", "HEAD")
+    )
+    assert bash(script).stdout == ""  # the same version: nothing to go back to
+
+
+def test_last_backup(bash: Bash, checkout: Path) -> None:
+    script = f"{AS_USER} INSTALL_DIR={checkout}; last_backup"
+
+    first = Path(bash(script).stdout.strip())  # none: a new one
+    assert first.parent == checkout / "backup"
+    assert (first / "commit").is_file()
+    (checkout / "backup" / "20000101-000000").mkdir()
+    (checkout / "backup" / "99990101-000000").mkdir()
+    assert bash(script).stdout == f"{checkout}/backup/99990101-000000\n"
+
+
+ROLLBACK = (
+    'function stop_service { echo "stopped"; };'
+    " function journalctl { echo journal; };"
+    ' function exec { echo "exec $* $EPIFRAME_ROLLBACK"; };'
+)
+
+
+def updated_checkout(checkout: Path) -> Path:
+    """The checkout after update_code: v2.0.0 -> v2.1.0, its backup made."""
+    (checkout / "misc").mkdir()
+    (checkout / "misc" / "users.db").write_text("users")
+    (checkout / "config.cfg").write_text("settings")
+    backup = checkout / "backup" / "20260101-000000"
+    backup.mkdir(parents=True)
+    (backup / "commit").write_text(git("-C", checkout, "rev-parse", "HEAD"))
+    git("-C", checkout, "checkout", "-q", "v2.1.0")
+    return backup
+
+
+def test_failed_update_goes_back(bash: Bash, checkout: Path, tmp_path: Path) -> None:
+    backup = updated_checkout(checkout)
+    failing = (
+        "function install_frame {"
+        f" echo migrated > {checkout}/misc/users.db; step 'Installing uv' false; }};"
+    )
+
+    result = bash(
+        f"{AS_USER} {RESUME} {ROLLBACK} {failing} LOG={tmp_path / 'log'};"
+        f" INSTALL_DIR={checkout}; HARDWARE=0; run_resume_update"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "ePiframe v2.1.0 doesn't work, going back" in result.stderr
+    assert git("-C", checkout, "describe", "--tags") == "v2.0.0"
+    assert (checkout / "misc" / "users.db").read_text() == "users"
+    assert (backup / "update.log").read_text().endswith("journal\n")
+    assert json.loads((checkout / "misc" / "update-failed.json").read_text()) == {
+        "failed": "v2.1.0",
+        "version": "v2.0.0",
+        "log": f"{backup}/update.log",
+    }
+    # the installer of v2.0.0 finishes, without going back again
+    user = getpass.getuser()
+    assert result.stdout.strip().endswith(
+        f"exec /bin/bash {checkout}/install.sh --resume-update --path {checkout}"
+        f" --user {user} --no-hardware done"
+    )
+
+
+def test_no_going_back_twice(bash: Bash, checkout: Path, tmp_path: Path) -> None:
+    updated_checkout(checkout)
+
+    result = bash(
+        f"{AS_USER} {RESUME} {ROLLBACK} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        " function install_frame { false; }; run_resume_update",
+        env={"EPIFRAME_ROLLBACK": "done"},
+    )
+
+    assert result.returncode == 1
+    assert STOPPED_HINT in result.stderr
+    assert git("-C", checkout, "describe", "--tags") == "v2.1.0"
+
+
+def test_successful_update_keeps_the_new_version(
+    bash: Bash, checkout: Path, tmp_path: Path
+) -> None:
+    backup = updated_checkout(checkout)
+
+    result = bash(
+        f"{AS_USER} {RESUME} {ROLLBACK} LOG={tmp_path / 'log'}; INSTALL_DIR={checkout};"
+        " function systemctl { :; }; run_resume_update"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "ePiframe was updated to v2.1.0" in result.stdout
+    assert (backup / "frame.tar").is_file()  # saved before the new version ran
+    assert not (checkout / "misc" / "update-failed.json").exists()
+
+
+# --------------------------------------------------------------- DEB package
+
+
+@pytest.fixture
+def package(tmp_path: Path) -> str:
+    """The package update with its system commands replaced; calls go to calls."""
+    log = tmp_path / "calls"
+    for name in ("etc", "data/plugins", "backups"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "etc" / "config.cfg").write_text("settings")
+    (tmp_path / "data" / "users.db").write_text("users")
+    return (
+        f"{AS_USER} LOG={tmp_path}/log; ASSUME_YES=1;"
+        f" PACKAGE_CONFIG_DIR={tmp_path}/etc; PACKAGE_DATA_DIR={tmp_path}/data;"
+        f" PACKAGE_CACHE_DIR={tmp_path}/cache; PACKAGE_BACKUP_DIR={tmp_path}/backups;"
+        " STABLE_SECONDS=0; function check_os { :; };"
+        " function dpkg { echo armhf; };"
+        " function installed_package_version { echo 2.5.0; };"
+        f' function stop_service {{ echo "stop" >> {log}; }};'
+        f' function systemctl {{ echo "systemctl $1" >> {log}; }};'
+        " function journalctl { echo journal; };"
+        f" function package_backup {{ mkdir -p {tmp_path}/backups/1;"
+        f" echo {tmp_path}/backups/1; }};"
+        f' function prune {{ echo "prune $*" >> {log}; }};'
+        " function fetch_package { case $* in"
+        f" *--version*) echo 2.5.0 {tmp_path}/cache/old.deb ;;"
+        f" *) echo 2.6.0 {tmp_path}/cache/new.deb ;; esac; }};"
+    )
+
+
+def package_calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text().splitlines()
+
+
+def test_package_update(bash: Bash, package: str, tmp_path: Path) -> None:
+    result = bash(
+        f"{package} function install_package"
+        f' {{ echo "install $1" >> {tmp_path}/calls; }}; run_package_update'
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "ePiframe was updated to 2.6.0" in result.stdout
+    assert package_calls(tmp_path) == [
+        "stop",
+        f"install {tmp_path}/cache/new.deb",
+        "systemctl start",
+        "systemctl show",
+        "systemctl is-active",
+        "systemctl show",
+        f"prune 2 {tmp_path}/cache epiframe_*.deb",
+        f"prune 3 {tmp_path}/backups *",
+    ]
+    assert (tmp_path / "backups" / "1" / "frame.tar").is_file()
+
+
+def test_failed_package_update_goes_back(
+    bash: Bash, package: str, tmp_path: Path
+) -> None:
+    install = (
+        "function install_package {"
+        f' echo "install $1" >> {tmp_path}/calls;'
+        f" echo migrated > {tmp_path}/data/users.db; [[ $1 == *old.deb ]]; }};"
+    )
+
+    result = bash(f"{package} {install} run_package_update")
+
+    assert result.returncode == 1
+    assert "ePiframe 2.6.0 doesn't work, going back to 2.5.0" in result.stderr
+    assert "The update to 2.6.0 failed, ePiframe 2.5.0 runs again" in result.stderr
+    assert STOPPED_HINT not in result.stderr
+    assert package_calls(tmp_path) == [
+        "stop",
+        f"install {tmp_path}/cache/new.deb",
+        "stop",
+        f"install {tmp_path}/cache/old.deb",
+        "systemctl start",
+    ]
+    assert (tmp_path / "data" / "users.db").read_text() == "users"
+    failed = json.loads((tmp_path / "data" / "update-failed.json").read_text())
+    assert failed["failed"] == "2.6.0"
+    assert failed["version"] == "2.5.0"
+
+
+def test_package_update_without_the_old_package(
+    bash: Bash, package: str, tmp_path: Path
+) -> None:
+    result = bash(
+        f"{package} function fetch_package {{ [[ $* != *--version* ]]"
+        f" && echo 2.6.0 {tmp_path}/new.deb; }};"
+        " function install_package { false; }; run_package_update"
+    )
+
+    assert result.returncode == 1
+    assert "a failed update can't go back" in result.stderr
+    assert "sudo /opt/epiframe/install.sh --update" in result.stderr
+    assert STOPPED_HINT in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("fetch", "returncode", "message"),
+    [
+        ("echo 2.5.0 /x.deb", 0, "ePiframe is up to date (2.5.0)"),
+        ("false", 1, "No checked package of the new version"),
+    ],
+)
+def test_package_update_stops_early(
+    bash: Bash, package: str, fetch: str, returncode: int, message: str
+) -> None:
+    result = bash(
+        f"{package} ASSUME_YES=0; function fetch_package {{ {fetch}; }};"
+        " run_package_update < /dev/null"
+    )
+
+    assert result.returncode == returncode
+    assert message in result.stdout + result.stderr
+    assert STOPPED_HINT not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("ref", "version", "option"),
+    [("v2.6.0", "2.5.0", "--tag v2.6.0"), ("", "2.6.0~a1", "--pre"), ("", "2.5.0", "")],
+)
+def test_new_package(bash: Bash, ref: str, version: str, option: str) -> None:
+    result = bash(
+        f"REF={ref}; function installed_package_version {{ echo {version}; }};"
+        ' function fetch_package { echo "$*"; }; new_package armhf'
+    )
+
+    assert result.stdout == f"armhf {option}".rstrip() + "\n"
+
+
+def test_fetch_package_uses_the_system_python(bash: Bash, tmp_path: Path) -> None:
+    result = bash(f"SYSTEM_PYTHON=echo; LOG={tmp_path}/log; fetch_package armhf --pre")
+
+    assert result.stdout == (
+        "/opt/epiframe/scripts/fetch_release.py /var/cache/epiframe/packages armhf"
+        " --pre\n"
+    )
+
+
+def test_is_package_installation(bash: Bash, tmp_path: Path) -> None:
+    script = (
+        f"PACKAGE_CODE_DIR={tmp_path}; function package_installed {{ true; }};"
+        " INSTALL_DIR=@; is_package_installation"
+    )
+
+    assert bash(script.replace("@", "")).returncode == 0
+    assert bash(script.replace("@", "/home/pi/ePiframe")).returncode == 1  # --path
+    (tmp_path / ".git").mkdir()
+    assert bash(script.replace("@", "")).returncode == 1  # a checkout in /opt
+
+
+def test_package_installed(bash: Bash) -> None:
+    script = "function dpkg-query { echo @; }; package_installed epiframe"
+
+    assert bash(script.replace("@", "installed")).returncode == 0
+    assert bash(script.replace("@", "config-files")).returncode == 1
+
+
+def test_prune(bash: Bash, tmp_path: Path) -> None:
+    for number in range(4):
+        path = tmp_path / f"epiframe_2.{number}.0_armhf.deb"
+        path.write_text("x")
+        os.utime(path, (1000 + number, 1000 + number))
+    (tmp_path / "other").write_text("x")
+
+    assert bash(f"prune 2 {tmp_path} 'epiframe_*.deb'").returncode == 0
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "epiframe_2.2.0_armhf.deb",
+        "epiframe_2.3.0_armhf.deb",
+        "other",
+    ]
+
+
+def test_package_backup(bash: Bash, tmp_path: Path) -> None:
+    folder = Path(bash(f"PACKAGE_BACKUP_DIR={tmp_path}; package_backup").stdout.strip())
+
+    assert folder.parent == tmp_path
+    assert oct(folder.stat().st_mode & 0o777) == "0o700"
+
+
+def test_install_package_allows_going_back(bash: Bash) -> None:
+    result = bash('function apt_get { echo "$*"; }; install_package /x.deb')
+
+    assert result.stdout == "install -y -q --allow-downgrades /x.deb\n"

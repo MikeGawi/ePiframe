@@ -29,6 +29,9 @@
       * [Overlays](#overlays)
       * [Tiles](#tiles)
    * [Update](#update)
+      * [Update the DEB package](#update-the-deb-package)
+      * [When an update fails](#when-an-update-fails)
+      * [Check a downloaded package](#check-a-downloaded-package)
       * [New version notice](#new-version-notice)
    * [Backup and restore](#backup-and-restore)
    * [Uninstalling](#uninstalling)
@@ -101,7 +104,7 @@ Options (`sudo ./install.sh --help` in the ePiframe folder):
 
 | Option | |
 |---|---|
-| `--update` | [update](#update) the installation |
+| `--update` | [update](#update) the installation (also of the [DEB package](#update-the-deb-package)), going back when the new version fails |
 | `--uninstall` | [remove](#uninstalling) the service (the ePiframe folder stays) |
 | `--plugins` | install the Python packages of the [plugins](#plugins) |
 | `--next-steps` | show the steps after the installation |
@@ -811,11 +814,44 @@ calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`
 ```
 sudo ./install.sh --update
 ```
-It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. `--branch REF` switches to another release tag or branch, e.g. `--branch master` for the newest development version.
+It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. Before the new version runs, it also saves the settings and the databases (`frame.tar` in the same folder). `--branch REF` switches to another release tag or branch, e.g. `--branch master` for the newest development version.
 
 **_NOTE_** - The update stops when files of the ePiframe code were changed (it would overwrite them): save them elsewhere and undo the changes. When the update fails after stopping the service, it shows how to continue.
 
-**DEB package** - download the new package and install it the same way: `sudo apt install ./epiframe_<version>_<architecture>.deb`.
+### Update the DEB package
+
+From ePiframe 2.5 on (an older package: install the new one by hand once, as in [Install the DEB package](#install-the-deb-package)):
+```
+sudo /opt/epiframe/install.sh --update
+```
+It downloads the package of the latest release for this device (a pre-release installed: also newer pre-releases;
+`--branch v2.5.0`: that release) into `/var/cache/epiframe/packages`, checks it against the `SHA256SUMS` of the release
+and keeps the installed one for going back. Then it stops the service, saves the settings and the databases in
+`/var/backups/epiframe/<date>`, installs the package and starts the service again.
+
+### When an update fails
+
+The update watches the new version: the service must start and keep running for 90 seconds. When it doesn't (or a step
+of the update fails, e.g. a Python package can't be installed), the update goes back by itself to the version before
+it, with the settings and the databases of before the update (a newer version may have changed them so that the older
+one can't read them; what changed meanwhile, e.g. a photo shown, is lost). The log of the update and of the service is
+kept in `update.log` next to the saved files. At its next start ePiframe tells about it in its log and as a
+[notification](#problem-notifications) (webhook event `update_failed`).
+
+It can't go back when the version before had no checked package (a DEB release before 2.5 without `SHA256SUMS`): the
+update asks first (`--yes`: it goes on), and a failed one shows how to continue, as before.
+
+### Check a downloaded package
+
+Every DEB package of a release (from 2.5 on) has its SHA-256 sum in the `SHA256SUMS` file of the release and an
+attestation made by the GitHub workflow that built it. `install.sh --update` checks the sum itself; a package downloaded
+by hand can be checked so (the second needs the [GitHub CLI](https://cli.github.com/) 2.49 or newer, e.g. on a PC):
+```
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify epiframe_<version>_<architecture>.deb --repo MikeGawi/ePiframe
+```
+The attestation shows that the package was built from the ePiframe repository by its release workflow, not changed
+afterwards.
 
 **_NOTE_** - The configuration is backward compatible: an older `config.cfg` works with a newer ePiframe, new options get their default values.
 
@@ -1170,7 +1206,7 @@ If the problem still occurs, please [report a bug](https://github.com/MikeGawi/e
   `journalctl -b -1 | grep -iE "brcmfmac|wlan0|NetworkManager"` for Wi-Fi).
 * **No picture on an HDMI screen connected after boot** - the Raspberry Pi doesn't enable a screen it didn't see at boot. Force the output in `/boot/firmware/cmdline.txt`, e.g. add `video=HDMI-A-1:1920x1080@60D` to the line, and reboot.
 * **Raspberry Pi Imager without the user and Wi-Fi settings** - an old Imager (e.g. 1.8.5 from the Ubuntu repository) doesn't write them for Trixie: use the official Imager 2.x.
-* **DEB package stops working after a system upgrade to a new Python version** - recreate its Python environment: `sudo dpkg-reconfigure epiframe`.
+* **ePiframe stops working after a system upgrade to a new Python version** (e.g. a new Raspberry Pi OS) - the DEB package makes its Python environment again by itself when the system Python changes; without the internet then, `epiframe` says so: run `sudo dpkg-reconfigure epiframe` later. An `install.sh` installation: `sudo ~/ePiframe/install.sh --update` and answer *y* to *Reinstall it anyway?*.
 * **`-bash: /usr/local/bin/epiframe: No such file or directory`** after replacing an `install.sh` installation with the DEB package - the shell remembers the old path: run `hash -r` or log in again.
 * **`epiframe test-display` stays at "Sending to display..."** with a Waveshare display - the driver waits for the panel, which doesn't answer: check the wiring, the `display` entry (the panel model) and that SPI is enabled, then stop the command with Ctrl+C. The service stops a display refresh that hangs (after 2 to 8 minutes), tries a photo once more and runs it at a low priority, so a driver that waits for the panel doesn't slow down the rest of the frame (*Diagnostics* then says so when the internet check fails).
 * **"Downloading uv failed"** during the installation - GitHub didn't deliver the file (the download is tried again a few times): run the installer again later (DEB package: `sudo dpkg --configure -a` finishes the interrupted configuration).

@@ -255,12 +255,19 @@ a template and a tutorial.
   [uv](https://docs.astral.sh/uv/) from `uv.lock`, downloads the display libraries, writes the systemd unit,
   the sudoers rules and the `epiframe` command. `--update` stops the service, keeps a backup, switches the
   checkout to the new release and runs the new install.sh (`--resume-update`) to finish and start the service
-  again.
+  again. The new install.sh saves the settings and databases first (`frame_files`), then watches the service
+  (`service_keeps_running`); when a step or the service fails it checks out the version before, restores them,
+  leaves `misc/update-failed.json` (`service/failed_update.py` tells about it) and runs the old install.sh with
+  `EPIFRAME_ROLLBACK=done` (it doesn't go back again).
 * **The DEB package** ([`scripts/build_deb.sh`](../scripts/build_deb.sh), [`packaging/deb/`](../packaging/deb/))
   installs into `/opt/epiframe` and runs as the `epiframe` user; its `postinst` uses the same functions of
-  install.sh.
+  install.sh. `install.sh --update` of a package installation (`run_package_update`) gets the new package and
+  the installed one with [`scripts/fetch_release.py`](../scripts/fetch_release.py) (system Python, checked
+  against `SHA256SUMS`), and goes back the same way. A dpkg file trigger on `/usr/bin/python3`
+  (`packaging/deb/triggers`) makes `postinst triggered` rebuild the venv when the system Python changed.
 * **Releases** ([`release.yml`](../.github/workflows/release.yml)): publishing a GitHub release builds the DEB
-  packages and the OpenAPI document and attaches them to it.
+  packages, their `SHA256SUMS` and attestations (`actions/attest-build-provenance`) and the OpenAPI document and
+  attaches them to it.
 
 ## Source code
 

@@ -66,11 +66,7 @@ def test_tools_buttons(client: FlaskClient) -> None:
     [
         (False, False, None),
         (True, False, "sudo ./install.sh --update"),
-        (
-            True,
-            True,
-            "sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb",
-        ),
+        (True, True, "sudo /opt/epiframe/install.sh --update"),
     ],
 )
 def test_tools_update(
@@ -89,9 +85,9 @@ def test_tools_update(
     assert page.count(url) == (1 if release_available else 0)
     if command:
         assert command in page
-    assert ("install.sh" in page) is (release_available and not deb)
+    assert ("install.sh --update" in page) is release_available
     steps = "https://mikegawi.github.io/ePiframe/install/#"
-    anchor = "install-the-deb-package" if deb else "update"
+    anchor = "update-the-deb-package" if deb else "update"
     assert (f'href="{steps}{anchor}"' in page) is release_available
 
 

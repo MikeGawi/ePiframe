@@ -34,7 +34,8 @@ DEB_CONFIG_DIR = "/etc/epiframe"  # the configuration folder of the DEB package
 # release, which is the one offered); anchors of the headings as the site makes them
 INSTALL_URL = "https://mikegawi.github.io/ePiframe/install/#{anchor}"
 UPDATE_ANCHOR = "update"  # ## Update
-DEB_ANCHOR = "install-the-deb-package"  # ### Install the DEB package
+DEB_INSTALLER = "/opt/epiframe/install.sh"  # of the DEB package
+DEB_ANCHOR = "update-the-deb-package"  # ### Update the DEB package
 
 # v2.0.0, v2.1.0-alpha.1 (tags) and 2.1.0a1 (Python package versions)
 VERSION_PATTERN = re.compile(
@@ -131,9 +132,8 @@ def update_hint(release: Release) -> str:
     steps = install_url(deb)
     if deb:
         return (
-            f"Download the DEB package of {release.tag} for this device from"
-            f" {release.url} and install it: sudo apt install"
-            f" ./epiframe_<version>_<architecture>.deb (see {steps})"
+            f"Update: sudo {DEB_INSTALLER} --update (see {steps})."
+            f" What is new: {release.url}"
         )
     return (
         f"Update: sudo ./install.sh --update in the ePiframe folder (see {steps})."

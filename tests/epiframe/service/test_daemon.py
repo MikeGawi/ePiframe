@@ -1365,6 +1365,28 @@ def test_unclean_stop_is_reported(make_service: MakeService) -> None:
     notifier.event.assert_called_once_with("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
 
 
+def test_failed_update_is_reported(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    Path(paths.FAILED_UPDATE_FILE).write_text(
+        '{"failed": "v2.6.0", "version": "v2.5.0", "log": "/var/x.log"}'
+    )
+    service = make_service()
+    notifier = spy(service)
+
+    service.check_last_stop()
+
+    notifier.event.assert_called_once_with(
+        "update_failed",
+        "the update to ePiframe v2.6.0 failed, v2.5.0 runs again with the settings"
+        " of before the update (log: /var/x.log)",
+        State.PROBLEM,
+        detail="v2.6.0",
+    )
+    assert "Warning! The update to ePiframe v2.6.0 failed" in caplog.text
+    assert not Path(paths.FAILED_UPDATE_FILE).exists()  # told once
+
+
 def test_clean_stop_is_not_reported(make_service: MakeService) -> None:
     service = make_service()
     notifier = spy(service)

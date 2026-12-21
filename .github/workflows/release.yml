@@ -1,6 +1,7 @@
 name: Release
 
-# attaches the DEB packages and the OpenAPI document to a published GitHub release
+# attaches the DEB packages (with their SHA-256 sums and attestations) and the OpenAPI
+# document to a published GitHub release
 on:
   release:
     types: [published]
@@ -14,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # the attestations (signed by GitHub, checked with gh attestation verify)
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,11 +26,19 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: scripts/build_deb.sh --check-tag "$TAG" --out dist
+      # install.sh --update of a DEB installation checks the package with them
+      - name: Their SHA-256 sums
+        working-directory: dist
+        run: sha256sum epiframe_*.deb > SHA256SUMS
+      - name: Their attestations
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: dist/SHA256SUMS
       - name: Attach them to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/*.deb --clobber
+        run: gh release upload "$TAG" dist/*.deb dist/SHA256SUMS --clobber
 
   openapi:
     name: OpenAPI document for the release

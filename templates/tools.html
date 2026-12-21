@@ -44,8 +44,8 @@
 			<i class="bi bi-arrow-up-circle me-2"></i>ePiframe <a class="ms-1" href="{{ release.url }}" target="_blank" rel="noopener">{{ release.tag }}</a>&nbsp;is available
 		</h2>
 		{% if deb %}
-		<p class="mb-1">Download the DEB package for this device from the release page and install it (see <em>Install the DEB package</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
-		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb</code></pre>
+		<p class="mb-1">Update the DEB package (see <em>Update the DEB package</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
+		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo /opt/epiframe/install.sh --update</code></pre>
 		{% else %}
 		<p class="mb-1">Update it in the ePiframe folder (see <em>Update</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
 		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo ./install.sh --update</code></pre>
