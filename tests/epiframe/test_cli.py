@@ -208,6 +208,7 @@ def test_broken_config_file(
         ("setup-drive", "ConsoleSetup"),
         ("setup-drive --web", "SetupServer"),
         ("test-telegram", "TelegramTest"),
+        ("test-webhook", "WebhookTest"),
         ("test-weather", "WeatherTest"),
         ("doctor", "Doctor"),
     ],

@@ -138,7 +138,7 @@ Since ePiframe 2.3. `GET /api/settings` answers `{"sections": [{"name": "Display
 order of the WebUI (`GET /api/settings/<section>`: one such section), one entry per setting:
 * `name`, `description` - e.g. `slide_interval`, and its help text
 * `value`, `default` - texts, as in `config.cfg` (switches: `1` or `0`); `<hidden>` is a secret that is set (the
-  Telegram `token`, the OpenWeather `apikey`)
+  Telegram `token`, the OpenWeather `apikey`, the `webhook_url`)
 * `type`, `choices`, `minimum`, `maximum` - what it takes
 * `active` - whether it is used now; `false`: it depends on another setting (e.g. `font` on `show_weather`)
 * `restart` - a change is used after a restart of the service

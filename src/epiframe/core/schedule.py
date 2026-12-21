@@ -38,6 +38,14 @@ def parse_clock(value: str) -> time:
     return datetime.strptime(value.strip(), TIME_FORMAT).time()
 
 
+def check_clock(value: str) -> None:
+    """Configuration check of a time of the day."""
+    try:
+        parse_clock(value)
+    except ValueError:
+        raise ValueError("it must be a time like 20:00") from None
+
+
 def _since_midnight(clock: time) -> timedelta:
     return timedelta(hours=clock.hour, minutes=clock.minute)
 

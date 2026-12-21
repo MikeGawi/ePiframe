@@ -20,8 +20,8 @@ def check_prefix(value: str) -> None:
 
 
 def check_link(value: str) -> None:
-    """Configuration check of the ``home_assistant_url`` entry (a link of the
-    WebUI, so only a web address)."""
+    """Configuration check of the ``home_assistant_url`` (a link of the WebUI, so
+    only a web address) and ``webhook_url`` entries."""
     if value and not re.fullmatch(r"https?://[^\s/?#]+\S*", value):
         raise ValueError(
             "it must be a web address, e.g. http://homeassistant.local:8123"

@@ -41,11 +41,7 @@ def uptime_text(uptime: timedelta | None) -> str:
 
 
 def temperature_text(celsius: float | None, metric: bool) -> str:
-    if celsius is None:
-        return NOTHING
-    if metric:
-        return f"{celsius:.1f}\N{DEGREE SIGN}C"
-    return f"{system.fahrenheit(celsius):.1f}\N{DEGREE SIGN}F"
+    return NOTHING if celsius is None else system.degrees(celsius, metric=metric)
 
 
 def service_text(running: bool) -> str:

@@ -157,6 +157,10 @@ HDMI:
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at
       the wake-up; with `use_telebot=0` the notifications still come
+- [ ] More notifications (`[Notifications]`): the router off for 15 minutes: one message with the times after it is
+      back; `notify_digest` a few minutes ahead: the summary comes, once a day, also after a restart
+- [ ] Webhook: `epiframe test-webhook` with a webhook of Home Assistant; `webhook_photo=1`: a photo change starts its
+      automation; with Home Assistant off for some minutes the notifications come later, in order
 - [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
       stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
       (restart, reboot), plugins, API docs

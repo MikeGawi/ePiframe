@@ -165,6 +165,7 @@ def test_settings(make_frame: MakeFrame) -> None:
 
     assert frame.slide_interval == 300
     assert frame.metric is False
+    assert frame.temperature_text(80) == "176.0\N{DEGREE SIGN}F"
     assert frame.token == TOKEN
     assert frame.chat_id == "1,2"
     assert frame.interval_enabled is False
@@ -181,6 +182,9 @@ def test_settings_other_values(make_frame: MakeFrame) -> None:
     frame = make_frame(units="metric", interval_mult="1", allow_triggers="1")
 
     assert frame.metric is True
+    assert frame.webhook_photo is False
+    assert (frame.webhook_url, frame.webhook_secret) == ("", "")
+    assert frame.temperature_text(80) == "80.0\N{DEGREE SIGN}C"
     assert frame.interval_enabled is True
     assert frame.triggers_enabled is True
 

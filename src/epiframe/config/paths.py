@@ -16,7 +16,8 @@ Without them the 1.x layout is used: ``config.cfg`` in the ePiframe directory,
 :mod:`epiframe.core.releases`, ``misc/before-restore.zip`` (the frame before the
 last restored backup), see :mod:`epiframe.backup.restore`, ``misc/setup.pending``
 (the first-run setup isn't done), see :mod:`epiframe.core.first_setup`, and
-``misc/welcome.json``, see :mod:`epiframe.service.welcome`. The service tells
+``misc/welcome.json``, see :mod:`epiframe.service.welcome`, and
+``misc/notify.json``, see :mod:`epiframe.notify.memory`. The service tells
 ``epiframe status`` the next photo change in ``/run/epiframe/status.json`` (in
 RAM: the systemd ``RuntimeDirectory`` of the service, ``RUNTIME_DIRECTORY`` in
 its environment).
@@ -83,6 +84,8 @@ BEFORE_RESTORE_FILE = str(
 SETUP_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "setup.pending")
 # what the welcome screen says, while it is on the display
 WELCOME_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "welcome.json")
+# what was notified about: the release, the daily summary
+NOTIFY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "notify.json")
 RELEASE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "release.json")
 # in RAM, kept by systemd while the service runs (RuntimeDirectory=epiframe)
 RUNTIME_DIR = Path(os.environ.get(RUNTIME_DIR_ENV) or DEFAULT_RUNTIME_DIR)

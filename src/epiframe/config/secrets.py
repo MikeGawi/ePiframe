@@ -1,5 +1,5 @@
 """Which configuration entries are secrets: never shown in the support bundle or
-answered by the REST API."""
+answered by the REST API. The address of a webhook is one: who knows it can use it."""
 
 import re
 
@@ -7,7 +7,7 @@ from epiframe.config.base import ConfigBase
 from epiframe.config.property import PropertyType
 
 HIDDEN = "<hidden>"  # shown instead of the value of a secret
-SECRET_NAME = re.compile(r"key|token|password|passw|secret", re.IGNORECASE)
+SECRET_NAME = re.compile(r"key|token|password|passw|secret|webhook_url", re.IGNORECASE)
 SECRET_TYPES = (PropertyType.STRING, PropertyType.PASSWORD)
 
 

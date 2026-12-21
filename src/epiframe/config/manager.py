@@ -311,6 +311,19 @@ def _telegram_settings() -> list[ConfigProperty]:
     ]
 
 
+def _notification_settings() -> list[ConfigProperty]:
+    return [
+        ConfigProperty("notify_offline", BOOLEAN),
+        ConfigProperty("notify_disk", BOOLEAN),
+        ConfigProperty("notify_temperature", BOOLEAN),
+        ConfigProperty("notify_version", BOOLEAN),
+        ConfigProperty("notify_digest", not_empty=False, check=schedule.check_clock),
+        ConfigProperty("webhook_url", not_empty=False, check=check_link),
+        ConfigProperty("webhook_secret", PropertyType.PASSWORD, not_empty=False),
+        ConfigProperty("webhook_photo", BOOLEAN),
+    ]
+
+
 def _web_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_web", BOOLEAN, reset_needed=True),
@@ -402,6 +415,7 @@ class ConfigManager(ConfigBase):
             *_filtering_settings(),
             *_weather_settings(),
             *_telegram_settings(),
+            *_notification_settings(),
             *_web_settings(),
             *_home_assistant_settings(),
             *_button_settings(),

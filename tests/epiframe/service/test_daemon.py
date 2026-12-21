@@ -18,7 +18,6 @@ from unittest.mock import MagicMock, call, create_autospec
 import pytest
 import requests
 
-from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
 from epiframe.buttons.watcher import FrameButtons
 from epiframe.config import paths
@@ -30,6 +29,9 @@ from epiframe.display.icons import Icon
 from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.mqtt.client import HomeAssistant
+from epiframe.notify.conditions import Conditions
+from epiframe.notify.message import State
+from epiframe.notify.notifier import UNCLEAN_STOP, Kind, Notifier
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.problems import ProblemStore
 from epiframe.service import daemon, unclean
@@ -1274,7 +1276,7 @@ def test_run_with_a_broken_config(
     assert f"Error loading {config} configuration file!" in capsys.readouterr().out
 
 
-# ------------------------------------------------------ Telegram notifications
+# --------------------------------------------------------------- notifications
 
 
 def spy(service: Service) -> MagicMock:
@@ -1360,7 +1362,7 @@ def test_unclean_stop_is_reported(make_service: MakeService) -> None:
 
     service.check_last_stop()
 
-    notifier.event.assert_called_once_with(UNCLEAN_STOP)
+    notifier.event.assert_called_once_with("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
 
 
 def test_clean_stop_is_not_reported(make_service: MakeService) -> None:
@@ -1392,13 +1394,46 @@ def test_notification_error_is_logged(
 ) -> None:
     service = make_service()
     notifier = spy(service)
+    service.conditions = create_autospec(Conditions, instance=True)
+    service.conditions.check.side_effect = ValueError("broken disk")  # type: ignore[attr-defined]
     notifier.flush.side_effect = ValueError("broken config")
 
-    service.notify()
+    service.notify(online=True)  # one error doesn't stop the other
 
     assert messages(caplog) == [
-        "Error sending the Telegram notifications! broken config"
+        "Error with the notifications! broken disk",
+        "Error with the notifications! broken config",
     ]
+
+
+def test_conditions_are_checked_also_offline(
+    make_service: MakeService, connection: list[str | None]
+) -> None:
+    service = make_service()
+    service.conditions = create_autospec(Conditions, instance=True)
+    service.recovery = MagicMock(spec=NetworkRecovery)
+    connection.extend(["timed out", None])
+
+    service.check_network()
+    service.check_network()
+
+    check = service.conditions.check
+    assert check.call_args_list == [call(False), call(True)]  # type: ignore[attr-defined]
+
+
+def test_photo_change_is_told(make_service: MakeService, refresher: MagicMock) -> None:
+    service = make_service()
+    notifier = spy(service)
+    service.conditions = create_autospec(Conditions, instance=True)
+
+    refresher.times = None  # e.g. a calibration pattern
+    service.measured(1.0)
+    notifier.photo_shown.assert_not_called()
+    refresher.times = {Step.CONVERSION: 7.3}
+    service.measured(1.0)
+
+    notifier.photo_shown.assert_called_once_with()
+    service.conditions.photo_shown.assert_called_once_with()  # type: ignore[attr-defined]
 
 
 def test_problems_of_other_plugins_forgotten_at_the_start(

@@ -38,9 +38,10 @@ stop of its last run when it starts (:mod:`epiframe.service.unclean`: a power
 cut, a hang, a crash): it logs a warning, shows it in the status bar of the WebUI
 and checks its databases.
 
-The Telegram notifications (:mod:`epiframe.bot.notify`): failed photo
-changes, failed background indexing and an unclean stop go to ``notify_chat_id``;
-the internet connection check sends them while the frame is online.
+The notifications (:mod:`epiframe.notify`, Telegram messages and webhooks): failed
+photo changes, failed background indexing, an unclean stop and what
+:class:`~epiframe.notify.conditions.Conditions` finds; the internet connection check
+sends them while the frame is online.
 
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
 error after a failed one (until a photo is shown), offline while the internet
@@ -66,7 +67,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 
-from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import TelegramBot
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
@@ -84,6 +84,9 @@ from epiframe.display.process import (
     DisplayProcess,
     PhotoDisplay,
 )
+from epiframe.notify.conditions import Conditions
+from epiframe.notify.message import State
+from epiframe.notify.notifier import UNCLEAN_STOP, Kind, Notifier
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.problems import ProblemStore
@@ -204,6 +207,7 @@ class Service:
         self.recovery = NetworkRecovery(self.stopping.wait)
         self.releases = ReleaseCheck()
         self.notifier = Notifier(self.frame)
+        self.conditions = Conditions(self.frame, self.notifier)
         # the times of the last photo change, until the next statistics sample
         self.photo_times: deque[Sample] = deque(maxlen=1)
         self.update_started = time.monotonic()
@@ -307,11 +311,14 @@ class Service:
 
     def measured(self, display: float) -> None:
         """Keep the times of the finished photo change, with the seconds of the
-        ``display``, for the statistics (not for a calibration pattern)."""
+        ``display``, for the statistics and the notifications (not for a
+        calibration pattern)."""
         times = self.refresher.times
         if times:
             total = time.monotonic() - self.update_started
             self.photo_times.append(photo_sample(times, display, total))
+            self.conditions.photo_shown()
+            self.notifier.photo_shown()
 
     def failed(self, problem: str) -> None:
         self.icons(on=(Icon.ERROR,), off=(Icon.BUSY,))
@@ -425,7 +432,7 @@ class Service:
 
     def _check_last_stop(self) -> None:
         if unclean.started() is not None:
-            self.notifier.event(UNCLEAN_STOP)
+            self.notifier.event("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
             config = self.frame.config
             unclean.check_databases(
                 (config.get("photo_db_file"), self.frame.stats_file)
@@ -535,15 +542,21 @@ class Service:
             reboot=bool(config.getint("network_reboot")),
         )
         self.recovery.check(online, settings)
-        if online:
-            self.notify()
+        self.notify(online)
 
-    def notify(self) -> None:
-        """Send the waiting Telegram notifications (errors are only logged)."""
+    def notify(self, online: bool) -> None:
+        """Look for something to notify about and, while ``online``, send the
+        waiting notifications (errors are only logged)."""
+        self._safe_notifications(lambda: self.conditions.check(online))
+        if online:
+            self._safe_notifications(self.notifier.flush)
+
+    @staticmethod
+    def _safe_notifications(action: Callable[[], None]) -> None:
         try:
-            self.notifier.flush()
+            action()
         except Exception as error:
-            log.error(f"Error sending the Telegram notifications! {error}")
+            log.error(f"Error with the notifications! {error}")
 
     def watch_releases(self) -> None:
         """Check for a new ePiframe release once a day (``check_new_version``)

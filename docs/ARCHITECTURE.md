@@ -219,7 +219,7 @@ Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
 * `problems.py`: `Plugin.report_problem()` / `report_success()` keep the problems of the plugins in
   `plugin_problems.json` of the data folder (every process writes it, under a lock); ePiframe reports an exception of
   `refresh`, `draw_tile` and `service_thread` itself and ends it when the hook works again. The diagnostics
-  (*Plugins* check), the *Problem* entity of Home Assistant and the Telegram notifier (after `notify_after`, an hour by
+  (*Plugins* check), the *Problem* entity of Home Assistant and the notifier (after `notify_after`, an hour by
   default) read it; the service forgets the plugins that aren't enabled when it starts.
 * `network.py`: sessions with time limits and retries, `get_json` / `fetch_json` with `DataCache` (ETag, the last
   data offline), `redact` and `SecretFilter` (on the loggers of the plugins and urllib3).
@@ -275,7 +275,8 @@ a template and a tutorial.
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
 | `display/` | Drivers, the list of supported displays (`models.py`), the test pattern and the welcome screen, the display controller and process, status icons. |
 | `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`), the first-run setup (`web/setup_page.py`). |
-| `bot/` | The Telegram bot and the problem notifications. |
+| `bot/` | The Telegram bot. |
+| `notify/` | The notifications: what is told and when (`notifier.py`), the checks of every minute (`conditions.py`), the daily summary (`digest.py`), the channels (`telegram.py`, `webhook.py`) and what is remembered over a restart (`memory.py`, `notify.json` of the data folder). |
 | `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
 | `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |

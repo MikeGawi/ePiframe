@@ -26,6 +26,7 @@ from epiframe.diagnostics.doctor import Doctor
 from epiframe.diagnostics.frame import panel_text
 from epiframe.display.base import DisplayError
 from epiframe.display.controller import DisplayController, StateFile
+from epiframe.notify.console import WebhookTest
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.service import daemon
@@ -137,6 +138,10 @@ TOOLS: dict[str, tuple[Tool, str]] = {
     "test-telegram": (
         lambda config: TelegramTest(config).run(),
         "test the Telegram bot token and show the chat ids",
+    ),
+    "test-webhook": (
+        lambda config: WebhookTest(config).run(),
+        "send a test notification to the webhook",
     ),
     "test-weather": (
         lambda config: WeatherTest(config).run(),

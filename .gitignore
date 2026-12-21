@@ -133,6 +133,7 @@ dmypy.json
 /misc/before-restore.zip
 /misc/setup.pending
 /misc/welcome.json
+/misc/notify.json
 /misc/secret.key
 /misc/display.lock
 /misc/display.json
