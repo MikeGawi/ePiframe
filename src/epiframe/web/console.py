@@ -12,13 +12,12 @@ from collections.abc import Callable
 
 from epiframe.config.base import ConfigBase
 from epiframe.core.console import Ask, Say, ask_yes
-from epiframe.core.network import validate_ip
+from epiframe.core.network import ANY_ADDRESSES, network_address, url, validate_ip
 
 Serve = Callable[[str, int], None]  # host, port: serve until Ctrl+C
 Bind = Callable[[str, int], None]  # raises OSError if the port can't be used
 Probe = Callable[[], str | None]  # the address of this machine in the network
 
-ANY_ADDRESSES = ("0.0.0.0", "::")  # noqa: S104 (all interfaces, on purpose)
 PRIVILEGED_BELOW = 1024  # Linux: ip_unprivileged_port_start
 SERVICE_HINT = "stop the ePiframe service first: sudo systemctl stop ePiframe.service"
 
@@ -29,16 +28,6 @@ def bind(host: str, port: int) -> None:
     with socket.socket(family, socket.SOCK_STREAM) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind((host, port))
-
-
-def network_address() -> str | None:
-    """The IPv4 address of the default route (nothing is sent)."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(("192.0.2.1", 9))  # TEST-NET-1, never routed anywhere
-            return str(probe.getsockname()[0])
-    except OSError:
-        return None
 
 
 def bind_problem(error: OSError, port: int) -> str:
@@ -55,10 +44,6 @@ def bind_problem(error: OSError, port: int) -> str:
     if error.errno == errno.EADDRNOTAVAIL:
         return "This machine has no such address (use 0.0.0.0 for all addresses)"
     return str(error)
-
-
-def url(host: str, port: int) -> str:
-    return f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
 
 
 class WebTest:

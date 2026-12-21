@@ -215,6 +215,7 @@ INSTEAD: dict[str, Callable[[FileCommands], None]] = {
     "again": lambda commands: commands.test_convert(),
     "calibrate": lambda commands: commands.calibrate(),
     "pattern": lambda commands: commands.test_pattern(),
+    "welcome": lambda commands: commands.welcome(),
     "overlays": lambda commands: commands.overlays(),
     "temporary": lambda commands: commands.temporary(),
 }
@@ -313,6 +314,11 @@ def _frame_parsers(
         "--pattern",
         action="store_true",
         help="make the test pattern of the display (its size and colors) instead",
+    )
+    instead.add_argument(
+        "--welcome",
+        action="store_true",
+        help="make the welcome screen (the address of the WebUI) instead",
     )
     instead.add_argument(
         "--overlays",

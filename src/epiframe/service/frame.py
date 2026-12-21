@@ -60,6 +60,7 @@ class Trigger(Enum):
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
     TEST_PATTERN = ("prepare", "--pattern")  # the test pattern of the display
+    WELCOME = ("prepare", "--welcome")  # the address of the WebUI, no photos yet
     # the overlays again (a plugin's picture changed): the photo and its time stay
     OVERLAYS = ("prepare", "--overlays")
     # the temporary content (a message, an image): the photo and its time stay

@@ -25,6 +25,9 @@ address) is shown at once (out of the working hours only if triggers are
 allowed); the scheduled photo changes and the overlays wait while it lasts. At
 its end the same photo comes back with fresh overlays, or the next one when its
 time has passed meanwhile. A photo asked for ends it at once.
+
+The first picture of a new frame with the WebUI on is the welcome screen, also
+shown when there are no photos (:mod:`epiframe.service.welcome`).
 """
 
 import threading
@@ -35,6 +38,7 @@ from datetime import datetime, timedelta
 from epiframe.core.logs import get_logger
 from epiframe.service.frame import Care, Frame, Request, Trigger, Wake, timestamp_text
 from epiframe.service.published import publish
+from epiframe.service.welcome import WelcomeScreen
 from epiframe.temporary.model import Content
 
 INITIAL_DELAY = 10  # seconds after the start until the first photo change
@@ -86,6 +90,7 @@ class PhotoScheduler:
         self.start_refresh = start_refresh
         self.take_care = take_care
         self.scheduled = scheduled
+        self.welcome = WelcomeScreen(frame)
         self._wake = threading.Condition()
         self._trigger: Trigger | None = None
         self._care: Care | None = None
@@ -314,7 +319,9 @@ class PhotoScheduler:
         """The photo change the schedule wants now."""
         following = self.frame.next_update
         is_due = following is not None and following <= now
-        return Trigger.NEXT_PHOTO if is_due else None
+        if not is_due:
+            return None
+        return Trigger.WELCOME if self.welcome.first else Trigger.NEXT_PHOTO
 
     def work(self, trigger: Trigger | None) -> None:
         """Within the working hours."""
@@ -342,13 +349,19 @@ class PhotoScheduler:
         self._show_again = self._asleep = False
         self.frame.power_display(True)
         if self.start_refresh(trigger.arguments):
-            self.frame.timetable.photo_changed(_now())
+            self.shown(trigger)
+        elif self.welcome.instead and self.start_refresh(Trigger.WELCOME.arguments):
+            self.shown(Trigger.WELCOME)
         else:
             self.frame.multiplier.remove()  # of the photo that had to go
             interval = timedelta(seconds=self.frame.slide_interval)
             self.frame.timetable.wait(_now(), interval)
         self.announce()
         self.log_next()
+
+    def shown(self, trigger: Trigger) -> None:
+        self.frame.timetable.photo_changed(_now())
+        self.welcome.shown(trigger is Trigger.WELCOME)
 
     def wake(self) -> None:
         """Within the working hours, the photo stays: the screen is on (switched

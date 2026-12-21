@@ -89,8 +89,11 @@ The script:
   reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
 * turns Wi-Fi power saving off and the hardware watchdog on (see [Wi-Fi power saving](#wi-fi-power-saving) and
   [Hardware watchdog](#hardware-watchdog)),
-* installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
-  [Google Drive](#google-drive-source) setup and shows the next steps.
+* installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`,
+* asks whether to set the frame up in a browser: *yes* turns the [WebUI](#web-user-interface) on for your network and
+  starts the frame with the [setup](#setup-in-the-browser); *no* leaves the WebUI off and offers the
+  [Google Drive](#google-drive-source) setup in the terminal,
+* shows the next steps.
 
 Options (`sudo ./install.sh --help` in the ePiframe folder):
 
@@ -103,7 +106,7 @@ Options (`sudo ./install.sh --help` in the ePiframe folder):
 | `--path DIR` | installation folder (default: `~/ePiframe`) |
 | `--user NAME` | user who owns the files and runs the service (default: the user who ran `sudo`) |
 | `--branch REF` | release tag or branch to install (default: the latest release) |
-| `--yes` | don't ask, take the default answers |
+| `--yes` | don't ask, take the default answers (the WebUI stays off) |
 | `--no-hardware` | not a Raspberry Pi (e.g. a PC for plugin development): skip the Raspberry Pi checks, SPI/I2C and the GPIO packages |
 
 The installation log is in `/tmp/epiframe-install.*.log` (kept when something fails).
@@ -130,7 +133,8 @@ The `epiframe` command runs as the `epiframe` user (through `sudo` for other use
 relative paths in the configuration and file arguments of the commands are relative to it.
 
 Like `install.sh`, the package enables SPI/I2C and the [hardware watchdog](#hardware-watchdog) and turns
-[Wi-Fi power saving](#wi-fi-power-saving) off on a Raspberry Pi.
+[Wi-Fi power saving](#wi-fi-power-saving) off on a Raspberry Pi. It asks whether to set the frame up in a browser too;
+without a terminal (or with `DEBIAN_FRONTEND=noninteractive`) it doesn't ask and leaves the WebUI off.
 
 Move to [next steps](#next-steps).
 
@@ -238,6 +242,26 @@ short; the full guide is in [docs/MIGRATION.md](docs/MIGRATION.md):
 * Command line options became [commands](#command-line): `./ePiframe.py --test` is now `epiframe test`.
 
 ## Next steps
+
+### Setup in the browser
+
+After *yes* to the question of the installer connect the display (and reboot, if the installer enabled SPI/I2C). The
+frame shows the **welcome screen**: the address of the WebUI and its QR code. Open the address, also shown by the
+installer, when the display doesn't work yet. The WebUI leads through:
+
+1. **Login** - the first [user](#webui-users). Without one anyone in your network can open the WebUI, also this setup.
+2. **Display** - the [display](#display) from the list, how the frame hangs, and the test pattern.
+3. **Photos** - the [local folder](#local-source), [Google Drive](#google-drive-source) or a [plugin](#plugins).
+4. **Test photo** - shows the first photo.
+
+A [backup](#backup-and-restore) of another frame can be restored instead. Every step can be left out, and the whole
+setup skipped; it is always in *Settings* → *Setup step by step*. Frames installed before ePiframe 2.5 don't start with
+it.
+
+The welcome screen also comes when a new frame has no photos to show, with the folder for them (or how to turn the WebUI
+on). The next photo replaces it.
+
+### Setup in the terminal
 
 * Connect the display (and reboot if the installer enabled SPI/I2C).
 * Put photos into the [local folder](#local-source) (`photos` in the ePiframe folder by default; DEB package:
@@ -442,7 +466,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Home** - the current photo (original and as displayed), upload a photo to show it, *Show Next Photo*
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
-* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore)
+* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore), the [setup step by step](#setup-in-the-browser)
 * **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
@@ -450,7 +474,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * The status bar shows the state of the frame, the next photo change, the system values and a [new ePiframe version](#new-version-notice); light and dark theme (`[Web interface]->dark_theme`)
 
 To configure:
-* Enable `[Web interface]->use_web=1`
+* Enable `[Web interface]->use_web=1` (the installer does it when you choose the [setup in the browser](#setup-in-the-browser))
 * Set the address in `[Web interface]->web_host` (`0.0.0.0` for all addresses of the frame) and the port in `[Web interface]->web_port` (80 by default: the service may use ports below 1024). Sometimes the port needs to be [open in the firewall](https://pimylifeup.com/raspberry-pi-ufw/).
 * [Restart](#service-control) the ePiframe service, then open *http://[address of the frame]:[port]/* in a browser
 
@@ -458,7 +482,7 @@ To configure:
 
 ### WebUI Users
 
-The WebUI can be protected with user names and passwords: create users (one or more) with `epiframe users`.
+The WebUI can be protected with user names and passwords: create users (one or more) with `epiframe users`, or the first one in the [setup](#setup-in-the-browser).
 
 **_NOTE_** - With at least one user the WebUI asks to log in, and the API needs a key. Deleting all users opens both for everyone again.
 
@@ -895,7 +919,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate | --pattern | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.

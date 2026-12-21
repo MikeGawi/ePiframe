@@ -74,6 +74,12 @@
 			</div>
 		</header>
 		<main class="flex-grow-1" id="content">
+			{% if setup_pending and not request.path.startswith("/setup") %}
+			<div class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2 mx-3 mt-3 mb-0" id="setup-pending">
+				<i class="bi bi-magic"></i><span>The setup of the frame isn't finished.</span>
+				<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('setup') }}">Continue the setup</a>
+			</div>
+			{% endif %}
 			<div class="messages px-3 pt-3">{{ flashes() }}</div>
 			{% block content %}{% endblock %}
 		</main>

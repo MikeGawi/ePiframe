@@ -141,7 +141,12 @@ def test_create_folders(bash: Bash, tmp_path: Path) -> None:
 
 
 def test_create_frame_config(bash: Bash, tmp_path: Path) -> None:
-    script = f"{AS_ME} PACKAGE_DIR={ROOT}; CONFIG_DIR={tmp_path}; create_frame_config"
+    data = tmp_path / "data"
+    data.mkdir()
+    script = (
+        f"{AS_ME} EPI_USER=$SERVICE_USER; PACKAGE_DIR={ROOT}; CONFIG_DIR={tmp_path};"
+        f" DATA_DIR={data}; create_frame_config"
+    )
 
     assert bash(script).returncode == 0
     config = tmp_path / "config.cfg"
@@ -149,9 +154,14 @@ def test_create_frame_config(bash: Bash, tmp_path: Path) -> None:
         config.read_text() == (ROOT / "src/epiframe/config/config.default").read_text()
     )
     assert config.stat().st_mode & 0o777 == 0o600
+    # the WebUI starts with the setup
+    marker = data / "setup.pending"
+    assert marker.read_text() == ""
     # an existing configuration stays
+    marker.unlink()
     config.write_text("[Mine]\n")
     assert bash(script).returncode == 0
+    assert not marker.exists()
     assert config.read_text() == "[Mine]\n"
 
 
@@ -284,6 +294,14 @@ def test_show_package_next_steps(bash: Bash) -> None:
     )
     assert "sudo dpkg-reconfigure epiframe" in steps
     assert "and reboot (SPI/I2C were enabled)" in reboot
+    web = bash("WEB_SETUP=1; show_package_next_steps").stdout
+    assert "in a browser and set the frame up" in web
+    assert "check-config" not in web
+
+
+def test_no_question_in_a_noninteractive_apt(bash: Bash) -> None:
+    env = {"DEBIAN_FRONTEND": "noninteractive"}
+    assert bash("has_terminal || echo none", env).stdout == "none\n"
 
 
 CONFIGURE_STEPS = (

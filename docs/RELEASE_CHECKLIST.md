@@ -53,6 +53,13 @@ On each:
 
 - [ ] `install.sh` on a fresh card (`sudo bash install.sh --branch <release commit or branch>` before the tag
       exists): no errors, next steps shown, SPI/I2C enabled, reboot asked when needed
+- [ ] The question about the setup in a browser: *yes* → the WebUI is on, the next steps show the right address, the
+      display shows the welcome screen (after the reboot when one is needed) and a phone reads its QR code; *no* and
+      `--yes` → the WebUI stays off. The same with the DEB package (`apt` asks in the terminal)
+- [ ] The setup in the browser: login, display with the test pattern, photo source, test photo, *Finish*; the home page
+      leads to it until then, later it is in the *Settings*; `--update` of an older frame doesn't start it
+- [ ] A new frame without photos shows the welcome screen once (no refresh of an e-Paper every photo change), then
+      the first photo after photos are added
 - [ ] `sudo ~/ePiframe/scripts/smoke_install.sh` passes
 - [ ] `sudo ./install.sh --update` from the previous release keeps `config.cfg` and the users, starts the
       service; a second `--update` says "up to date"

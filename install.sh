@@ -78,6 +78,8 @@ INSTALL_DIR=""
 EPI_USER=""
 REF=""
 ASSUME_YES=0
+NEW_CONFIG=0
+WEB_SETUP=0
 HARDWARE=1
 REBOOT_NEEDED=0
 LOG="/dev/null"
@@ -836,8 +838,50 @@ function replace_existing_service {
 
 function create_config {
 	[[ -f $INSTALL_DIR/config.cfg ]] && return 0
+	NEW_CONFIG=1
 	install -o "$EPI_USER" -g "$(id -gn "$EPI_USER")" -m 0600 \
-		"$INSTALL_DIR/$DEFAULT_CONFIG" "$INSTALL_DIR/config.cfg"
+		"$INSTALL_DIR/$DEFAULT_CONFIG" "$INSTALL_DIR/config.cfg" \
+		&& mark_new_frame "$INSTALL_DIR/misc"
+}
+
+# mark_new_frame DATA_FOLDER: the WebUI starts with the setup of the frame
+function mark_new_frame {
+	install -o "$EPI_USER" -g "$(id -gn "$EPI_USER")" -m 0644 /dev/null "$1/setup.pending"
+}
+
+function has_terminal {
+	[[ -t 0 ]]
+}
+
+# offer_web_setup CONFIG: turn the WebUI of a new installation on. It opens a port in
+# the network, so only for an answer: never with --yes or without a terminal
+function offer_web_setup {
+	(( NEW_CONFIG )) && (( ! ASSUME_YES )) && has_terminal || return 0
+	confirm "Set the frame up in a browser (turns on the WebUI for your network)?" Y || return 0
+	# the file keeps its owner and mode
+	sed -i --follow-symlinks 's/^use_web=.*/use_web=1/' "$1" || die "Can't change $1"
+	WEB_SETUP=1
+}
+
+function start_web_setup {
+	(( WEB_SETUP )) || return 0
+	(( REBOOT_NEEDED )) || step "Starting $SERVICE" systemctl start "$SERVICE"
+}
+
+function web_address {
+	local address
+	address=$(hostname -I 2> /dev/null | awk '{print $1}')
+	echo "http://${address:-<address of the frame>}/"
+}
+
+# the last step of "Next steps" after offer_web_setup
+function show_web_setup {
+	if (( REBOOT_NEEDED )); then
+		info "2. After the reboot open $(web_address) in a browser and set the frame up"
+	else
+		info "2. Open $(web_address) in a browser and set the frame up"
+	fi
+	info "   The display shows the address too, when it works already"
 }
 
 function offer_drive_setup {
@@ -1000,6 +1044,10 @@ function show_next_steps {
 	else
 		info "1. Connect the display"
 	fi
+	if (( WEB_SETUP )); then
+		show_web_setup
+		return 0
+	fi
 	info "2. Coming from ePiframe 1.x? Copy its config.cfg and misc/users.db into $folder"
 	info "3. Configure ePiframe in $folder/config.cfg (the photo source at least)"
 	info "4. Check it with: epiframe check-config"
@@ -1049,7 +1097,9 @@ function run_install {
 	install_code
 	install_frame
 	step "Creating config.cfg" create_config
-	offer_drive_setup
+	offer_web_setup "$INSTALL_DIR/config.cfg"
+	(( WEB_SETUP )) || offer_drive_setup
+	start_web_setup
 	show_next_steps
 }
 

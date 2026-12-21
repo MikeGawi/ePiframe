@@ -18,6 +18,7 @@ from werkzeug.serving import BaseWSGIServer, make_server
 from epiframe.config import paths
 from epiframe.config.base import ConfigBase
 from epiframe.core.audit import audit
+from epiframe.core.first_setup import FirstSetup
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
 from epiframe.service.frame import Frame, Request
@@ -32,6 +33,7 @@ from epiframe.web import (
     installer_page,
     oauth_page,
     pages,
+    setup_page,
     tiles_page,
 )
 from epiframe.web.actor import who
@@ -126,6 +128,7 @@ class WebUI:
         tiles_page.register(self.app)
         display_page.register(self.app)
         backup_page.register(self.app)
+        setup_page.register(self.app)
         oauth_page.register(self.app)
         installer_page.register(self.app)
         self._drive_setup()
@@ -245,6 +248,8 @@ class WebUI:
             "version": VERSION,
             "can_control": allowed(Level.CONTROL),  # the home page's controls
             "home_assistant": self._home_assistant(),
+            # the banner of every page: go on with the first-run setup
+            "setup_pending": FirstSetup().pending and allowed(Level.ADMIN),
         }
 
     def _home_assistant(self) -> str:

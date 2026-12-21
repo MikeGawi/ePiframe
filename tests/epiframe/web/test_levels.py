@@ -128,6 +128,7 @@ def test_without_users_everything_is_allowed(client: FlaskClient) -> None:
         ("/calibrate-display", (FORBIDDEN, FORBIDDEN, OK)),
         ("/choose-display", (FORBIDDEN, FORBIDDEN, OK)),
         ("/backup", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/setup/display", (FORBIDDEN, FORBIDDEN, OK)),
         ("/export", (FORBIDDEN, FORBIDDEN, OK)),
         ("/plugins", (FORBIDDEN, FORBIDDEN, OK)),
         ("/plugins/tiles", (FORBIDDEN, FORBIDDEN, OK)),

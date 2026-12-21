@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import socket
 import tempfile
 from pathlib import Path
 
@@ -11,6 +12,7 @@ CHUNK_SIZE = 64 * 1024
 # answers with an empty page (HTTP 204), made for connection checks
 CONNECTIVITY_URL = "https://connectivitycheck.gstatic.com/generate_204"
 CONNECTIVITY_TIMEOUT = 10  # seconds
+ANY_ADDRESSES = ("0.0.0.0", "::")  # noqa: S104 (all interfaces, on purpose)
 
 
 def check_internet(url: str, timeout: float) -> str | None:
@@ -24,6 +26,20 @@ def check_internet(url: str, timeout: float) -> str | None:
     except requests.RequestException as exception:
         return str(exception)
     return None
+
+
+def network_address() -> str | None:
+    """The IPv4 address of the default route (nothing is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))  # TEST-NET-1, never routed anywhere
+            return str(probe.getsockname()[0])
+    except OSError:
+        return None
+
+
+def url(host: str, port: int) -> str:
+    return f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
 
 
 def validate_ip(value: str) -> None:

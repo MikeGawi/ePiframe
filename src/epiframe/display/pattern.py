@@ -82,10 +82,10 @@ def pattern_image(
     padding = max(min(width, height) // 24, 2 * LINE)
     left, top, right, bottom = safe.bounds(image.size, padding)
     row = (bottom - top) // 6
-    _text(draw, (left, top, right, top + row), pattern.name)
-    _text(draw, (left, top + row, right, top + 2 * row), pattern.details)
+    fit_text(draw, (left, top, right, top + row), pattern.name)
+    fit_text(draw, (left, top + row, right, top + 2 * row), pattern.details)
     _bars(draw, (left, top + 2 * row, right, bottom - row), pattern.bars)
-    _text(draw, (left, bottom - row, right, bottom), QUESTION)
+    fit_text(draw, (left, bottom - row, right, bottom), QUESTION)
     return orientation.stored(image)
 
 
@@ -104,10 +104,12 @@ def _bar(draw: ImageDraw.ImageDraw, box: Box, bar: Bar) -> None:
     (left, top, right, bottom), (name, color) = box, bar
     draw.rectangle((left, top, right - 1, bottom - 1), fill=color, outline="black")
     brightness = color[0] * 0.3 + color[1] * 0.59 + color[2] * 0.11
-    _text(draw, box, name, "white" if brightness < DARK else "black")
+    fit_text(draw, box, name, "white" if brightness < DARK else "black")
 
 
-def _text(draw: ImageDraw.ImageDraw, box: Box, text: str, fill: str = "black") -> None:
+def fit_text(
+    draw: ImageDraw.ImageDraw, box: Box, text: str, fill: str = "black"
+) -> None:
     """``text`` in the middle of ``box``, as big as it fits (not at all if even the
     smallest font doesn't)."""
     left, top, right, bottom = box

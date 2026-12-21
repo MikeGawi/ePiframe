@@ -268,13 +268,13 @@ a template and a tutorial.
 |---|---|
 | `cli.py` | The `epiframe` command and its subcommands. |
 | `config/` | The configuration (INI + defaults, types, dependencies, legacy names), changes of single settings for the REST API (`changes.py`), which settings are secrets (`secrets.py`) and the paths. |
-| `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
-| `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
+| `core/` | Logs, files, network, whether the first-run setup is to be done (`first_setup.py`), schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
+| `service/` | The service: threads, scheduler, when the welcome screen comes (`welcome.py`), refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
 | `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
-| `display/` | Drivers, the list of supported displays (`models.py`), the display controller and process, status icons. |
-| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
+| `display/` | Drivers, the list of supported displays (`models.py`), the test pattern and the welcome screen, the display controller and process, status icons. |
+| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`), the first-run setup (`web/setup_page.py`). |
 | `bot/` | The Telegram bot and the problem notifications. |
 | `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
 | `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |

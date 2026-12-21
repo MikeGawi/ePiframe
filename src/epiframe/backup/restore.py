@@ -26,6 +26,7 @@ from epiframe.config.base import ConfigBase
 from epiframe.config.manager import ConfigManager
 from epiframe.config.property import ConfigError, ConfigProperty, ConfigWarning
 from epiframe.core.files import write_bytes_atomic, write_text_atomic
+from epiframe.core.first_setup import FirstSetup
 from epiframe.core.logs import get_logger
 from epiframe.plugins.catalog import Catalog, Entry, read_catalog
 from epiframe.plugins.installer import CONFIG, Installer, InstallError
@@ -319,5 +320,6 @@ def restore(
             f"Restored only in part: {error}. What was there before is in"
             f" {outcome.saved}: restore it when the problem is solved"
         ) from error
+    FirstSetup().finish()  # a frame with a restored backup is set up
     log.info(f"Backup of {plan.backup.created} restored, the state before: {before}")
     return outcome

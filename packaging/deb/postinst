@@ -46,8 +46,15 @@ function create_folders {
 
 function create_frame_config {
 	[[ -f $CONFIG_DIR/config.cfg ]] && return 0
+	NEW_CONFIG=1
 	install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 \
-		"$PACKAGE_DIR/$DEFAULT_CONFIG" "$CONFIG_DIR/config.cfg"
+		"$PACKAGE_DIR/$DEFAULT_CONFIG" "$CONFIG_DIR/config.cfg" \
+		&& mark_new_frame "$DATA_DIR"
+}
+
+# nobody answers in a noninteractive apt (e.g. unattended upgrades)
+function has_terminal {
+	[[ -t 0 && ${DEBIAN_FRONTEND:-} != noninteractive ]]
 }
 
 # ------------------------------------------------------------------ Python venv
@@ -118,6 +125,10 @@ function show_package_next_steps {
 	else
 		info "1. Connect the display"
 	fi
+	if (( WEB_SETUP )); then
+		show_web_setup
+		return 0
+	fi
 	info "2. Coming from ePiframe 1.x? Copy its config.cfg into $CONFIG_DIR and misc/users.db into $DATA_DIR (owner $SERVICE_USER)"
 	info "3. Configure ePiframe in $CONFIG_DIR/config.cfg (the photo source at least)"
 	info "4. Check it with: epiframe check-config"
@@ -157,6 +168,8 @@ function configure {
 	header "Installing the ePiframe service"
 	step "Compiling the Python code" compile_code
 	step "Setting up $SERVICE" setup_service "$previous"
+	offer_web_setup "$CONFIG_DIR/config.cfg"
+	systemd_running && start_web_setup
 	check_other_installation
 	[[ -n $previous ]] || show_package_next_steps
 	rm -f "$LOG"
