@@ -406,6 +406,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "clean",
         "restart",
         "reboot",
+        "update",
         "poweroff",
         "storage",
         "weather",

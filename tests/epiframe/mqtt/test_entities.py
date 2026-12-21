@@ -1,6 +1,7 @@
 import json
 from collections import defaultdict
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from jinja2 import StrictUndefined
@@ -159,7 +160,20 @@ def test_payloads(make_mqtt_frame: MakeFrame) -> None:
         state_topic="epiframe/abc/state",
         value_template="{{ value_json['update'] | tojson }}",
     )
-    assert "command_topic" not in payloads["update/update"]  # no install from there
+    assert "command_topic" not in payloads["update/update"]  # no update unit
+
+
+@pytest.mark.parametrize(("level", "install"), [("admin", True), ("control", False)])
+def test_install_from_home_assistant(
+    make_mqtt_frame: MakeFrame, level: str, install: bool
+) -> None:
+    with patch("epiframe.core.updater.installed", return_value=True):
+        payloads = entities(make_mqtt_frame(mqtt_level=level))
+
+    update = payloads["update/update"]
+    assert ("button/update" in payloads) is False  # the install of the entity
+    assert (update.get("command_topic") == "epiframe/abc/command/update") is install
+    assert (update.get("payload_install") == "install") is install
 
 
 def test_templates_render_in_home_assistant(make_mqtt_frame: MakeFrame) -> None:

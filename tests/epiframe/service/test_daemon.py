@@ -1,4 +1,5 @@
 import faulthandler
+import json
 import logging
 import os
 import signal
@@ -13,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from types import FrameType
 from typing import Any
-from unittest.mock import MagicMock, call, create_autospec
+from unittest.mock import MagicMock, call, create_autospec, patch
 
 import pytest
 import requests
@@ -68,6 +69,7 @@ from epiframe.temporary.model import Content
 from epiframe.temporary.model import Kind as ContentKind
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from epiframe.update.times import Step
+from epiframe.version import VERSION
 from tests.epiframe.service.conftest import WORKING, write_config
 
 TOKEN = "1:abc"  # noqa: S105 (fake)
@@ -1385,6 +1387,54 @@ def test_failed_update_is_reported(
     )
     assert "Warning! The update to ePiframe v2.6.0 failed" in caplog.text
     assert not Path(paths.FAILED_UPDATE_FILE).exists()  # told once
+
+
+def write_update_mark(version: str) -> None:
+    Path(paths.UPDATE_STARTED_FILE).write_text(
+        json.dumps({"version": version, "tag": "v9.0.0", "time": 1.0})
+    )
+
+
+def test_update_result_is_reported(make_service: MakeService) -> None:
+    write_update_mark("v1.0.0")
+    service = make_service()
+    notifier = spy(service)
+
+    with patch("epiframe.core.updater.running", return_value=False):
+        service.check_update()
+        service.check_update()  # told once
+
+    notifier.event.assert_called_once_with(
+        "updated", f"ePiframe was updated from v1.0.0 to {VERSION}", detail=VERSION
+    )
+
+
+@pytest.mark.parametrize("went_back", [False, True])
+def test_update_without_a_new_version(
+    make_service: MakeService, went_back: bool
+) -> None:
+    write_update_mark(VERSION)
+    service = make_service()
+    service.update_went_back = went_back
+    notifier = spy(service)
+
+    with patch("epiframe.core.updater.running", return_value=False):
+        service.check_update()
+
+    assert notifier.event.called is not went_back  # a failure was told at the start
+    assert not Path(paths.UPDATE_STARTED_FILE).exists()
+
+
+def test_failed_update_is_not_told_twice(make_service: MakeService) -> None:
+    Path(paths.FAILED_UPDATE_FILE).write_text(
+        '{"failed": "v9.0.0", "version": "v2.5.0", "log": "/var/x.log"}'
+    )
+    service = make_service()
+    spy(service)
+
+    service.check_last_stop()
+
+    assert service.update_went_back
 
 
 def test_clean_stop_is_not_reported(make_service: MakeService) -> None:

@@ -30,6 +30,7 @@
       * [Tiles](#tiles)
    * [Update](#update)
       * [Update the DEB package](#update-the-deb-package)
+      * [Update from the WebUI, the bot or Home Assistant](#update-from-the-webui-the-bot-or-home-assistant)
       * [When an update fails](#when-an-update-fails)
       * [Check a downloaded package](#check-a-downloaded-package)
       * [New version notice](#new-version-notice)
@@ -91,10 +92,11 @@ The script:
   is not changed; prebuilt packages from [piwheels](https://www.piwheels.org/) on 32-bit Raspberry Pi OS),
 * downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
 * enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
-  reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
+  reboot, power off, restart ePiframe, use the HDMI viewer and start the [update](#update-from-the-webui-the-bot-or-home-assistant)
+  without a password (`/etc/sudoers.d/epiframe`),
 * turns Wi-Fi power saving off and the hardware watchdog on (see [Wi-Fi power saving](#wi-fi-power-saving) and
   [Hardware watchdog](#hardware-watchdog)),
-* installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`,
+* installs and enables the `ePiframe` service, the `epiframe-update` unit and the `epiframe` command, creates `config.cfg`,
 * asks whether to set the frame up in a browser: *yes* turns the [WebUI](#web-user-interface) on for your network and
   starts the frame with the [setup](#setup-in-the-browser); *no* leaves the WebUI off and offers the
   [Google Drive](#google-drive-source) setup in the terminal,
@@ -402,6 +404,7 @@ display - Turn the HDMI display on or off (# = on/off/toggle), show its state
 clean - Clean the e-Paper display (black, white, the photo again)
 restart - Restart the ePiframe service
 reboot - Reboot the frame
+update - Update ePiframe to the newest release (it goes back when that fails)
 poweroff - Power off the frame
 storage - Clear the e-Paper display to white and power off (to store the frame)
 message - Show a message on the frame (# = the text; 30m, 2h or 18:00 first: its time)
@@ -491,7 +494,8 @@ Home Assistant, Node-RED or your own script. Telegram is not needed for it. `epi
 ```
 
 * `event` - `photo_change`, `indexing`, `unclean_stop`, `plugin` (`detail`: the name of the plugin), `offline`
-  (`detail`: how many minutes), `disk`, `temperature`, `new_version` (`detail`: the version), `daily_summary` and, with
+  (`detail`: how many minutes), `disk`, `temperature`, `new_version` (`detail`: the version), `updated` (`detail`: the
+  new version), `update_not_done`, `update_failed` (`detail`: the failed version; see [Update](#update)), `daily_summary` and, with
   `webhook_photo=1`, `photo_shown` (after every photo change of the display; not sent to Telegram). It is in the
   `X-ePiframe-Event` header too
 * `state` - `problem`, `resolved` (it works again) or `info`
@@ -546,7 +550,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore), the [setup step by step](#setup-in-the-browser)
-* **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
+* **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users)); a new release with its notes and *Update Now* for admins
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
@@ -571,7 +575,7 @@ Every user has a level, the same in the WebUI and for the user's [API key](#api)
 |---|---|
 | `viewer` | look: the home page with the photo and the status, the statistics, the API documentation |
 | `control` | also change the photo and the display: next photo, show it longer, clean the display, upload a photo, display power, plugin actions (the *Tools* page) |
-| `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot and power off |
+| `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot, power off and the update |
 
 The first user is an admin, for the others you pick the level (it can be changed later); users of older versions are
 admins. For a wall tablet or Home Assistant add a user of its own with a lower
@@ -631,7 +635,7 @@ to write in YAML.
 | CPU temperature, Used memory, Load, Wi-Fi signal | Read once a minute; the load is the 1-minute load average, the Wi-Fi signal in dBm (*unknown* without Wi-Fi) |
 | Internet | On while the internet connection check of the frame works (checked every minute); the frame stays in Home Assistant while only the internet is down |
 | Problem | On while the photo change or the background indexing fails or a plugin reports a problem; its attributes say what failed and why. Off again after the next good one |
-| Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. It doesn't install: [update](#update) on the frame |
+| Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. With `mqtt_level=admin` its *Install* starts the [update](#update-from-the-webui-the-bot-or-home-assistant) and it shows *in progress* until the frame tells the result |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
@@ -829,6 +833,26 @@ It downloads the package of the latest release for this device (a pre-release in
 and keeps the installed one for going back. Then it stops the service, saves the settings and the databases in
 `/var/backups/epiframe/<date>`, installs the package and starts the service again.
 
+### Update from the WebUI, the bot or Home Assistant
+
+From ePiframe 2.5 on a new release (found by the [daily check](#new-version-notice)) can be installed without a
+terminal, by an admin:
+
+* *Update Now* on the *Tools* page of the [WebUI](#web-user-interface) (users of the `admin` [level](#webui-users)),
+  under the notes of the release; the page shows the log while it runs and reloads when the new version is up,
+* `/update` of the [Telegram bot](#telegram-bot) (chats with the `admin` level),
+* *Install* of the *Software* entity of [Home Assistant](#home-assistant) with `mqtt_level=admin`,
+* `/api/action=update` of the [REST API](docs/API.md) with an `admin` key.
+
+They all start the `epiframe-update` unit: it runs `install.sh --update --yes` as root, as in a terminal, always to the
+newest release (nothing of the request is passed to it; the service user may only start the unit,
+`/etc/sudoers.d/epiframe`). The output goes to `/var/log/epiframe-update.log`. The frame stops for a few minutes
+(longer on a Pi Zero, which may build Python packages) and tells the result afterwards in its log and as a
+[notification](#more-notifications) (webhook events `updated`, `update_not_done` or `update_failed`): a new version
+that doesn't start or keep running goes back as below. Nothing is updated by itself: only an admin starts it.
+
+**_NOTE_** - An installation from before 2.5 gets the unit with its next update in a terminal (`--update`, see above).
+
 ### When an update fails
 
 The update watches the new version: the service must start and keep running for 90 seconds. When it doesn't (or a step
@@ -859,13 +883,13 @@ afterwards.
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md on the documentation site,
+* on the *Tools* page of the WebUI, with the notes of the release (*What is new*), *Update Now* for admins (see [above](#update-from-the-webui-the-bot-or-home-assistant)), the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md on the documentation site,
 * in the status bar of the WebUI (*Update: v2.5.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package) and the link to the update steps,
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
 * once in the log of the service (`ePiframe v2.5.0 is available: ...`).
 
-Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
+Nothing is installed by itself: update when it suits you, see above (also from the WebUI, the bot or Home Assistant). The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
 
 ## Backup and restore
 

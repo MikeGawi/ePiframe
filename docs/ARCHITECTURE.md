@@ -265,6 +265,16 @@ a template and a tutorial.
   the installed one with [`scripts/fetch_release.py`](../scripts/fetch_release.py) (system Python, checked
   against `SHA256SUMS`), and goes back the same way. A dpkg file trigger on `/usr/bin/python3`
   (`packaging/deb/triggers`) makes `postinst triggered` rebuild the venv when the system Python changed.
+* **The update started by the frame**: both installations have the root unit `epiframe-update.service`
+  (`misc/epiframe-update.service.org`, `packaging/deb/epiframe-update.service`) with the fixed command
+  `install.sh --update --yes`; the sudoers rule lets the service user only start it. The `update` command
+  (`service/commands.py`, level admin: WebUI *Tools*, bot `/update`, REST API, Home Assistant *Install* of the
+  update entity) starts it through `core/updater.py`, which leaves `update-started.json` in the data folder;
+  `Service.check_update` (every minute) tells the result once the unit has ended (`updated` or
+  `update_not_done`; a rollback is told by `failed_update.py` already). The Tools page
+  (`web/update_page.py`, `static/js/update.js`) shows the release notes (kept in `release.json`, rendered by
+  `web/notes.py`: escaped, a few Markdown forms, http(s) links only) and follows the log
+  (`/var/log/epiframe-update.log`) through `/tools/update-state`.
 * **Releases** ([`release.yml`](../.github/workflows/release.yml)): publishing a GitHub release builds the DEB
   packages, their `SHA256SUMS` and attestations (`actions/attest-build-provenance`) and the OpenAPI document and
   attaches them to it.

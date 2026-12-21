@@ -55,6 +55,7 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
     StateFile(paths.DISPLAY_STATE_FILE).save(panel)
 
     save_state(State(VERSION, 1.0, Release("v9.0.0", "https://release")))
+    Path(paths.UPDATE_STARTED_FILE).write_text("{}")  # the frame started it
     health = Health(online=True, problems={"the photo change failed": "No photos"})
 
     state = FrameState(frame, lambda: health).read()
@@ -80,6 +81,7 @@ def test_state(make_mqtt_frame: MakeFrame) -> None:
             "latest_version": "9.0.0",
             "title": "ePiframe",
             "release_url": "https://release",
+            "in_progress": True,
         },
         "interval": 90,
         "full_refreshes": 120,
@@ -118,6 +120,7 @@ def test_nothing_known(
             "latest_version": installed,
             "title": "ePiframe",
             "release_url": "https://github.com/MikeGawi/ePiframe/releases",
+            "in_progress": False,
         },
         "interval": 10,
         "full_refreshes": 0,

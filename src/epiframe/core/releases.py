@@ -12,7 +12,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from epiframe.version import VERSION
 API_URL = "https://api.github.com/repos/MikeGawi/ePiframe/releases"
 API_HEADERS = {"Accept": "application/vnd.github+json"}
 PAGE_SIZE = 30  # the newest releases asked for
+MAX_NOTES = 20_000  # characters of the release notes kept
 TIMEOUT = 15  # seconds
 CHECK_EVERY = 24 * 3600  # seconds between the checks
 RETRY_AFTER = 3600  # seconds after a failed check
@@ -69,12 +70,18 @@ def is_pre_release(key: VersionKey) -> bool:
 class Release:
     tag: str  # e.g. v2.1.0
     url: str  # its page on GitHub (the release notes and the DEB packages)
+    # the release notes (Markdown of GitHub), shown before an update
+    notes: str = field(default="", compare=False, repr=False)
 
 
 def parse_releases(data: Iterable[dict[str, Any]]) -> list[Release]:
     """The published releases of an answer of the GitHub API."""
     return [
-        Release(str(item["tag_name"]), str(item.get("html_url", "")))
+        Release(
+            str(item["tag_name"]),
+            str(item.get("html_url", "")),
+            str(item.get("body") or "")[:MAX_NOTES],
+        )
         for item in data
         if not item.get("draft") and version_key(str(item.get("tag_name", "")))
     ]
@@ -157,7 +164,11 @@ def read_state(path: str | None = None) -> State | None:
     try:
         data = json.loads(Path(path or paths.RELEASE_FILE).read_text())
         found = data["newest"]
-        release = Release(found["tag"], found["url"]) if found else None
+        release = (
+            Release(found["tag"], found["url"], str(found.get("notes", "")))
+            if found
+            else None
+        )
         return State(str(data["version"]), float(data["checked"]), release)
     except (OSError, ValueError, KeyError, TypeError):
         return None

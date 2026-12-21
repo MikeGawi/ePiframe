@@ -154,6 +154,7 @@ function add_system_files {
 		&& install -m 0644 "$packaging/triggers" "$stage/DEBIAN/triggers" \
 		&& install -m 0755 "$packaging/epiframe" "$stage/usr/bin/epiframe" \
 		&& install -m 0644 "$packaging/$SERVICE" "$stage/usr/lib/systemd/system/$SERVICE" \
+		&& install -m 0644 "$packaging/$UPDATER" "$stage/usr/lib/systemd/system/$UPDATER" \
 		&& sudoers_rules "$PACKAGE" | sed 's/(install.sh)/(DEB package)/' > "$stage$SUDOERS_FILE" \
 		&& install -m 0644 "$packaging/copyright" "$doc/copyright" \
 		&& install -m 0644 "$ROOT/plugins/README.md" "$doc/README.plugins.md"

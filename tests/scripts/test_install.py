@@ -471,6 +471,47 @@ def test_render_unit(bash: Bash) -> None:
     assert "@" not in unit
 
 
+@pytest.mark.parametrize(("hardware", "options"), [("1", ""), ("0", " --no-hardware")])
+def test_render_the_update_unit(bash: Bash, hardware: str, options: str) -> None:
+    unit = bash(
+        f"HARDWARE={hardware}; render_unit {ROOT / 'misc/epiframe-update.service.org'}"
+        ' pi /home/pi/ePiframe "$(updater_options)"'
+    ).stdout
+
+    assert (
+        "\nExecStart=/bin/bash /home/pi/ePiframe/install.sh --update --yes"
+        f" --path /home/pi/ePiframe --user pi{options}\n" in unit
+    )
+    assert "@" not in unit
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["misc/epiframe-update.service.org", "packaging/deb/epiframe-update.service"],
+)
+def test_update_units(unit: str) -> None:
+    lines = (ROOT / unit).read_text().splitlines()
+
+    assert "Type=oneshot" in lines
+    assert "User=" not in "\n".join(lines)  # root: it installs packages
+    # root-owned /var/log: no link of the service user can be followed
+    assert "StandardOutput=truncate:/var/log/epiframe-update.log" in lines
+    assert "TimeoutStartSec=2h" in lines
+
+
+def test_install_unit_with_the_updater(bash: Bash, tmp_path: Path) -> None:
+    unit, updater = tmp_path / "ePiframe.service", tmp_path / "update.service"
+
+    result = bash(
+        f"UNIT_FILE={unit}; UPDATER_FILE={updater}; INSTALL_DIR={ROOT};"
+        " EPI_USER=pi; HARDWARE=1; function systemctl { :; }; install_unit"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"WorkingDirectory={ROOT}\n" in unit.read_text()
+    assert f"--path {ROOT} --user pi\n" in updater.read_text()
+
+
 @pytest.mark.parametrize(
     "unit", ["misc/ePiframe.service.org", "packaging/deb/ePiframe.service"]
 )
@@ -499,6 +540,9 @@ def test_sudoers_rules_match_the_service_commands(bash: Bash) -> None:
         "pi ALL=(root) NOPASSWD: /usr/bin/fbi, /usr/bin/pkill -KILL -x fbi",
         "pi ALL=(root) NOPASSWD: /usr/bin/nmcli radio wifi off,"
         " /usr/bin/nmcli radio wifi on",
+        # only the start of the update unit: no arguments
+        "pi ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start"
+        " epiframe-update.service",
     ]
 
 
@@ -1268,7 +1312,10 @@ def test_uninstall_removes_the_system_settings(
 ) -> None:
     wifi["file"].parent.mkdir()
     wifi["file"].write_text("[connection]\nwifi.powersave = 2\n")
-    others = [tmp_path / name for name in ("unit", "sudoers", "command", "watchdog")]
+    others = [
+        tmp_path / name
+        for name in ("unit", "sudoers", "command", "watchdog", "updater")
+    ]
     for path in others:
         path.write_text("x")
 
@@ -1277,6 +1324,7 @@ def test_uninstall_removes_the_system_settings(
             wifi,
             f"UNIT_FILE={others[0]}; SUDOERS_FILE={others[1]};"
             f" COMMAND_FILE={others[2]}; WATCHDOG_FILE={others[3]}; INSTALL_DIR=/x;"
+            f" UPDATER_FILE={others[4]};"
             " function service_enabled { false; }; function systemctl { :; };"
             " run_uninstall",
         )

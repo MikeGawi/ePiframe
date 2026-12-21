@@ -19,6 +19,10 @@ REPO_URL="https://github.com/MikeGawi/ePiframe.git"
 SERVICE="ePiframe.service"
 UNIT_FILE="/etc/systemd/system/$SERVICE"
 UNIT_TEMPLATE="misc/ePiframe.service.org"
+# the update the frame starts itself (WebUI, bot, Home Assistant, REST API)
+UPDATER="epiframe-update.service"
+UPDATER_FILE="/etc/systemd/system/$UPDATER"
+UPDATER_TEMPLATE="misc/epiframe-update.service.org"
 SUDOERS_FILE="/etc/sudoers.d/epiframe"
 COMMAND_FILE="/usr/local/bin/epiframe"
 # NetworkManager (Raspberry Pi OS Bookworm and newer) and the network interfaces
@@ -771,6 +775,9 @@ $1 ALL=(root) NOPASSWD: $systemctl reboot, $systemctl poweroff, $systemctl --no-
 $1 ALL=(root) NOPASSWD: $fbi, $pkill -KILL -x fbi
 # and restart the Wi-Fi when the frame lost its connection (network_recovery)
 $1 ALL=(root) NOPASSWD: $nmcli radio wifi off, $nmcli radio wifi on
+# and start the update (admins of the WebUI, the bot, Home Assistant): its unit has a
+# fixed command, nothing of the frame is passed to it
+$1 ALL=(root) NOPASSWD: $systemctl --no-block start $UPDATER
 EOF
 }
 
@@ -785,9 +792,15 @@ function install_sudoers {
 	return $result
 }
 
-# render_unit TEMPLATE USER DIR
+# render_unit TEMPLATE USER DIR [OPTIONS]
 function render_unit {
-	sed -e "s|@USER@|$2|g" -e "s|@DIR@|$3|g" "$1"
+	sed -e "s|@USER@|$2|g" -e "s|@DIR@|$3|g" -e "s| @OPTIONS@|${4:+ $4}|g" "$1"
+}
+
+# updater_options: what the update started by the frame needs of this installation
+function updater_options {
+	(( HARDWARE )) || echo --no-hardware
+	return 0
 }
 
 function install_unit {
@@ -796,6 +809,8 @@ function install_unit {
 	render_unit "$INSTALL_DIR/$UNIT_TEMPLATE" "$EPI_USER" "$INSTALL_DIR" > "$file" \
 		&& rm -f "$UNIT_FILE" \
 		&& install -m 0644 "$file" "$UNIT_FILE" \
+		&& render_unit "$INSTALL_DIR/$UPDATER_TEMPLATE" "$EPI_USER" "$INSTALL_DIR" "$(updater_options)" > "$file" \
+		&& install -m 0644 "$file" "$UPDATER_FILE" \
 		&& systemctl daemon-reload \
 		&& systemctl enable --quiet "$SERVICE"
 	local result=$?
@@ -826,7 +841,7 @@ function install_command {
 function install_service {
 	header "Installing the ePiframe service"
 	step "Adding $EPI_USER to the device groups" add_user_groups
-	step "Allowing reboot, restart, HDMI and Wi-Fi restart" install_sudoers
+	step "Allowing reboot, restart, HDMI, Wi-Fi restart and the update" install_sudoers
 	step "Installing $SERVICE" install_unit
 	step "Installing the epiframe command" install_command
 }
@@ -1096,7 +1111,7 @@ function show_next_steps {
 
 function show_uninstalled {
 	header "ePiframe was uninstalled"
-	info "The service, the epiframe command, the sudoers rule and the Wi-Fi power saving and hardware watchdog settings were removed"
+	info "The service, its update unit, the epiframe command, the sudoers rule and the Wi-Fi power saving and hardware watchdog settings were removed"
 	info "The ePiframe folder (configuration, photos, Python environment) was kept: ${INSTALL_DIR:-unknown}"
 	info "uv ($BIN_DIR/uv) and the system packages were kept"
 }
@@ -1437,7 +1452,7 @@ function run_uninstall {
 		stop_service
 		step "Disabling $SERVICE" systemctl disable --quiet "$SERVICE"
 	fi
-	rm -f "$UNIT_FILE" "$SUDOERS_FILE" "$COMMAND_FILE" "$WIFI_POWERSAVE_FILE" "$WATCHDOG_FILE"
+	rm -f "$UNIT_FILE" "$UPDATER_FILE" "$SUDOERS_FILE" "$COMMAND_FILE" "$WIFI_POWERSAVE_FILE" "$WATCHDOG_FILE"
 	systemctl daemon-reload
 	show_uninstalled
 }

@@ -35,6 +35,7 @@ from epiframe.web import (
     pages,
     setup_page,
     tiles_page,
+    update_page,
     users_page,
 )
 from epiframe.web.actor import who
@@ -131,6 +132,7 @@ class WebUI:
         backup_page.register(self.app)
         setup_page.register(self.app)
         users_page.register(self.app)
+        update_page.register(self.app)
         oauth_page.register(self.app)
         installer_page.register(self.app)
         self._drive_setup()
