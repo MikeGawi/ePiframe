@@ -9,9 +9,9 @@ endpoints added by plugins.
 The full reference is generated from the ePiframe code (so it always matches the installed version, plugin
 endpoints included):
 
-* **`/api-docs`** - *API* in the WebUI menu: the documentation where every request can be tried, with the API key
-  of the logged-in user filled in.
-* **`/api-docs/public`** - the same documentation on its own, without the WebUI login (enter the API key there).
+* **`/api-docs`** - *API* in the WebUI menu: the documentation where every request can be tried, with the login of
+  the WebUI.
+* **`/api-docs/public`** - the same documentation on its own, for people without a WebUI login (they enter an API key there).
 * **`/api/openapi.json`** - the [OpenAPI](https://spec.openapis.org/oas/v3.1.0) 3.1 document, for OpenAPI viewers
   and client generators. It needs no API key.
 
@@ -21,15 +21,15 @@ Every [release](https://github.com/MikeGawi/ePiframe/releases) has the document 
 ## Authentication
 
 Without [WebUI users](../INSTALL.md#webui-users) the API is open to everybody on the network. With at least one
-user every request needs the API key of a user (`epiframe users` shows it), either:
+user every request needs the API key of a user (made on the [*Users* page](../INSTALL.md#api) of the WebUI or with
+`epiframe users`, and shown only then), either:
 
 * as the `api_key` query parameter: `/api/get_status?api_key=<key>`, or
 * in the `Authorization` header: `Authorization: Basic <key>` (the key may be Base64 encoded).
 
 A logged-in WebUI session works too for reading; a request that changes something (`action`, `display_power`,
 `upload_photo`, `PATCH /api/settings`) with only the session also needs its CSRF token in the `X-CSRFToken` header (the WebUI's own
-pages send it; see [Cross-site requests](#cross-site-requests)). To try such requests in `/api-docs`, enter the API
-key there.
+pages and *Try* in `/api-docs` send it; see [Cross-site requests](#cross-site-requests)).
 
 ### Cross-site requests
 
@@ -246,8 +246,8 @@ The easiest way to have the frame in [Home Assistant](https://www.home-assistant
 [MQTT broker](../INSTALL.md#home-assistant): nothing to write, and changes come at once. Without a broker, Home
 Assistant can read the status and run the commands with this API:
 
-1. Add a user of its own for Home Assistant with the `control` level (`epiframe users`, or `viewer` without the buttons)
-   and copy its API key. Without WebUI users any text
+1. Add a user of its own for Home Assistant with the `control` level (*Users* in the WebUI, or `viewer` without the buttons),
+   make its API key and copy it. Without WebUI users any text
    works as the key.
 2. Put the key in `secrets.yaml` of Home Assistant, after the word `Basic`:
    `epiframe_authorization: "Basic 1a2b3c4d5e6f..."`

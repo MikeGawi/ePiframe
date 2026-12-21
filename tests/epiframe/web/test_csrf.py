@@ -10,7 +10,7 @@ from epiframe.service.frame import Trigger
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
 from epiframe.web.csrf import CROSS_SITE, SESSION_REFUSED
-from tests.epiframe.web.conftest import PASSWORD, MakeWeb
+from tests.epiframe.web.conftest import PASSWORD, MakeWeb, add_with_key
 
 NEXT = "/api/action=next"
 
@@ -158,7 +158,7 @@ def test_api_key_needs_no_token(
 ) -> None:
     web = make_web(login=True)
     web.app.config["WTF_CSRF_ENABLED"] = True
-    key = users.add("user", PASSWORD).api_key
+    key = add_with_key(users, "user", PASSWORD)
     client = web.app.test_client()
 
     assert client.get(f"{NEXT}?api_key={key}").status_code == HTTPStatus.OK

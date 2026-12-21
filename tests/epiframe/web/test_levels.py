@@ -14,7 +14,7 @@ from epiframe.service.frame import Trigger
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
 from epiframe.web.extensions import Level, MenuEntry, Website
-from tests.epiframe.web.conftest import PASSWORD, MakeWeb
+from tests.epiframe.web.conftest import PASSWORD, MakeWeb, add_with_key
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +25,7 @@ def info(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.fixture
 def keys(users: Users) -> dict[Level, str]:
     """An API key of a user of each level (named after the level)."""
-    return {level: users.add(level.text, PASSWORD, level).api_key for level in Level}
+    return {level: add_with_key(users, level.text, PASSWORD, level) for level in Level}
 
 
 @pytest.fixture

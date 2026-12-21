@@ -10,7 +10,7 @@ from epiframe.core.first_setup import FirstSetup
 from epiframe.service.frame import Frame, Request, Trigger
 from epiframe.users.store import Users
 from epiframe.web.extensions import Level
-from tests.epiframe.web.conftest import PASSWORD, MakeWeb
+from tests.epiframe.web.conftest import PASSWORD, MakeWeb, add_with_key
 
 LOGIN = {"username": "ann", "password": PASSWORD, "repeated": PASSWORD}
 
@@ -48,7 +48,7 @@ def test_home_leads_to_the_setup(client: FlaskClient, pending: FirstSetup) -> No
 
 def test_only_for_admins(make_web: MakeWeb, users: Users) -> None:
     web = make_web(login=True)
-    key = users.add("viewer", PASSWORD, Level.VIEWER).api_key
+    key = add_with_key(users, "viewer", PASSWORD, Level.VIEWER)
     client = web.app.test_client()
     page = client.get("/", headers={"Authorization": key})
     assert page.status_code == HTTPStatus.OK
@@ -101,8 +101,8 @@ def test_login(make_web: MakeWeb, users: Users) -> None:
 @pytest.mark.parametrize(
     ("form", "message"),
     [
-        (LOGIN | {"repeated": "x"}, "type the same password twice"),
-        (LOGIN | {"password": "", "repeated": ""}, "type the same password twice"),
+        (LOGIN | {"repeated": "x"}, "Type the same new password twice"),
+        (LOGIN | {"password": "", "repeated": ""}, "Type the same new password twice"),
         (LOGIN | {"username": " "}, "Username can&#39;t be empty"),
     ],
 )
