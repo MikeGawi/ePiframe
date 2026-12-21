@@ -87,6 +87,11 @@ SETUP_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "setup.pending")
 # what the welcome screen says, while it is on the display
 WELCOME_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "welcome.json")
 # left by install.sh when an update failed and went back
+# the self-signed certificate of the HTTPS WebUI and its key (see core.certificate)
+WEB_CERTIFICATE_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "web-certificate.pem"
+)
+WEB_KEY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "web-certificate.key")
 FAILED_UPDATE_FILE = str(
     _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "update-failed.json"
 )

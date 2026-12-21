@@ -57,6 +57,7 @@ the bot (photo changes then only on request).
 """
 
 import faulthandler
+import select
 import signal
 import sys
 import threading
@@ -481,13 +482,15 @@ class Service:
         if not self.frame.web_enabled:
             return
         log.info(WEB_START)
-        server = WebUI(self.frame).server()
-        server.timeout = WEB_POLL
+        servers = WebUI(self.frame).servers()
         try:
             while not self.stopping.is_set():
-                server.handle_request()
+                ready, _, _ = select.select(servers, [], [], WEB_POLL)
+                for server in ready:
+                    server.handle_request()  # ready: it doesn't wait
         finally:
-            server.server_close()
+            for server in servers:
+                server.server_close()
 
     def run_bot(self) -> None:
         """Run the Telegram bot (if enabled) until the stop."""

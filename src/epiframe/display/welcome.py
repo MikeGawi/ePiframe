@@ -23,6 +23,7 @@ OPEN = "Open the address in a browser or scan the code"
 NO_NETWORK = "No network yet: connect the frame to it"
 WEB_OFF = "For the settings in a browser: use_web=1 in config.cfg"
 PHOTOS = "Photos: {}"
+CERTIFICATE = "Certificate SHA-256 {}"
 NO_FOLDER = "Photos: choose their source in the settings"
 QUIET = 4  # modules of white around a QR code (its standard)
 MIN_MODULE = 2  # pixels: smaller ones can't be scanned
@@ -44,7 +45,8 @@ class Welcome:
         if not config.getint("use_web"):
             return cls("", (WEB_OFF, photos))
         address = _address(config, probe)
-        return cls(address, (OPEN if address else NO_NETWORK, photos))
+        first = OPEN if address else NO_NETWORK
+        return cls(address, (first, *_certificate(config), photos))
 
 
 def _address(config: ValueSource, probe: Probe) -> str:
@@ -54,7 +56,21 @@ def _address(config: ValueSource, probe: Probe) -> str:
     if not found:
         return ""
     # browsers don't need the usual port: shorter to type, a smaller code
+    if config.getint("web_https"):
+        port = config.getint("web_https_port")
+        return url(found, port, "https").replace(":443/", "/")
     return url(found, config.getint("web_port")).replace(":80/", "/")
+
+
+def _certificate(config: ValueSource) -> tuple[str, ...]:
+    """The start of the fingerprint of the self-signed certificate (the browser
+    shows it with its warning)."""
+    if not config.getint("web_https") or config.get("web_certificate"):
+        return ()
+    from epiframe.core import certificate  # noqa: PLC0415 - only for HTTPS
+
+    found = certificate.fingerprint(certificate.self_signed().certificate)
+    return (CERTIFICATE.format(certificate.short(found)),) if found else ()
 
 
 def welcome_image(

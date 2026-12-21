@@ -906,6 +906,41 @@ def test_webui_start_is_retried(
     assert "Error configuring WebUI! Address already in use" in caplog.text
 
 
+def test_run_serves_https(
+    make_service: MakeService, refresher: MagicMock, tmp_path: Path
+) -> None:
+    plain, secure = free_port(), free_port()
+    service = make_service(
+        web_host="127.0.0.1",
+        web_port=str(plain),
+        use_web="1",
+        web_https="1",
+        web_https_port=str(secure),
+    )
+    runner = threading.Thread(target=service.run)
+    runner.start()
+    try:
+        wait_until(lambda: listening(plain) and listening(secure))
+        redirect = requests.get(
+            f"http://127.0.0.1:{plain}/api/get_status",
+            allow_redirects=False,
+            timeout=10,
+        )
+        answer = requests.get(
+            f"https://127.0.0.1:{secure}/api/get_status",
+            verify=paths.WEB_CERTIFICATE_FILE,
+            timeout=10,
+        )
+    finally:
+        service.stop()
+        runner.join(timeout=30)
+
+    assert not runner.is_alive()
+    assert redirect.status_code == 308
+    assert redirect.headers["Location"] == f"https://127.0.0.1:{secure}/api/get_status"
+    assert answer.status_code == 200
+
+
 def test_webui_disabled(
     make_service: MakeService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
