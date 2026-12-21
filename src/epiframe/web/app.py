@@ -25,6 +25,7 @@ from epiframe.users.store import Users
 from epiframe.version import VERSION
 from epiframe.web import (
     auth,
+    backup_page,
     csrf,
     display_page,
     fragments,
@@ -124,6 +125,7 @@ class WebUI:
         fragments.register(self.app)
         tiles_page.register(self.app)
         display_page.register(self.app)
+        backup_page.register(self.app)
         oauth_page.register(self.app)
         installer_page.register(self.app)
         self._drive_setup()

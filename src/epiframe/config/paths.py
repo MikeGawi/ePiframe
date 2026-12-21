@@ -13,9 +13,11 @@ Without them the 1.x layout is used: ``config.cfg`` in the ePiframe directory,
 ``misc/service.running`` (there while the service runs) and ``misc/unclean.json``
 (its last unclean stop), see :mod:`epiframe.service.unclean`, and
 ``misc/release.json`` (the newest release found), see
-:mod:`epiframe.core.releases`. The service tells ``epiframe status`` the next
-photo change in ``/run/epiframe/status.json`` (in RAM: the systemd
-``RuntimeDirectory`` of the service, ``RUNTIME_DIRECTORY`` in its environment).
+:mod:`epiframe.core.releases`, ``misc/before-restore.zip`` (the frame before the
+last restored backup), see :mod:`epiframe.backup.restore`. The service tells
+``epiframe status`` the next photo change in ``/run/epiframe/status.json`` (in
+RAM: the systemd ``RuntimeDirectory`` of the service, ``RUNTIME_DIRECTORY`` in
+its environment).
 The display libraries (Waveshare ``waveshare_epd``, Pimoroni ``inky``) are looked
 up in ``EPIFRAME_LIBRARY_DIR``, by default in ``lib`` of the ePiframe directory,
 the plugins in ``EPIFRAME_PLUGINS_DIR`` (default ``plugins`` there). The values
@@ -71,6 +73,10 @@ PLUGIN_CATALOG_FILE = str(
 )
 SERVICE_MARKER_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "service.running")
 UNCLEAN_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "unclean.json")
+# what the frame had before the last restored backup (with the logins)
+BEFORE_RESTORE_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "before-restore.zip"
+)
 RELEASE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "release.json")
 # in RAM, kept by systemd while the service runs (RuntimeDirectory=epiframe)
 RUNTIME_DIR = Path(os.environ.get(RUNTIME_DIR_ENV) or DEFAULT_RUNTIME_DIR)

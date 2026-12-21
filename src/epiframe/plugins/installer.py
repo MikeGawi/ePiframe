@@ -31,6 +31,7 @@ import requests
 
 from epiframe.core.files import try_lock, write_text_atomic
 from epiframe.core.logs import get_logger
+from epiframe.core.releases import deb_installed
 from epiframe.plugins.catalog import Entry
 from epiframe.plugins.manager import PLUGIN_FILE, needs_newer
 from epiframe.plugins.network import new_session
@@ -49,6 +50,8 @@ CONFIG = "config.cfg"
 REQUIREMENTS = "requirements.txt"
 GIT = ".git"
 CODE = (".py", ".pyc")
+DEB_PACKAGES = "sudo dpkg-reconfigure epiframe"
+PACKAGES = "sudo ./install.sh --plugins (in the ePiframe folder)"
 NOT_KEPT = ("__pycache__", MARKER)
 
 log = get_logger("plugins.installer")
@@ -56,6 +59,11 @@ log = get_logger("plugins.installer")
 
 class InstallError(Exception):
     """The plugin wasn't installed, updated or removed (the message says why)."""
+
+
+def packages_command() -> str:
+    """The command that installs the Python packages of the plugins."""
+    return DEB_PACKAGES if deb_installed() else PACKAGES
 
 
 @dataclass(frozen=True)

@@ -28,6 +28,7 @@
       * [Tiles](#tiles)
    * [Update](#update)
       * [New version notice](#new-version-notice)
+   * [Backup and restore](#backup-and-restore)
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
@@ -441,7 +442,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Home** - the current photo (original and as displayed), upload a photo to show it, *Show Next Photo*
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
-* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
+* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore)
 * **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
@@ -720,6 +721,37 @@ The service asks GitHub once a day whether a newer ePiframe release is out (`[Ge
 
 Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
 
+## Backup and restore
+
+One file with the whole frame, e.g. for a new SD card: *Settings* → *Full backup and restore* in the WebUI (admin), or
+in the console:
+```
+epiframe backup                        # epiframe-backup-<time>.zip in the current folder
+epiframe backup --logins --password    # with the logins, encrypted with a password
+epiframe restore <file> --check        # what it would change
+epiframe restore <file>
+```
+
+| In the backup | |
+|---|---|
+| always | `config.cfg` (the saved settings); the list of the plugins and their settings; the order of the plugins; the tiles |
+| *Also the logins* (`--logins`) | the WebUI users with their API keys, the Google Drive key, the logins of the plugins (e.g. Spotify) |
+| never | the photos, the photo index, the statistics, the logs, the code and the other files of the plugins |
+
+**_NOTE_** - **The settings hold your tokens and passwords** (the Telegram bot, OpenWeather, MQTT, the plugins), so they are in every backup, also one without the logins. Keep the file private or give it a password: then it is encrypted (AES-256), and nobody can restore it without the password, not even you.
+
+**_NOTE_** - The WebUI gives the logins only when it has a [user](#webui-users): without one anyone in the network could download them. `epiframe backup --logins` works always.
+
+Restoring first checks the file and shows what would change, nothing is changed before you confirm. Then:
+
+* What the frame has now is saved, with the logins, in `misc/before-restore.zip` (DEB package: `/var/lib/epiframe/before-restore.zip`): `epiframe restore` with this file takes the last restore back.
+* Settings that don't fit this frame (e.g. a folder that isn't here) get their default values; *Google Drive* is turned off when its key is neither in the backup nor on the frame. They are listed before you confirm.
+* Plugins that aren't on the frame are installed from the [plugin catalog](#plugins). One that isn't there has to be copied by hand: its settings already wait in its folder. Plugins that aren't in the backup stay as they are.
+* Without the logins in the backup the users, the Google Drive key and the logins of the frame stay.
+* [Restart](#service-control) the service to load the plugins and their settings (the WebUI shows a button).
+
+A backup works with both installations (install.sh and the DEB package) and with a newer ePiframe. *Export settings* and *Import settings* on the *Settings* page are only for `config.cfg`.
+
 ## Uninstalling
 
 **install.sh** - in the ePiframe folder:
@@ -856,6 +888,8 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `status` - shows the status bar of the WebUI in the console: the state, the service, the next photo change (known while the service runs as the system service), the system values and a [new ePiframe version](#new-version-notice) with how to update
 * `doctor` - checks the whole frame (display, photo sources, network, power supply, service) and shows how to fix the problems, see [Diagnostics](#diagnostics)
 * `support-bundle [file]` - saves the [support bundle](#support-bundle) (a ZIP file for a GitHub issue) to `file`, by default `epiframe-support-<time>.zip` in the current folder
+* `backup [file] [--logins] [--password]` - saves a [backup](#backup-and-restore) of the frame to `file`, by default `epiframe-backup-<time>.zip` in the current folder
+* `restore <file> [--check | --yes]` - shows what a [backup](#backup-and-restore) would change and restores it; with `--check` only shows it, with `--yes` doesn't ask
 * `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again

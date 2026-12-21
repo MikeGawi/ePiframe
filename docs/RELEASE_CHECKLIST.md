@@ -164,6 +164,11 @@ HDMI:
 - [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
       `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
       as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins
+- [ ] Backup: *Settings → Full backup and restore* with the logins and a password; on another card (or after
+      `--uninstall` and a fresh folder) the check page lists the settings, the plugins to install and the users; after
+      *Restore* and *Restart now* the plugins, the tiles, the users and Google Drive work; `epiframe restore` with
+      `before-restore.zip` takes it back. DEB package: `epiframe backup` in the folder of another user says where in
+      `/tmp` it saved the file
 - [ ] WebUI on port 80 by the service (no root)
 - [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
       e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing

@@ -85,6 +85,10 @@ class Users:
             self._create_schema(db)
             self._fill_api_keys(db)
 
+    @property
+    def path(self) -> Path:
+        return self._path
+
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         """A connection with one transaction (committed on success), then closed."""

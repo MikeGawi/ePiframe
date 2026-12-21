@@ -7,6 +7,7 @@ import requests
 import requests_mock as requests_mock_module
 from flask.testing import FlaskClient
 
+from epiframe.plugins import installer
 from epiframe.plugins.catalog import CATALOG_URL, Service
 from epiframe.plugins.installer import MARKER
 from epiframe.web import installer_page
@@ -177,7 +178,7 @@ def test_packages_needed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     catalog.get(URL, content=archive(plugin_files(**{"requirements.txt": "x\n"})))
-    monkeypatch.setattr(installer_page, "deb_installed", lambda: True)
+    monkeypatch.setattr(installer, "deb_installed", lambda: True)
 
     text = install(client).text
 
