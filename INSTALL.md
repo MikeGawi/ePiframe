@@ -620,7 +620,7 @@ behind a router that is usually acceptable; with `[Web interface]->web_https=1` 
 the WebUI and the REST API are encrypted:
 
 * The WebUI is on `https://<frame>/` (`web_https_port`, default `443`). `web_port` (`80`) then only redirects there
-  (`308`: also the REST API, so scripts and Home Assistant should use `https://` straight away)
+  (`307`, temporary: also the REST API, so scripts and Home Assistant should use `https://` straight away)
 * Without a certificate of your own the frame makes a **self-signed** one (`misc/web-certificate.pem`, DEB:
   `/var/lib/epiframe/web-certificate.pem`; the key next to it, readable only by the service user). It is for the
   name of the frame, `<name>.local`, `localhost` and its addresses, valid for 825 days and made again 30 days
@@ -638,8 +638,8 @@ the WebUI and the REST API are encrypted:
 * The cookies of the login are sent only over HTTPS then. TLS 1.2 or newer
 * `epiframe test-web` still serves plain HTTP (it tests the address and the port)
 
-**_NOTE_** - There is no HSTS: the browser doesn't insist on HTTPS, so turning it off again (`web_https=0`) works.
-Bookmarks with `http://` keep working through the redirect.
+**_NOTE_** - There is no HSTS and the redirect is temporary (not cached): the browser doesn't insist on HTTPS, so
+turning it off again (`web_https=0`) works. Bookmarks with `http://` keep working through the redirect.
 
 ### Remote access
 

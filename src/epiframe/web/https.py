@@ -3,7 +3,9 @@
 The TLS handshake of each connection runs in the thread of the connection, with
 a time limit: werkzeug's own TLS does it while accepting, where one client that
 never finishes it holds up the whole WebUI. ``web_port`` then serves only a
-redirect (``308``: the method and the body stay) to the same address over HTTPS.
+redirect to the same address over HTTPS: ``307``, so the method and the body stay,
+and temporary and not cached, so the browser asks again after HTTPS is turned
+off (it keeps a ``308`` for good and opens nothing then).
 """
 
 import socket
@@ -58,9 +60,8 @@ def redirect_app(https_port: int) -> WsgiApp:
     def app(environ: dict[str, Any], start_response: Callable[..., Any]) -> Any:
         request = Request(environ)
         target = https_url(request.host, https_port, request.full_path)
-        return Response(status=308, headers={"Location": target})(
-            environ, start_response
-        )
+        headers = {"Location": target, "Cache-Control": "no-store"}
+        return Response(status=307, headers=headers)(environ, start_response)
 
     return app
 

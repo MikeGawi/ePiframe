@@ -936,7 +936,7 @@ def test_run_serves_https(
         runner.join(timeout=30)
 
     assert not runner.is_alive()
-    assert redirect.status_code == 308
+    assert redirect.status_code == 307
     assert redirect.headers["Location"] == f"https://127.0.0.1:{secure}/api/get_status"
     assert answer.status_code == 200
 

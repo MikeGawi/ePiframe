@@ -45,7 +45,9 @@ def test_redirect() -> None:
 
     answer = client.post("/api/action=next?argument=2", headers={"Host": "10.0.0.5"})
 
-    assert answer.status_code == 308  # the method and the body stay
+    # the method and the body stay; not kept: turning HTTPS off works at once
+    assert answer.status_code == 307
+    assert answer.headers["Cache-Control"] == "no-store"
     assert (
         answer.headers["Location"] == "https://10.0.0.5:8443/api/action=next?argument=2"
     )
@@ -104,7 +106,7 @@ def test_https_and_the_redirect(serving: tuple[int, int]) -> None:
     with socket.create_connection(("127.0.0.1", plain), timeout=10) as connection:
         connection.sendall(b"GET /tools HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         head = connection.recv(4096).decode()
-    assert head.startswith("HTTP/1.1 308")
+    assert head.startswith("HTTP/1.1 307")
     assert f"Location: https://127.0.0.1:{secure}/tools\r\n" in head
 
 

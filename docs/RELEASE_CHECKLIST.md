@@ -83,8 +83,9 @@ On each:
       the old version runs, a notification about the failed update comes; the same with the DEB package
 - [ ] HTTPS (`web_https=1`, restart): `http://<frame>/` redirects to `https://<frame>/`; the browser warning shows the
       SHA-256 fingerprint of *Diagnostics* → *WebUI certificate*; login, settings, upload and the update page work;
-      the session cookie is `Secure`; `curl -I http://<frame>/api/get_status` answers `308`. An own certificate (e.g.
-      `tailscale cert`) gives no warning; a wrong key path logs the error and the self-signed one is used. On a Pi
+      the session cookie is `Secure`; `curl -I http://<frame>/api/get_status` answers `307` with
+      `Cache-Control: no-store`; after `web_https=0` and a restart the same browser opens `http://<frame>/` again.
+      An own certificate (e.g. `tailscale cert`) gives no warning; a wrong key path logs the error and the self-signed one is used. On a Pi
       Zero: the time of the first page (`curl -so /dev/null -w '%{time_connect} %{time_appconnect} %{time_total}\n'
       -k https://<frame>/`) and the load of a page with the status bar, compared with HTTP (note them in the release
       notes if TLS adds more than a second)
