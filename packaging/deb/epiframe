@@ -2,7 +2,8 @@
 # ePiframe (DEB package): runs ePiframe as the epiframe user, in its data folder
 # (the relative paths of config.cfg are relative to it) and with the FHS layout of
 # the package; other users go through sudo. File arguments stay relative to the
-# current folder (the epiframe user must be able to read them).
+# current folder (the epiframe user must be able to read them). The service runs
+# through it too (its exec keeps the process systemd watches).
 if [ "$(id -un)" != epiframe ]; then
 	if [ "$(id -u)" -eq 0 ]; then
 		exec runuser -u epiframe -- "$0" "$@"
@@ -14,4 +15,9 @@ export EPIFRAME_DATA_DIR=/var/lib/epiframe
 export EPIFRAME_PLUGINS_DIR=/var/lib/epiframe/plugins
 export EPIFRAME_CALLER_DIR="$PWD"
 cd /var/lib/epiframe || exit 1
+# a new system Python (e.g. an upgrade of Raspberry Pi OS) removes the one of the venv
+if [ ! -x "$(readlink -f /opt/epiframe/.venv/bin/python)" ]; then
+	echo "The Python environment of ePiframe doesn't work (the system Python changed?), make it again with: sudo dpkg-reconfigure epiframe" >&2
+	exit 1
+fi
 exec /opt/epiframe/.venv/bin/epiframe "$@"

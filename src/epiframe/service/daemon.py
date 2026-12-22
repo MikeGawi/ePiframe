@@ -90,7 +90,7 @@ from epiframe.notify.notifier import UNCLEAN_STOP, Kind, Notifier
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.problems import ProblemStore
-from epiframe.service import unclean
+from epiframe.service import failed_update, unclean
 from epiframe.service.cleaning import NightlyCleaning
 from epiframe.service.frame import Care, Frame, Request, Trigger
 from epiframe.service.health import Health
@@ -417,8 +417,10 @@ class Service:
         log.info(STOPPED)
 
     def check_last_stop(self) -> None:
-        """Mark the start; after an unclean stop check the databases."""
+        """Mark the start; after an unclean stop check the databases; tell about
+        an update that failed."""
         self._safe_marker(self._check_last_stop)
+        self._safe_marker(self._check_failed_update)
 
     def _safe_marker(self, action: Callable[[], object]) -> None:
         """Run ``action`` on the marker (the whole service only); errors are
@@ -429,6 +431,14 @@ class Service:
             action()
         except Exception as error:  # never stops the service
             log.error(f"Error checking the stops of the service! {error}")
+
+    def _check_failed_update(self) -> None:
+        failed = failed_update.take()
+        if failed is not None:
+            log.warning(f"Warning! {failed.sentence()}")
+            self.notifier.event(
+                "update_failed", failed.text(), State.PROBLEM, detail=failed.failed
+            )
 
     def _check_last_stop(self) -> None:
         if unclean.started() is not None:

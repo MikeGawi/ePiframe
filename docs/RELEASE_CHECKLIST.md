@@ -74,6 +74,15 @@ On each:
       `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
 - [ ] DEB: installing the package again (upgrade path) keeps `/etc/epiframe` and `/var/lib/epiframe`;
       `sudo apt purge epiframe` removes everything
+- [ ] The release has `SHA256SUMS`; `sha256sum --check --ignore-missing SHA256SUMS` and
+      `gh attestation verify epiframe_<version>_armhf.deb --repo MikeGawi/ePiframe` pass
+- [ ] DEB: `sudo /opt/epiframe/install.sh --update` from the previous release (with `SHA256SUMS`) installs the
+      new one, keeps it in `/var/cache/epiframe/packages` and the settings in `/var/backups/epiframe`
+- [ ] Going back: on a test card, `--update` to a version that doesn't start (e.g. a tag of a checkout with
+      `raise SystemExit` at the start of `epiframe service`, install.sh `--branch`): after 90 seconds it goes back,
+      the old version runs, a notification about the failed update comes; the same with the DEB package
+- [ ] DEB on a card upgraded to a new Raspberry Pi OS (new Python): the trigger makes the venv again; without
+      the internet `epiframe status` says to run `sudo dpkg-reconfigure epiframe`
 
 ## 2. Displays
 

@@ -194,9 +194,8 @@ def test_copy_code_takes_only_runtime_files(bash: Bash, tmp_path: Path) -> None:
         "templates",
         "uv.lock",
     ]
-    assert [path.name for path in (tmp_path / "code" / "scripts").iterdir()] == [
-        "piwheels_apt.py"
-    ]
+    scripts = sorted(path.name for path in (tmp_path / "code" / "scripts").iterdir())
+    assert scripts == ["fetch_release.py", "piwheels_apt.py"]
     assert (tmp_path / "code" / "src" / "epiframe" / "cli.py").is_file()
     assert not list((tmp_path / "code").rglob("__pycache__"))
 
@@ -286,6 +285,7 @@ def test_built_files(packages: Path, tmp_path: Path) -> None:
         "DEBIAN/postinst": 0o755,
         "DEBIAN/prerm": 0o755,
         "DEBIAN/postrm": 0o755,
+        "DEBIAN/triggers": 0o644,
         "etc/sudoers.d/epiframe": 0o440,
         "usr/lib/systemd/system/ePiframe.service": 0o644,
         "usr/share/doc/epiframe/copyright": 0o644,
@@ -294,6 +294,11 @@ def test_built_files(packages: Path, tmp_path: Path) -> None:
     for name, mode in modes.items():
         assert stat.S_IMODE((tree / name).stat().st_mode) == mode, name
     assert (tree / "DEBIAN" / "conffiles").read_text() == "/etc/sudoers.d/epiframe\n"
+    assert (
+        "interest-noawait /usr/bin/python3"
+        in (tree / "DEBIAN" / "triggers").read_text()
+    )
+    assert (code / "scripts" / "fetch_release.py").is_file()
     sudoers = (tree / "etc" / "sudoers.d" / "epiframe").read_text()
     assert sudoers.startswith("# ePiframe (DEB package): ")
     assert "\nepiframe ALL=(root) NOPASSWD: /usr/bin/systemctl reboot," in sudoers

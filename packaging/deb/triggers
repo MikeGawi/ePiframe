@@ -1,0 +1,3 @@
+# a new system Python (e.g. 3.11 -> 3.13 with a new Raspberry Pi OS): postinst
+# makes the Python environment of ePiframe again when it was made with another one
+interest-noawait /usr/bin/python3

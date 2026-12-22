@@ -4,6 +4,7 @@
 #
 #   sudo ./install.sh [--path DIR] [--branch REF] ...   install
 #   sudo ./install.sh --update [--path DIR]             update to the latest release
+#   sudo /opt/epiframe/install.sh --update              the same for the DEB package
 #   sudo ./install.sh --uninstall                       remove the service
 #
 # The code is a git checkout (latest v2 release tag, or --branch), the Python
@@ -33,6 +34,24 @@ WATCHDOG_SECONDS=15
 BIN_DIR="/usr/local/bin"
 SYSTEM_PYTHON="/usr/bin/python3"
 DEFAULT_CONFIG="src/epiframe/config/config.default"
+
+# a failed update goes back to the version before it: the service must start and
+# keep running this long (seconds); the service tells about it at its next start
+STABLE_SECONDS=90
+FAILED_UPDATE_FILE="update-failed.json"
+# set to done for the installer of the version the frame went back to: it doesn't
+# go back again
+ROLLBACK_ENV="EPIFRAME_ROLLBACK"
+# the DEB package: its code, the checked packages (the installed one is kept for
+# going back) and the saved settings and databases
+DEB_PACKAGE="epiframe"
+PACKAGE_CODE_DIR="/opt/epiframe"
+PACKAGE_USER="epiframe"
+PACKAGE_CONFIG_DIR="/etc/epiframe"
+PACKAGE_DATA_DIR="/var/lib/epiframe"
+PACKAGE_CACHE_DIR="/var/cache/epiframe/packages"
+PACKAGE_BACKUP_DIR="/var/backups/epiframe"
+BACKUPS_KEPT=3
 
 # uv (Python package and project manager) release used when no recent uv is installed
 UV_VERSION="0.11.19"
@@ -956,6 +975,8 @@ function backup_files {
 	for file in config.cfg misc/users.db misc/secret.key; do
 		[[ -f $INSTALL_DIR/$file ]] && as_user cp -p "$INSTALL_DIR/$file" "$folder/"
 	done
+	# the version to go back to
+	git_user rev-parse HEAD | as_user tee "$folder/commit" > /dev/null || return 1
 	echo "$folder"
 }
 
@@ -997,6 +1018,10 @@ function current_ref {
 # show_stopped_service_hint: REF is the target of --update (empty in --resume-update,
 # which runs after the switch: the checkout is the target then)
 function show_stopped_service_hint {
+	if [[ $INSTALL_DIR == "$PACKAGE_CODE_DIR" ]]; then
+		show_stopped_package_hint
+		return
+	fi
 	local ref=$REF
 	[[ -n $ref ]] || ref=$(current_ref 2> /dev/null) || ref="<branch or tag>"
 	printf '\n%sePiframe was not updated completely and its service is stopped.%s\n' \
@@ -1006,6 +1031,18 @@ Fix the cause shown above, then run the update again
 (if it asks "Reinstall it anyway?", answer y):
   sudo $INSTALL_DIR/install.sh --update --path $INSTALL_DIR --branch $ref
 The configuration saved before the update is in $INSTALL_DIR/backup/
+To start the service without finishing the update (it may not work):
+  sudo systemctl start $SERVICE
+EOF
+}
+
+function show_stopped_package_hint {
+	printf '\n%sePiframe was not updated completely and its service is stopped.%s\n' \
+		"$RED" "$RESET" >&2
+	cat >&2 << EOF
+Fix the cause shown above, then run the update again:
+  sudo $PACKAGE_CODE_DIR/install.sh --update
+The settings and databases saved before the update are in $PACKAGE_BACKUP_DIR/
 To start the service without finishing the update (it may not work):
   sudo systemctl start $SERVICE
 EOF
@@ -1103,6 +1140,14 @@ function run_install {
 	show_next_steps
 }
 
+# resume_arguments: the second half of --update, for the installer of the checkout
+function resume_arguments {
+	local arguments=(--resume-update --path "$INSTALL_DIR" --user "$EPI_USER")
+	(( ASSUME_YES )) && arguments+=(--yes)
+	(( HARDWARE )) || arguments+=(--no-hardware)
+	echo "${arguments[@]}"
+}
+
 function run_update {
 	find_install_dir
 	check_install_dir "$INSTALL_DIR"
@@ -1110,11 +1155,24 @@ function run_update {
 	check_machine
 	update_code
 	# the rest runs with the updated installer
-	local arguments=(--resume-update --path "$INSTALL_DIR" --user "$EPI_USER")
-	(( ASSUME_YES )) && arguments+=(--yes)
-	(( HARDWARE )) || arguments+=(--no-hardware)
+	local arguments
+	read -r -a arguments <<< "$(resume_arguments)"
 	rm -f "$LOG"
 	exec /bin/bash "$INSTALL_DIR/install.sh" "${arguments[@]}"
+}
+
+# finish_update: everything after the code, then the service must start and keep
+# running (runs in a subshell: a failed step ends only it)
+function finish_update {
+	install_system_packages
+	install_frame
+	header "Starting ePiframe"
+	step "Starting $SERVICE" systemctl start "$SERVICE"
+	step "Checking that it keeps running" service_keeps_running
+	if (( REBOOT_NEEDED )); then
+		info "Reboot to use the newly enabled SPI/I2C"
+	fi
+	return 0
 }
 
 function run_resume_update {
@@ -1122,13 +1180,241 @@ function run_resume_update {
 	arm_stopped_service_hint
 	check_user
 	check_install_dir "$INSTALL_DIR"
-	install_system_packages
-	install_frame
+	local backup="" previous=""
+	if [[ ${!ROLLBACK_ENV:-} != "done" ]]; then
+		backup=$(last_backup)
+		previous=$(previous_commit "$backup")
+	fi
+	if [[ -n $previous ]]; then
+		step "Saving the settings and databases" save_frame_files "$backup/frame.tar" \
+			"$INSTALL_DIR" "$INSTALL_DIR/misc" "$INSTALL_DIR" "${PLUGINS_DIR:-$INSTALL_DIR/plugins}"
+	fi
+	if (finish_update); then
+		disarm_stopped_service_hint
+		info "ePiframe was updated to $(git_user describe --tags --always)"
+		return 0
+	fi
+	[[ -n $previous ]] || exit 1
+	roll_back_checkout "$backup" "$previous"
+}
+
+# last_backup: the folder of the last --update (backup_files), a new one if none
+function last_backup {
+	local folders
+	folders=$(find "$INSTALL_DIR/backup" -mindepth 1 -maxdepth 1 -type d 2> /dev/null | sort)
+	if [[ -n $folders ]]; then
+		tail -n 1 <<< "$folders"
+	else
+		backup_files
+	fi
+}
+
+# previous_commit BACKUP: the version before the update (an older installer saved
+# none: the last place of the checkout), empty if unknown
+function previous_commit {
+	local commit=""
+	if [[ -f $1/commit ]]; then
+		commit=$(< "$1/commit")
+	else
+		commit=$(git_user rev-parse -q --verify 'HEAD@{1}' 2> /dev/null) || commit=""
+	fi
+	[[ -n $commit && $commit != "$(git_user rev-parse HEAD)" ]] && echo "$commit"
+	return 0
+}
+
+# roll_back_checkout BACKUP COMMIT: the failed version out, the one before it back,
+# with the settings and databases of before the update; its installer finishes
+function roll_back_checkout {
+	local backup=$1 commit=$2 failed
+	failed=$(current_ref)
+	warn "ePiframe $failed doesn't work, going back to the version before the update"
+	stop_service
+	keep_update_log "$backup"
+	step "Switching back" git_user -c advice.detachedHead=false checkout -q "$commit"
+	step "Restoring the settings and databases" restore_frame_files "$backup/frame.tar"
+	note_failed_update "$INSTALL_DIR/misc" "$failed" "$(current_ref)" "$backup/update.log"
+	local arguments
+	read -r -a arguments <<< "$(resume_arguments)"
+	export "$ROLLBACK_ENV=done"
+	exec /bin/bash "$INSTALL_DIR/install.sh" "${arguments[@]}"
+}
+
+# ---------------------------------------------------------------- going back
+
+# frame_files CONFIG DATA WORK PLUGINS: the files an update may change: the
+# settings, the databases and the state files (not the photos or the logs)
+function frame_files {
+	{
+		find "$1" -maxdepth 1 -type f -name '*.cfg'
+		find "$2" -maxdepth 1 -type f \( -name '*.db' -o -name '*.db-wal' -o -name '*.json' -o -name '*.key' \)
+		find "$3" -maxdepth 1 -type f \( -name '*.db' -o -name '*.db-wal' \)
+		find "$4" -mindepth 1 -maxdepth 2 -type f \( -name config.cfg -o -name tiles.cfg \)
+		true # a missing folder (e.g. no plugins) has no files
+	} 2> /dev/null | sort -u
+}
+
+# save_frame_files ARCHIVE CONFIG DATA WORK PLUGINS: frame_files with their owners
+function save_frame_files {
+	local archive=$1
+	shift
+	frame_files "$@" | sed 's|^/||' | tar -C / -cf "$archive" --files-from - \
+		&& chmod 0600 "$archive"
+}
+
+# restore_frame_files ARCHIVE: the saved files back; the journals the newer version
+# left next to its databases go (they would change the restored ones)
+function restore_frame_files {
+	local file
+	while IFS= read -r file; do
+		[[ $file == *.db ]] && rm -f "/$file-wal" "/$file-shm"
+	done < <(tar -tf "$1")
+	tar -C / -xpf "$1"
+}
+
+function service_restarts {
+	systemctl show -P NRestarts "$SERVICE" 2> /dev/null || echo 0
+}
+
+# service_keeps_running: no stop or restart for STABLE_SECONDS after the start
+function service_keeps_running {
+	local restarts
+	restarts=$(service_restarts)
+	sleep "$STABLE_SECONDS"
+	systemctl is-active --quiet "$SERVICE" && [[ $(service_restarts) == "$restarts" ]]
+}
+
+# keep_update_log FOLDER: the log of the update and the end of the service's journal
+function keep_update_log {
+	{
+		[[ -f $LOG ]] && cat "$LOG"
+		journalctl -u "$SERVICE" -n 50 --no-pager
+	} > "$1/update.log" 2>&1
+	info "The log of the failed update is in $1/update.log"
+}
+
+# note_failed_update DATA_FOLDER FAILED_VERSION VERSION LOG: for the service (it
+# tells about it in its log and notifications at the next start)
+function note_failed_update {
+	printf '{"failed": "%s", "version": "%s", "log": "%s"}\n' "$2" "$3" "$4" \
+		| as_user tee "$1/$FAILED_UPDATE_FILE" > /dev/null
+}
+
+# ---------------------------------------------------------------- DEB package
+
+function package_installed {
+	[[ $(dpkg-query -W -f '${db:Status-Status}' "$1" 2> /dev/null) == installed ]]
+}
+
+# is_package_installation: ePiframe of the DEB package (and no --path given)
+function is_package_installation {
+	[[ -z $INSTALL_DIR && -d $PACKAGE_CODE_DIR && ! -d $PACKAGE_CODE_DIR/.git ]] \
+		&& package_installed "$DEB_PACKAGE"
+}
+
+function installed_package_version {
+	dpkg-query -W -f '${Version}' "$DEB_PACKAGE"
+}
+
+# fetch_package ARCH OPTION...: "<version> <file>" of a checked package
+# (scripts/fetch_release.py with the system Python: the venv may not work)
+function fetch_package {
+	"$SYSTEM_PYTHON" "$PACKAGE_CODE_DIR/scripts/fetch_release.py" "$PACKAGE_CACHE_DIR" "$@" 2>> "$LOG"
+}
+
+# new_package ARCH: the package --update installs (--branch: that release tag; a
+# pre-release installed: the pre-releases too)
+function new_package {
+	local option=()
+	if [[ -n $REF ]]; then
+		option=(--tag "$REF")
+	elif [[ $(installed_package_version) == *~* ]]; then
+		option=(--pre)
+	fi
+	fetch_package "$1" "${option[@]}"
+}
+
+function package_backup {
+	local folder
+	folder="$PACKAGE_BACKUP_DIR/$(date +%Y%m%d-%H%M%S)"
+	install -d -m 0700 "$folder" && echo "$folder"
+}
+
+# prune KEPT FOLDER PATTERN: only the newest KEPT of the PATTERN in FOLDER stay
+function prune {
+	find "$2" -mindepth 1 -maxdepth 1 -name "$3" -printf '%T@ %p\n' 2> /dev/null \
+		| sort -rn | tail -n "+$(( $1 + 1 ))" | cut -d' ' -f2- \
+		| while IFS= read -r path; do rm -rf "$path"; done
+}
+
+function install_package {
+	apt_get install -y -q --allow-downgrades "$1"
+}
+
+# install_new_package FILE: the new package, then the service must keep running
+# (runs in a subshell: a failed step ends only it)
+function install_new_package {
+	step "Installing it" install_package "$1"
 	header "Starting ePiframe"
 	step "Starting $SERVICE" systemctl start "$SERVICE"
+	step "Checking that it keeps running" service_keeps_running
+}
+
+function save_package_files {
+	save_frame_files "$1/frame.tar" "$PACKAGE_CONFIG_DIR" "$PACKAGE_DATA_DIR" \
+		"$PACKAGE_DATA_DIR" "$PACKAGE_DATA_DIR/plugins"
+}
+
+function run_package_update {
+	INSTALL_DIR=$PACKAGE_CODE_DIR
+	EPI_USER=$PACKAGE_USER
+	check_os
+	header "Updating the ePiframe package"
+	install -d -m 0755 "$PACKAGE_CACHE_DIR"
+	local arch current found version file previous=""
+	arch=$(dpkg --print-architecture)
+	current=$(installed_package_version)
+	found=$(new_package "$arch") || die "No checked package of the new version, see $LOG"
+	read -r version file <<< "$found"
+	info "Downloaded and checked $(basename "$file")"
+	if [[ $version == "$current" ]]; then
+		info "ePiframe is up to date ($current)"
+		confirm "Reinstall it anyway?" N || exit 0
+	fi
+	if found=$(fetch_package "$arch" --version "$current"); then
+		read -r _ previous <<< "$found"
+	else
+		warn "There is no checked package of the installed version $current: a failed update can't go back"
+		confirm "Update anyway?" Y || exit 0
+	fi
+	arm_stopped_service_hint
+	stop_service
+	local backup
+	backup=$(package_backup) || die "Can't make $PACKAGE_BACKUP_DIR"
+	step "Saving the settings and databases" save_package_files "$backup"
+	if (install_new_package "$file"); then
+		disarm_stopped_service_hint
+		prune 2 "$PACKAGE_CACHE_DIR" "${DEB_PACKAGE}_*.deb"
+		prune "$BACKUPS_KEPT" "$PACKAGE_BACKUP_DIR" '*'
+		info "ePiframe was updated to $version"
+		return 0
+	fi
+	[[ -n $previous ]] || exit 1
+	roll_back_package "$backup" "$previous" "$version" "$current"
+}
+
+# roll_back_package BACKUP FILE FAILED_VERSION VERSION: the package before the
+# update back, with the settings and databases of before it
+function roll_back_package {
+	local backup=$1 file=$2
+	warn "ePiframe $3 doesn't work, going back to $4"
+	stop_service
+	keep_update_log "$backup"
+	step "Installing $4 again" install_package "$file"
+	step "Restoring the settings and databases" restore_frame_files "$backup/frame.tar"
+	note_failed_update "$PACKAGE_DATA_DIR" "$3" "$4" "$backup/update.log"
+	step "Starting $SERVICE" systemctl start "$SERVICE"
 	disarm_stopped_service_hint
-	(( REBOOT_NEEDED )) && info "Reboot to use the newly enabled SPI/I2C"
-	info "ePiframe was updated to $(git_user describe --tags --always)"
+	die "The update to $3 failed, ePiframe $4 runs again"
 }
 
 function run_plugins {
@@ -1174,7 +1460,13 @@ function main {
 	echo "${DIM}Started $(date), log: $LOG${RESET}"
 	case $ACTION in
 		install) run_install ;;
-		update) run_update ;;
+		update)
+			if is_package_installation; then
+				run_package_update
+			else
+				run_update
+			fi
+			;;
 		resume-update) run_resume_update ;;
 		uninstall) run_uninstall ;;
 		plugins) run_plugins ;;
