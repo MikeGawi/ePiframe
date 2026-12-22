@@ -20,6 +20,7 @@ from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
+from epiframe.core import releases, updater
 from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.plugins.base import Plugin
@@ -54,6 +55,15 @@ HOLD_CHOICES = (
     (TOMORROW, "until tomorrow"),
     ("3d", "3 days"),
     ("7d", "a week"),
+)
+NO_RELEASE = (
+    "No newer ePiframe release is known: the daily check (check_new_version) finds them"
+)
+UPDATING = "The update runs already"
+NO_START = "The update can't start, see the log of the service"
+UPDATE_STARTED = (
+    "Updating to {}: the frame stops for a few minutes (on a Pi Zero longer), goes"
+    " back to this version if the new one fails, and tells the result"
 )
 # a Telegram command: the plugin actions with other ids stay off the bot
 BOT_NAME = re.compile(r"[a-z0-9_]{1,32}")
@@ -247,6 +257,20 @@ def storage(frame: Frame, _argument: str) -> str:
     return OK
 
 
+def update(_argument: str) -> str:
+    """Start the update to the newest release found (install.sh --update)."""
+    release = releases.new_release()
+    if release is None:
+        raise Refused(NO_RELEASE)
+    if updater.running():
+        raise Refused(UPDATING)
+    updater.mark_started(release.tag)
+    if not updater.start():
+        updater.clear_started()
+        raise Refused(NO_START)
+    return UPDATE_STARTED.format(release.tag)
+
+
 def _check_epaper(frame: Frame) -> None:
     if not frame.epaper:
         raise Refused(NOT_EPAPER)
@@ -373,6 +397,16 @@ def frame_commands(frame: Frame) -> list[Command]:
             _done(frame.reboot),
             button=Button("Reboot", "bi bi-arrow-counterclockwise"),
             stops=True,
+        ),
+        Command(
+            "update",
+            "Update ePiframe to the newest release (it goes back when that fails)",
+            Level.ADMIN,
+            update,
+            # the Tools page shows it with the release
+            button=Button("Update Now", "bi bi-arrow-up-circle", tools=False),
+            # looked up when called: tests replace it
+            available=lambda: updater.installed(),  # noqa: PLW0108
         ),
         Command(
             "poweroff",

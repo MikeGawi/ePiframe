@@ -288,6 +288,7 @@ def test_built_files(packages: Path, tmp_path: Path) -> None:
         "DEBIAN/triggers": 0o644,
         "etc/sudoers.d/epiframe": 0o440,
         "usr/lib/systemd/system/ePiframe.service": 0o644,
+        "usr/lib/systemd/system/epiframe-update.service": 0o644,
         "usr/share/doc/epiframe/copyright": 0o644,
         "opt/epiframe/pyproject.toml": 0o644,
     }
@@ -297,6 +298,12 @@ def test_built_files(packages: Path, tmp_path: Path) -> None:
     assert (
         "interest-noawait /usr/bin/python3"
         in (tree / "DEBIAN" / "triggers").read_text()
+    )
+    updater = (tree / "usr/lib/systemd/system/epiframe-update.service").read_text()
+    assert "ExecStart=/bin/bash /opt/epiframe/install.sh --update --yes\n" in updater
+    assert "(DEB package)" in (tree / "etc/sudoers.d/epiframe").read_text()
+    assert (
+        "start epiframe-update.service" in (tree / "etc/sudoers.d/epiframe").read_text()
     )
     assert (code / "scripts" / "fetch_release.py").is_file()
     sudoers = (tree / "etc" / "sudoers.d" / "epiframe").read_text()

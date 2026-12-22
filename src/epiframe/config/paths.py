@@ -18,7 +18,8 @@ last restored backup), see :mod:`epiframe.backup.restore`, ``misc/setup.pending`
 (the first-run setup isn't done), see :mod:`epiframe.core.first_setup`, and
 ``misc/welcome.json``, see :mod:`epiframe.service.welcome`, and
 ``misc/notify.json``, see :mod:`epiframe.notify.memory`, and
-``misc/update-failed.json``, see :mod:`epiframe.service.failed_update`. The
+``misc/update-failed.json``, see :mod:`epiframe.service.failed_update`,
+``misc/update-started.json``, see :mod:`epiframe.core.updater`. The
 service tells ``epiframe status`` the next photo change in
 ``/run/epiframe/status.json`` (in RAM: the systemd ``RuntimeDirectory`` of the
 service, ``RUNTIME_DIRECTORY`` in its environment).
@@ -88,6 +89,10 @@ WELCOME_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "welcome.json")
 # left by install.sh when an update failed and went back
 FAILED_UPDATE_FILE = str(
     _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "update-failed.json"
+)
+# there while an update started by the frame runs (until the service tells it)
+UPDATE_STARTED_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "update-started.json"
 )
 # what was notified about: the release, the daily summary
 NOTIFY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "notify.json")

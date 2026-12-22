@@ -134,6 +134,8 @@ dmypy.json
 /misc/setup.pending
 /misc/welcome.json
 /misc/notify.json
+/misc/update-failed.json
+/misc/update-started.json
 /misc/secret.key
 /misc/display.lock
 /misc/display.json

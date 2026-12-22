@@ -1,0 +1,17 @@
+; ePiframe update started by the frame itself (the WebUI, the Telegram bot, Home
+; Assistant or the REST API, level admin): install.sh --update as root. The
+; service user may only start it (sudoers rule): no arguments from the frame.
+; install.sh fills in the installation folder and its options.
+[Unit]
+Description=ePiframe update
+Wants=network-online.target
+After=network.target network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash @DIR@/install.sh --update --yes --path @DIR@ --user @USER@ @OPTIONS@
+; the WebUI shows it while the update runs (the service is stopped meanwhile)
+StandardOutput=truncate:/var/log/epiframe-update.log
+StandardError=inherit
+; a Pi Zero may build Python packages for long
+TimeoutStartSec=2h

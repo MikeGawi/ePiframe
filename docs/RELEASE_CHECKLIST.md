@@ -81,6 +81,13 @@ On each:
 - [ ] Going back: on a test card, `--update` to a version that doesn't start (e.g. a tag of a checkout with
       `raise SystemExit` at the start of `epiframe service`, install.sh `--branch`): after 90 seconds it goes back,
       the old version runs, a notification about the failed update comes; the same with the DEB package
+- [ ] Update from the WebUI (on a frame with the previous release that has `epiframe-update.service`): the *Tools*
+      page shows *What is new* with the notes of the release, *Update Now* only for an admin; after it the log
+      shows up, the page waits while the WebUI is down and reloads with the new version; a notification *ePiframe
+      was updated from A to B* comes. The same through `/update` of the bot and *Install* in Home Assistant
+      (`mqtt_level=admin`: *in progress* while it runs); `control` users and `mqtt_level=control` don't get it;
+      `/var/log/epiframe-update.log` has the output; `sudo -u <user> sudo -n systemctl start epiframe-update.service`
+      (without `--no-block`) is refused
 - [ ] DEB on a card upgraded to a new Raspberry Pi OS (new Python): the trigger makes the venv again; without
       the internet `epiframe status` says to run `sudo dpkg-reconfigure epiframe`
 

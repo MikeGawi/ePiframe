@@ -44,6 +44,7 @@ from epiframe.web.endpoints import save_upload
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
 from epiframe.web.status import new_version
+from epiframe.web.update_page import update_section
 
 PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
 # the API docs page loads fonts and data only from the frame
@@ -131,6 +132,8 @@ def tools() -> Any:
         commands=listed,
         power_off=power_off,
         release=release,
+        update=update_section(ctx.frame.commands, release),
+        version=VERSION,
         steps=install_url(deb),
         deb=deb,
         admin=allowed(Level.ADMIN),

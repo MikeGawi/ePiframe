@@ -57,6 +57,9 @@ def service_files(tmp_path, monkeypatch):
     monkeypatch.setattr(
         paths, "FAILED_UPDATE_FILE", str(tmp_path / "update-failed.json")
     )
+    monkeypatch.setattr(
+        paths, "UPDATE_STARTED_FILE", str(tmp_path / "update-started.json")
+    )
     monkeypatch.setattr(paths, "NOTIFY_FILE", str(tmp_path / "notify.json"))
     monkeypatch.setattr(paths, "RELEASE_FILE", str(tmp_path / "release.json"))
     monkeypatch.setattr(paths, "STATUS_FILE", str(tmp_path / "run" / "status.json"))

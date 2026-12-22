@@ -10,6 +10,7 @@ import pytest
 from flask import Blueprint
 from flask.testing import FlaskClient
 
+from epiframe.core.releases import Release
 from epiframe.service.frame import Trigger
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
@@ -236,7 +237,7 @@ def test_update_steps_only_for_admins(
     make_web: MakeWeb, keys: dict[Level, str]
 ) -> None:
     web = make_web(login=True)
-    release = type("Release", (), {"tag": "v9.9.9", "url": "https://example.org"})
+    release = Release("v9.9.9", "https://example.org", "notes")
 
     with patch("epiframe.web.pages.new_version", return_value=release):
         control = logged_in(web.app.test_client(), Level.CONTROL).get("/tools").text

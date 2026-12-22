@@ -43,14 +43,34 @@
 		<h2 class="h6 d-flex align-items-center" id="update-title">
 			<i class="bi bi-arrow-up-circle me-2"></i>ePiframe <a class="ms-1" href="{{ release.url }}" target="_blank" rel="noopener">{{ release.tag }}</a>&nbsp;is available
 		</h2>
+		{% if update.notes %}
+		<details class="release-notes mb-3">
+			<summary>What is new in {{ release.tag }}</summary>
+			<div class="mt-2 small">{{ update.notes }}</div>
+		</details>
+		{% endif %}
+		{% if update.command %}
+		<div id="update-start" data-state="{{ url_for('update_state') }}" data-version="{{ version }}">
+			<button class="btn btn-success d-flex align-items-center justify-content-center w-100" type="button" id="update"
+				hx-get="{{ url_for('action', action='update') }}" hx-swap="none"
+				hx-confirm="Update ePiframe to {{ release.tag }}? The frame stops for a few minutes (longer on a Pi Zero) and goes back to this version if the new one fails.">
+				<span class="spinner-border spinner-border-sm me-2" aria-hidden="true" hidden></span>
+				<i class="bi bi-arrow-up-circle me-2"></i><span class="update-label">Update Now</span>
+			</button>
+			<div class="form-text update-hint" aria-live="polite">The settings and the databases are saved first.</div>
+			<pre class="update-log small mt-2 mb-0 p-2 rounded bg-body-tertiary border" hidden></pre>
+		</div>
+		<p class="mt-3 mb-1 small">Or in a terminal (see <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
+		{% else %}
+		<p class="mb-1">Update it in a terminal (see <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
+		{% endif %}
 		{% if deb %}
-		<p class="mb-1">Update the DEB package (see <em>Update the DEB package</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
 		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo /opt/epiframe/install.sh --update</code></pre>
 		{% else %}
-		<p class="mb-1">Update it in the ePiframe folder (see <em>Update</em> in <a href="{{ steps }}" target="_blank" rel="noopener">INSTALL.md</a>):</p>
 		<pre class="mb-0 p-2 rounded bg-body-tertiary border"><code>sudo ./install.sh --update</code></pre>
 		{% endif %}
 	</section>
+	<script src="{{ url_for('static', filename='js/update.js') }}"></script>
 	{% endif %}
 	{% if power_off %}
 	<hr class="my-4"/>

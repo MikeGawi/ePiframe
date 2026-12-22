@@ -70,6 +70,7 @@ from types import FrameType
 from epiframe.bot.telegram import TelegramBot
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
+from epiframe.core import updater
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.core.network import (
     CONNECTIVITY_TIMEOUT,
@@ -110,6 +111,7 @@ from epiframe.stats.metrics import SAMPLE_INTERVAL, Sample, Sampler, photo_sampl
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, Sources, drive_source
+from epiframe.version import VERSION
 from epiframe.web.app import WebUI
 
 RETRY = 60  # seconds between the checks / start attempts of the WebUI and the bot
@@ -208,6 +210,7 @@ class Service:
         self.releases = ReleaseCheck()
         self.notifier = Notifier(self.frame)
         self.conditions = Conditions(self.frame, self.notifier)
+        self.update_went_back = False  # told at the start: not told again
         # the times of the last photo change, until the next statistics sample
         self.photo_times: deque[Sample] = deque(maxlen=1)
         self.update_started = time.monotonic()
@@ -435,6 +438,7 @@ class Service:
     def _check_failed_update(self) -> None:
         failed = failed_update.take()
         if failed is not None:
+            self.update_went_back = True
             log.warning(f"Warning! {failed.sentence()}")
             self.notifier.event(
                 "update_failed", failed.text(), State.PROBLEM, detail=failed.failed
@@ -557,9 +561,21 @@ class Service:
     def notify(self, online: bool) -> None:
         """Look for something to notify about and, while ``online``, send the
         waiting notifications (errors are only logged)."""
+        self._safe_notifications(self.check_update)
         self._safe_notifications(lambda: self.conditions.check(online))
         if online:
             self._safe_notifications(self.notifier.flush)
+
+    def check_update(self) -> None:
+        """Tell the result of an update the frame started, once it has ended."""
+        result = updater.result()
+        if result is None:
+            return
+        log.info(result.text)
+        if result.updated:
+            self.notifier.event("updated", result.text, detail=VERSION)
+        elif not self.update_went_back:  # its failure was told already
+            self.notifier.event("update_not_done", result.text, State.PROBLEM)
 
     @staticmethod
     def _safe_notifications(action: Callable[[], None]) -> None:
