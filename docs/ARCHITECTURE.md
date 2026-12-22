@@ -52,7 +52,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | Thread | What it does |
 |---|---|
 | `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). Temporary content (a message, an image from an address, a picture of a plugin; `temporary.json`, drawn by `prepare --temporary` next to the converted photo) holds the scheduled changes and the overlays until its end, then the same photo is shown again with fresh overlays ([`temporary/`](../src/epiframe/temporary/)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
-| `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
+| `web` | The WebUI and the REST API (Flask) when `use_web` is on; with `web_https` the HTTPS server (the TLS handshake in the thread of each connection, with a time limit) and the redirect of `web_port` to it, both served by one `select` loop. The certificate is the user's or a self-signed one made by [`core/certificate.py`](../src/epiframe/core/certificate.py) (EC P-256, 825 days). ([`web/app.py`](../src/epiframe/web/app.py), [`web/https.py`](../src/epiframe/web/https.py)) |
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
 | `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
@@ -183,7 +183,7 @@ Relative paths of the configuration are relative to the frame folder.
 |---|---|---|
 | Configuration (`config.cfg`) | `~/ePiframe` | `/etc/epiframe` |
 | Frame folder: photo index, statistics, logs, converted photo | `~/ePiframe` | `/var/lib/epiframe` |
-| Data folder: users, display lock and state, service marker, release check | `~/ePiframe/misc` | `/var/lib/epiframe` |
+| Data folder: users, display lock and state, service marker, release check, self-signed WebUI certificate | `~/ePiframe/misc` | `/var/lib/epiframe` |
 | Plugins | `~/ePiframe/plugins` | `/var/lib/epiframe/plugins` |
 | Display libraries | `~/ePiframe/lib` | `/opt/epiframe/lib` |
 | Python environment | `~/ePiframe/.venv` | `/opt/epiframe/.venv` |

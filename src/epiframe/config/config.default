@@ -636,6 +636,31 @@ web_host=0.0.0.0
 # Default: 80
 web_port=80
 
+# Serve the WebUI over HTTPS (encrypted) on web_https_port; web_port then only redirects
+# to it (the REST API too: use https:// in scripts and Home Assistant). Without a
+# certificate of your own the frame makes a self-signed one: the browser warns about it
+# once, compare its fingerprint with the one on the Diagnostics page (epiframe doctor).
+# Needs a service restart.
+# Default: 0 (off)
+web_https=0
+
+# Port of the HTTPS WebUI, from 1 to 65535, not the one of web_port.
+# Needs a service restart.
+# Default: 443
+web_https_port=443
+
+# Certificate of your own for HTTPS: a PEM file with the chain (e.g. of Let's Encrypt),
+# readable by the user of the service. Empty: the self-signed certificate of the frame.
+# Needs a service restart.
+# Default: empty
+web_certificate=
+
+# Private key of web_certificate (a PEM file without a password), readable by the user of
+# the service. Set with web_certificate.
+# Needs a service restart.
+# Default: empty
+web_certificate_key=
+
 # Gather statistics (load, CPU, memory, temperature, disk) and show them in the WebUI.
 # The cost is hardly noticeable, but it can be switched off. They are written to
 # the SD card every 5 minutes (about 30 MB a day), so the WebUI shows the last

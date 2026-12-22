@@ -9,7 +9,7 @@ from epiframe.buttons import settings as buttons
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigProperty, CrossCheck, PropertyType
 from epiframe.core import rhythm, schedule
-from epiframe.core.network import validate_ip
+from epiframe.core.network import HTTPS_ENTRIES, check_https, validate_ip
 from epiframe.display import icons
 from epiframe.display.options import (
     Background,
@@ -337,6 +337,31 @@ def _web_settings() -> list[ConfigProperty]:
             min_value=1,
             max_value=65535,
             reset_needed=True,
+        ),
+        ConfigProperty(
+            "web_https",
+            BOOLEAN,
+            dependency="use_web",
+            reset_needed=True,
+            cross_check=CrossCheck(check_https, HTTPS_ENTRIES),
+        ),
+        ConfigProperty(
+            "web_https_port",
+            INTEGER,
+            dependency="web_https",
+            min_value=1,
+            max_value=65535,
+            reset_needed=True,
+        ),
+        *(
+            ConfigProperty(
+                name,
+                PropertyType.FILE,
+                not_empty=False,
+                dependency="web_https",
+                reset_needed=True,
+            )
+            for name in ("web_certificate", "web_certificate_key")
         ),
         ConfigProperty("show_stats", BOOLEAN, dependency="use_web"),
         ConfigProperty("dark_theme", BOOLEAN, dependency="use_web"),

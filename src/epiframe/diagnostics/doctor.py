@@ -34,6 +34,7 @@ CHECKS = (
     Check("Service", "Last stop", host.last_stop),
     Check("Service", "Plugins", host.plugins),
     Check("Service", "WebUI login", host.web_login),
+    Check("Service", "WebUI certificate", host.web_certificate),
 )
 
 MARKS = {

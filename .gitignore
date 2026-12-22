@@ -136,6 +136,7 @@ dmypy.json
 /misc/notify.json
 /misc/update-failed.json
 /misc/update-started.json
+/misc/web-certificate.*
 /misc/secret.key
 /misc/display.lock
 /misc/display.json

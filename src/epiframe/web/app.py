@@ -4,7 +4,7 @@ import dataclasses
 import logging
 import os
 import socket
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from functools import partial
 from http import HTTPStatus
 from typing import Any
@@ -52,6 +52,7 @@ from epiframe.web.context import WebContext
 from epiframe.web.drive_setup import DriveSetup, create_blueprint
 from epiframe.web.endpoints import ROUTES
 from epiframe.web.extensions import Level, MenuEntry, Route, Website
+from epiframe.web.https import TlsServer, WsgiApp, redirect_app
 from epiframe.web.secret import secret_key
 
 log = get_logger("web")
@@ -116,6 +117,9 @@ class WebUI:
             SECRET_KEY=secret_key(secret_file or paths.SECRET_KEY_FILE),
             # cross-site requests don't send the session cookie (POST forms)
             SESSION_COOKIE_SAMESITE="Lax",
+            # over HTTPS the cookies of the login never go over plain HTTP
+            SESSION_COOKIE_SECURE=self.https,
+            REMEMBER_COOKIE_SECURE=self.https,
             # the token of the settings forms is valid as long as the session
             WTF_CSRF_TIME_LIMIT=None,
         )
@@ -265,28 +269,63 @@ class WebUI:
             return ""
         return config.get("home_assistant_url")
 
+    @property
+    def https(self) -> bool:
+        """Whether the WebUI is served over HTTPS (``web_https``)."""
+        config = self.frame.config
+        return bool(config.getint("use_web") and config.getint("web_https"))
+
     def server(
         self, host: str | None = None, port: int | None = None
     ) -> BaseWSGIServer:
-        """A server of the WebUI bound to ``host``/``port`` (they replace the
-        configured ones).
+        """A server of the WebUI over HTTP bound to ``host``/``port`` (they
+        replace the configured ones).
 
         Raises ``OSError`` if the address can't be used (werkzeug would call
         ``sys.exit``, which silently ends the service's WebUI thread).
         """
-        logging.getLogger("werkzeug").setLevel(logging.CRITICAL)
         host = host or self.frame.config.get("web_host")
         port = self.frame.config.getint("web_port") if port is None else port
-        family = socket.AF_INET6 if ":" in host else socket.AF_INET
-        with socket.create_server((host, port), family=family) as listening:
-            # werkzeug serves a duplicate of the bound socket
-            return make_server(
-                host, port, self.app, threaded=True, fd=listening.fileno()
-            )
+        return _bound(host, port, lambda fd: _plain(host, port, self.app, fd))
+
+    def servers(self) -> list[BaseWSGIServer]:
+        """The servers of the service: the WebUI over HTTP, or over HTTPS with the
+        HTTP port redirecting to it. Raises ``OSError`` like :meth:`server` and
+        when the certificate can't be used."""
+        if not self.https:
+            return [self.server()]
+        # loaded only when it is used (cryptography takes memory of a Pi Zero)
+        from epiframe.core import certificate  # noqa: PLC0415
+
+        config = self.frame.config
+        host, port = config.get("web_host"), config.getint("web_https_port")
+        tls = certificate.server_context(config)
+        secure = _bound(host, port, lambda fd: TlsServer(host, port, self.app, tls, fd))
+        redirect = redirect_app(port)
+        plain = config.getint("web_port")
+        return [
+            secure,
+            _bound(host, plain, lambda fd: _plain(host, plain, redirect, fd)),
+        ]
 
     def start(self, host: str | None = None, port: int | None = None) -> None:
         """Serve until Ctrl+C (see :meth:`server`)."""
         self.server(host, port).serve_forever()
+
+
+def _plain(host: str, port: int, app: WsgiApp, fd: int) -> BaseWSGIServer:
+    return make_server(host, port, app, threaded=True, fd=fd)
+
+
+def _bound(
+    host: str, port: int, make: Callable[[int], BaseWSGIServer]
+) -> BaseWSGIServer:
+    """The server ``make`` gives for a socket bound to ``host``/``port``."""
+    logging.getLogger("werkzeug").setLevel(logging.CRITICAL)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.create_server((host, port), family=family) as listening:
+        # werkzeug serves a duplicate of the bound socket
+        return make(listening.fileno())
 
 
 def serve_test(host: str, port: int) -> None:

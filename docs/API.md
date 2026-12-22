@@ -203,6 +203,8 @@ The answer has the `period`, `step` (seconds between the points), `time` (Unix t
 
 ```sh
 FRAME=http://192.168.0.123        # the address (and port) of the WebUI
+# with HTTPS (web_https=1): FRAME=https://192.168.0.123 and, for the self-signed
+# certificate of the frame, --cacert web-certificate.pem (copied from the frame)
 KEY=1a2b3c4d5e6f...               # the API key, when there are WebUI users
 
 # the status
@@ -260,6 +262,10 @@ Assistant can read the status and run the commands with this API:
 homeassistant:
   packages: !include_dir_named packages
 ```
+
+With [HTTPS](../INSTALL.md#https) use `https://` and, for the self-signed certificate, `verify_ssl: false` in each
+`rest` and `rest_command` entry (the connection is still encrypted, but the certificate isn't checked), or an own
+certificate that Home Assistant trusts.
 
 ```yaml
 rest:

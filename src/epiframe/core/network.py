@@ -38,8 +38,9 @@ def network_address() -> str | None:
         return None
 
 
-def url(host: str, port: int) -> str:
-    return f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
+def url(host: str, port: int, scheme: str = "http") -> str:
+    name = f"[{host}]" if ":" in host else host
+    return f"{scheme}://{name}:{port}/"
 
 
 def validate_ip(value: str) -> None:
@@ -80,3 +81,25 @@ def download_file(
             os.remove(temporary)
             raise
     return target
+
+
+# the entries check_https gets, in its order
+HTTPS_ENTRIES = (
+    "web_https",
+    "web_certificate",
+    "web_certificate_key",
+    "web_port",
+    "web_https_port",
+)
+
+
+def check_https(values: list[str]) -> None:
+    """``web_https``, ``web_certificate``, ``web_certificate_key``, ``web_port``,
+    ``web_https_port``: the certificate and its key go together, the ports differ."""
+    https, certificate, key, port, https_port = values
+    if https != "1":
+        return
+    if bool(certificate) != bool(key):
+        raise ValueError("web_certificate and web_certificate_key are set together")
+    if port == https_port:
+        raise ValueError("web_https_port must differ from web_port (it redirects)")

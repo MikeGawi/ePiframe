@@ -1,7 +1,7 @@
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -9,7 +9,7 @@ import requests
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
-from epiframe.core import releases, system, wifi
+from epiframe.core import certificate, releases, system, wifi
 from epiframe.core.network import CONNECTIVITY_TIMEOUT, CONNECTIVITY_URL
 from epiframe.core.releases import Release
 from epiframe.core.system import Throttled, Throttling, Usage
@@ -542,3 +542,83 @@ def test_plugins_with_problems(config: ConfigManager) -> None:
 )
 def test_plugin_problem_text(state: PluginState, text: str) -> None:
     assert host.plugin_problem_text(state) == text
+
+
+# ------------------------------------------------------------ WebUI certificate
+
+
+@pytest.fixture
+def https(config: ConfigManager) -> ConfigManager:
+    config.set("use_web", "1")
+    config.set("web_https", "1")
+    return config
+
+
+def test_web_certificate_https_off(config: ConfigManager) -> None:
+    config.set("use_web", "1")
+
+    assert host.web_certificate(config) == skipped("HTTPS is off")
+
+
+def test_web_certificate_self_signed(https: ConfigManager) -> None:
+    assert host.web_certificate(https) == skipped(
+        "The service makes the self-signed certificate at its start"
+    )
+    files = certificate.self_signed()
+    found = certificate.fingerprint(files.certificate)
+    ends = certificate.valid_until(files.certificate)
+    assert ends is not None
+
+    assert host.web_certificate(https) == ok(
+        f"Self-signed certificate until {ends:%Y-%m-%d}, SHA-256 {found}"
+    )
+
+
+def own_certificate(https: ConfigManager, tmp_path: Path, days: int) -> str:
+    """An own certificate (a self-signed one moved) that ends in ``days`` days."""
+    made = datetime.now(UTC) + timedelta(days=days - certificate.VALID_DAYS)
+    files = certificate.self_signed(made)
+    path = tmp_path / "own.pem"
+    files.certificate.rename(path)
+    https.set("web_certificate", str(path))
+    ends = certificate.valid_until(path)
+    assert ends is not None
+    return f"{ends:%Y-%m-%d}"
+
+
+def test_web_certificate_own(https: ConfigManager, tmp_path: Path) -> None:
+    ends = own_certificate(https, tmp_path, 90)
+
+    finding = host.web_certificate(https)
+
+    assert finding.level == Level.OK
+    assert finding.message.startswith(f"Own certificate until {ends}, SHA-256 ")
+
+
+def test_web_certificate_ends_soon(https: ConfigManager, tmp_path: Path) -> None:
+    own_certificate(https, tmp_path, 10)
+
+    finding = host.web_certificate(https)
+
+    assert finding.level == Level.WARNING
+    assert finding.hint == host.CERTIFICATE_HINT
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_web_certificate_ended(https: ConfigManager, tmp_path: Path, own: bool) -> None:
+    ends = own_certificate(https, tmp_path, -1)
+    if not own:
+        (tmp_path / "own.pem").rename(paths.WEB_CERTIFICATE_FILE)
+        https.set("web_certificate", "")
+
+    kind = "Own certificate" if own else "Self-signed certificate"
+    hint = host.CERTIFICATE_HINT if own else host.SELF_SIGNED_HINT
+    assert host.web_certificate(https) == error(f"{kind} ended on {ends}", hint)
+
+
+def test_web_certificate_unreadable(https: ConfigManager, tmp_path: Path) -> None:
+    https.set("web_certificate", str(tmp_path / "none.pem"))
+
+    assert host.web_certificate(https) == error(
+        f"Can't read the certificate {tmp_path / 'none.pem'}", host.CERTIFICATE_HINT
+    )

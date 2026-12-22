@@ -22,6 +22,8 @@
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
+      * [HTTPS](#https)
+      * [Remote access](#remote-access)
    * [Home Assistant](#home-assistant)
    * [Buttons on the Frame](#buttons-on-the-frame)
    * [e-Paper Care](#e-paper-care)
@@ -559,6 +561,7 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 To configure:
 * Enable `[Web interface]->use_web=1` (the installer does it when you choose the [setup in the browser](#setup-in-the-browser))
 * Set the address in `[Web interface]->web_host` (`0.0.0.0` for all addresses of the frame) and the port in `[Web interface]->web_port` (80 by default: the service may use ports below 1024). Sometimes the port needs to be [open in the firewall](https://pimylifeup.com/raspberry-pi-ufw/).
+* Optionally turn [HTTPS](#https) on (`web_https`)
 * [Restart](#service-control) the ePiframe service, then open *http://[address of the frame]:[port]/* in a browser
 
 **_NOTE_** - `epiframe test-web` checks the address and the port (valid, free, allowed), offers to save them and enable the WebUI, and then serves the real WebUI until Ctrl+C - to troubleshoot the address, the port and the connectivity before the service runs it. Stop the ePiframe service first when the WebUI is already enabled (the port is taken by it). Outside the service a port below 1024 needs root.
@@ -609,6 +612,54 @@ back to an older ePiframe the logins and levels work, but the keys don't: take t
 * `/api/openapi.json` - the [OpenAPI](https://www.openapis.org/) document, e.g. for client generators
 
 [ePiframe API](docs/API.md) describes the authentication and has examples.
+
+### HTTPS
+
+Over plain HTTP the password, the session and the API keys go through the network as they are. In a home network
+behind a router that is usually acceptable; with `[Web interface]->web_https=1` (from ePiframe 2.5, a service restart)
+the WebUI and the REST API are encrypted:
+
+* The WebUI is on `https://<frame>/` (`web_https_port`, default `443`). `web_port` (`80`) then only redirects there
+  (`307`, temporary: also the REST API, so scripts and Home Assistant should use `https://` straight away)
+* Without a certificate of your own the frame makes a **self-signed** one (`misc/web-certificate.pem`, DEB:
+  `/var/lib/epiframe/web-certificate.pem`; the key next to it, readable only by the service user). It is for the
+  name of the frame, `<name>.local`, `localhost` and its addresses, valid for 825 days and made again 30 days
+  before it ends (or when it is deleted, at the next start of the service)
+* The browser warns about a self-signed certificate once: before accepting it, compare its **SHA-256 fingerprint**
+  (in the browser: the lock or the warning page, *Certificate*, *Details*) with the one of the *WebUI certificate*
+  check on the *Diagnostics* page or of `epiframe doctor` (the [welcome screen](#setup-in-the-browser) of a new frame
+  shows its start). The same fingerprint: nobody stands between you and the frame
+* **A certificate of your own**, e.g. from Let's Encrypt for your own domain (a DNS challenge works without opening
+  the frame to the internet) or from the CA of your network: `web_certificate` (the PEM chain) and
+  `web_certificate_key` (its key without a password), both readable by the user of the service. A renewed
+  certificate is used after a service restart. One that can't be used (wrong path, no rights, not the key of the
+  certificate) is logged and the self-signed one is used instead, so the WebUI stays reachable; *Diagnostics* warns
+  30 days before it ends
+* The cookies of the login are sent only over HTTPS then. TLS 1.2 or newer
+* `epiframe test-web` still serves plain HTTP (it tests the address and the port)
+
+**_NOTE_** - There is no HSTS and the redirect is temporary (not cached): the browser doesn't insist on HTTPS, so
+turning it off again (`web_https=0`) works. Bookmarks with `http://` keep working through the redirect.
+
+### Remote access
+
+The WebUI is made for the home network. **Don't forward a port of the router to the frame**: the WebUI, the REST API and
+the login were not made to face the internet. For access from outside use one of these:
+
+* **[Tailscale](https://tailscale.com/)** (the simplest): install it on the frame (`curl -fsSL
+  https://tailscale.com/install.sh | sh`, then `sudo tailscale up`) and on the phone or laptop; the frame is then on
+  `http://<frame>.<your tailnet>.ts.net/` from anywhere, encrypted by Tailscale. `sudo tailscale cert` makes a
+  certificate for that name for `web_certificate` / `web_certificate_key` (copy them where the service user can read
+  them; renew every 90 days), so no browser warning either
+* **[WireGuard](https://www.wireguard.com/)** on the router (many routers, e.g. FRITZ!Box, OpenWrt, UniFi, have it)
+  or on another always-on machine: the phone connects to the home network and opens the frame as at home
+* **Your own domain** with a reverse proxy at home (e.g. Caddy or nginx with Let's Encrypt) that asks for its own
+  login, e.g. Cloudflare Tunnel with Cloudflare Access, if you need a public address. Keep the WebUI users on
+  ([WebUI Users](#webui-users)) as the second lock
+* **Home Assistant** already reachable from outside (Nabu Casa, its own VPN): the frame entities and buttons work
+  there through [MQTT](#home-assistant), without exposing the WebUI
+
+On the go the [Telegram bot](#telegram-bot) works without any of these.
 
 ## Home Assistant
 

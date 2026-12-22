@@ -4,6 +4,7 @@ import pytest
 from PIL import Image
 
 from epiframe.config.manager import ConfigManager
+from epiframe.core import certificate
 from epiframe.display import welcome as welcome_module
 from epiframe.display.welcome import (
     NO_FOLDER,
@@ -35,6 +36,22 @@ def test_texts(config: ConfigManager) -> None:
     config.set("use_local", "0")
     config.set("web_port", "8080")
     assert welcome(config) == Welcome("http://10.0.0.5:8080/", (OPEN, NO_FOLDER))
+
+
+def test_https_address(config: ConfigManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("socket.gethostname", lambda: "frame")
+    config.set("use_web", "1")
+    config.set("web_https", "1")
+    found = welcome(config)
+    fingerprint = certificate.fingerprint(certificate.self_signed().certificate)
+    assert fingerprint is not None
+
+    assert found.address == "https://192.168.1.20/"
+    assert found.lines[1] == f"Certificate SHA-256 {certificate.short(fingerprint)}"
+    config.set("web_https_port", "8443")
+    config.set("web_certificate", "/etc/ssl/frame.pem")  # trusted: no fingerprint
+    assert welcome(config).address == "https://192.168.1.20:8443/"
+    assert len(welcome(config).lines) == 2
 
 
 def code_of(image: Image.Image, modules: list[bytes]) -> bool:
@@ -86,3 +103,13 @@ def test_texts_only(
     monkeypatch.setattr(welcome_module, "_code", never)
     image = welcome_image(shown, size, Orientation(), NO_MARGINS)
     assert image.getcolors() != [(size[0] * size[1], (255, 255, 255))]
+
+
+def test_https_without_a_fingerprint(
+    config: ConfigManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config.set("use_web", "1")
+    config.set("web_https", "1")
+    monkeypatch.setattr(certificate, "fingerprint", lambda _path: None)
+
+    assert welcome(config).lines == (OPEN, welcome(config).lines[-1])
