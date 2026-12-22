@@ -529,6 +529,8 @@ def test_backup_and_restore(
     assert (frame_folder / "config.cfg").read_text() == config
     assert before.is_file()
     assert cli.main(["restore", "config.cfg", "--yes"]) == 1  # not a backup
+    assert cli.main(["restore", "my.zip", "--extract", "open"]) == 0
+    assert (frame_folder / "open" / "config.cfg").read_text() == config
 
 
 def test_panel(capsys: pytest.CaptureFixture[str], frame_folder: Path) -> None:
