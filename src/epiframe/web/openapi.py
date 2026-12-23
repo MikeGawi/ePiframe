@@ -50,7 +50,7 @@ SECURITY_SCHEMES = {
         "type": "apiKey",
         "in": "query",
         "name": "api_key",
-        "description": "The API key of a WebUI user (see `epiframe users`).",
+        "description": "The API key of a WebUI user (*Users* in the WebUI).",
     },
     "authorization": {
         "type": "apiKey",

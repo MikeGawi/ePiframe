@@ -37,7 +37,11 @@ def request_key(incoming: Request) -> str | None:
 
 def user_from_request(incoming: Request) -> User | None:
     key = request_key(incoming)
-    return context().users.by_api_key(key) if key else None
+    users = context().users
+    user = users.by_api_key(key) if key else None
+    if user is not None:
+        users.mark_used(user)
+    return user
 
 
 def user_from_session(username: str) -> User | None:

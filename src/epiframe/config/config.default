@@ -138,7 +138,8 @@ check_new_version=1
 # Default: SPI
 display_type=SPI
 
-# Maker of the e-Paper display: Waveshare or Pimoroni.
+# Maker of the e-Paper display: Waveshare or Pimoroni. The WebUI sets this entry, the
+# colors, the module name and the size together: Settings -> Display -> Choose the display.
 # Default: Waveshare
 epaper_type=Waveshare
 
@@ -572,6 +573,49 @@ chat_id=
 # Default: empty (no messages)
 notify_chat_id=
 
+[Notifications]
+
+# More notifications, for the Telegram chats of notify_chat_id ([Telegram bot]) and for the
+# webhook below. The problems described at notify_chat_id come always, these only when turned on.
+; Nothing is sent out of the working hours: it waits for the wake-up.
+; Changes of this section are used within a minute, no restart is needed.
+
+# The internet connection was down for more than 10 minutes (sent when it is back).
+# Default: 0 (off)
+notify_offline=0
+
+# The disk (SD card) is almost full: less than 1 GiB and less than 10 percent free.
+# Default: 0 (off)
+notify_disk=0
+
+# The Raspberry Pi has been hot, 80 degrees Celsius or more (it slows down), for 10 minutes.
+# Default: 0 (off)
+notify_temperature=0
+
+# A new ePiframe version is available (needs check_new_version).
+# Default: 0 (off)
+notify_version=0
+
+# Time of a daily summary: the photos shown, the library, the disk, the temperature and the
+# problems, e.g. 20:00.
+# Default: empty (no summary)
+notify_digest=
+
+# Web address that gets every notification as a POST request with JSON, e.g. a webhook of
+# Home Assistant or another automation tool. Test it with epiframe test-webhook.
+# Treat the address like a password: who knows it can send requests to it too.
+# Default: empty (no webhook)
+webhook_url=
+
+# Secret for signing the requests (HMAC-SHA256 in the X-ePiframe-Signature header), so that
+# the receiver can check that they come from the frame.
+# Default: empty (not signed)
+webhook_secret=
+
+# Tell the webhook about every photo change of the display too.
+# Default: 0 (off)
+webhook_photo=0
+
 [Web interface]
 
 ; Restart the service after changing the entries of this section.
@@ -591,6 +635,31 @@ web_host=0.0.0.0
 # Outside the service ports below 1024 need root (epiframe test-web checks the port).
 # Default: 80
 web_port=80
+
+# Serve the WebUI over HTTPS (encrypted) on web_https_port; web_port then only redirects
+# to it (the REST API too: use https:// in scripts and Home Assistant). Without a
+# certificate of your own the frame makes a self-signed one: the browser warns about it
+# once, compare its fingerprint with the one on the Diagnostics page (epiframe doctor).
+# Needs a service restart.
+# Default: 0 (off)
+web_https=0
+
+# Port of the HTTPS WebUI, from 1 to 65535, not the one of web_port.
+# Needs a service restart.
+# Default: 443
+web_https_port=443
+
+# Certificate of your own for HTTPS: a PEM file with the chain (e.g. of Let's Encrypt),
+# readable by the user of the service. Empty: the self-signed certificate of the frame.
+# Needs a service restart.
+# Default: empty
+web_certificate=
+
+# Private key of web_certificate (a PEM file without a password), readable by the user of
+# the service. Set with web_certificate.
+# Needs a service restart.
+# Default: empty
+web_certificate_key=
 
 # Gather statistics (load, CPU, memory, temperature, disk) and show them in the WebUI.
 # The cost is hardly noticeable, but it can be switched off. They are written to

@@ -24,6 +24,7 @@ from epiframe.config import paths
 from epiframe.config.base import ConfigBase
 from epiframe.config.property import ConfigError
 from epiframe.core.audit import audit
+from epiframe.core.first_setup import FirstSetup
 from epiframe.core.releases import deb_installed, install_url
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
@@ -38,10 +39,12 @@ from epiframe.web.actor import address, who
 from epiframe.web.api import ApiError, allowed, level_required, login_required
 from epiframe.web.context import context
 from epiframe.web.csrf import check_csrf, token_valid
+from epiframe.web.display_page import display_name
 from epiframe.web.endpoints import save_upload
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
 from epiframe.web.status import new_version
+from epiframe.web.update_page import update_section
 
 PLUGINS_SITE = "https://github.com/MikeGawi/ePiframe_plugin"
 # the API docs page loads fonts and data only from the frame
@@ -96,6 +99,8 @@ def logout() -> Any:
 
 @login_required
 def index() -> Any:
+    if FirstSetup().pending and allowed(Level.ADMIN):  # a new frame
+        return redirect(url_for("setup"))
     return render_template("index.html", version=VERSION)
 
 
@@ -127,6 +132,8 @@ def tools() -> Any:
         commands=listed,
         power_off=power_off,
         release=release,
+        update=update_section(ctx.frame.commands, release),
+        version=VERSION,
         steps=install_url(deb),
         deb=deb,
         admin=allowed(Level.ADMIN),
@@ -155,13 +162,13 @@ def _api_docs_page(template: str) -> Any:
 @login_required
 def api_docs() -> Any:
     """The REST API described by ``/api/openapi.json`` (RapiDoc) in the WebUI,
-    with the API key of the user (filled in for "Try")."""
+    "Try" uses the login of the user."""
     return _api_docs_page("api_docs.html")
 
 
 def api_docs_public() -> Any:
     """The same documentation on its own page without the menu, public like the
-    document; "Try" needs the API key (filled in for a logged-in user)."""
+    document; "Try" uses the login, if there is one, else it needs an API key."""
     return _api_docs_page("api_docs_public.html")
 
 
@@ -219,7 +226,8 @@ def settings(section: str) -> Any:
         "settings.html",
         form=settings_form(config, names),
         drive_setup=section == DRIVE_SECTION,
-        display_calibration=section == "Display",
+        display_setup=section == "Display",
+        display=display_name(config) if section == "Display" else "",
         section=section,
         sections=config.get_sections(),
         reset_needed=reset_needed(config, names),

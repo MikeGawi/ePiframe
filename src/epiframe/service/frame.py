@@ -59,6 +59,8 @@ class Trigger(Enum):
     NEXT_PHOTO = ("prepare",)
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
+    TEST_PATTERN = ("prepare", "--pattern")  # the test pattern of the display
+    WELCOME = ("prepare", "--welcome")  # the address of the WebUI, no photos yet
     # the overlays again (a plugin's picture changed): the photo and its time stay
     OVERLAYS = ("prepare", "--overlays")
     # the temporary content (a message, an image): the photo and its time stay
@@ -235,6 +237,22 @@ class Frame:
     @property
     def notify_chat_id(self) -> str:
         return self.config.get("notify_chat_id")
+
+    @property
+    def webhook_url(self) -> str:
+        return self.config.get("webhook_url")
+
+    @property
+    def webhook_secret(self) -> str:
+        return self.config.get("webhook_secret")
+
+    @property
+    def webhook_photo(self) -> bool:
+        return self._enabled("webhook_photo")
+
+    def temperature_text(self, celsius: float) -> str:
+        """``celsius`` in the ``units`` of the settings."""
+        return system.degrees(celsius, metric=self.metric)
 
     @property
     def interval_enabled(self) -> bool:
@@ -436,6 +454,10 @@ class Frame:
         """Show the pattern of the safe area (safe_margin_* settings) until the
         next photo change."""
         self._trigger(Trigger.CALIBRATE)
+
+    def test_pattern(self) -> None:
+        """Show the test pattern of the display until the next photo change."""
+        self._trigger(Trigger.TEST_PATTERN)
 
     @property
     def epaper(self) -> bool:

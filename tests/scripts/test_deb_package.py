@@ -78,13 +78,13 @@ def test_postinst_main(bash: Bash) -> None:
     )
     first = bash('function configure { echo "configure [$1]"; }; main configure')
     aborted = bash("main abort-upgrade 2.0.0; echo done")
-    unknown = bash("main triggered; echo continued")
+    unknown = bash("main what; echo continued")
 
     assert configured.stdout == "configure 2.0.0~a3\n"
     assert first.stdout == "configure []\n"
     assert aborted.stdout == "done\n"
     assert unknown.returncode == 1
-    assert "unknown argument: triggered" in unknown.stderr
+    assert "unknown argument: what" in unknown.stderr
     assert "continued" not in unknown.stdout
 
 
@@ -141,7 +141,12 @@ def test_create_folders(bash: Bash, tmp_path: Path) -> None:
 
 
 def test_create_frame_config(bash: Bash, tmp_path: Path) -> None:
-    script = f"{AS_ME} PACKAGE_DIR={ROOT}; CONFIG_DIR={tmp_path}; create_frame_config"
+    data = tmp_path / "data"
+    data.mkdir()
+    script = (
+        f"{AS_ME} EPI_USER=$SERVICE_USER; PACKAGE_DIR={ROOT}; CONFIG_DIR={tmp_path};"
+        f" DATA_DIR={data}; create_frame_config"
+    )
 
     assert bash(script).returncode == 0
     config = tmp_path / "config.cfg"
@@ -149,9 +154,14 @@ def test_create_frame_config(bash: Bash, tmp_path: Path) -> None:
         config.read_text() == (ROOT / "src/epiframe/config/config.default").read_text()
     )
     assert config.stat().st_mode & 0o777 == 0o600
+    # the WebUI starts with the setup
+    marker = data / "setup.pending"
+    assert marker.read_text() == ""
     # an existing configuration stays
+    marker.unlink()
     config.write_text("[Mine]\n")
     assert bash(script).returncode == 0
+    assert not marker.exists()
     assert config.read_text() == "[Mine]\n"
 
 
@@ -284,6 +294,14 @@ def test_show_package_next_steps(bash: Bash) -> None:
     )
     assert "sudo dpkg-reconfigure epiframe" in steps
     assert "and reboot (SPI/I2C were enabled)" in reboot
+    web = bash("WEB_SETUP=1; show_package_next_steps").stdout
+    assert "in a browser and set the frame up" in web
+    assert "check-config" not in web
+
+
+def test_no_question_in_a_noninteractive_apt(bash: Bash) -> None:
+    env = {"DEBIAN_FRONTEND": "noninteractive"}
+    assert bash("has_terminal || echo none", env).stdout == "none\n"
 
 
 CONFIGURE_STEPS = (
@@ -538,6 +556,7 @@ def test_command_runs_epiframe_as_the_service_user(tmp_path: Path) -> None:
     executable(
         tmp_path / "opt" / "epiframe" / ".venv" / "bin" / "epiframe", FAKE_EPIFRAME
     )
+    executable(tmp_path / "opt" / "epiframe" / ".venv" / "bin" / "python", "")
     (tmp_path / "var" / "lib" / "epiframe").mkdir(parents=True)
 
     result = run_script("epiframe", tmp_path, {}, "check-config", "--x", user=USER)
@@ -548,6 +567,19 @@ def test_command_runs_epiframe_as_the_service_user(tmp_path: Path) -> None:
         # file arguments are resolved against the folder the command started in
         f"{tmp_path}|check-config --x\n"
     )
+
+
+def test_command_without_a_working_venv(tmp_path: Path) -> None:
+    venv = tmp_path / "opt" / "epiframe" / ".venv" / "bin"
+    executable(venv / "epiframe", FAKE_EPIFRAME)
+    venv.joinpath("python").symlink_to(tmp_path / "python3.11")  # removed
+    (tmp_path / "var" / "lib" / "epiframe").mkdir(parents=True)
+
+    result = run_script("epiframe", tmp_path, {}, "status", user=USER)
+
+    assert result.returncode == 1
+    assert "sudo dpkg-reconfigure epiframe" in result.stderr
+    assert result.stdout == ""
 
 
 def test_command_switches_to_the_service_user(
@@ -576,7 +608,8 @@ def test_unit_matches_the_command_and_postinst() -> None:
     assert 'SERVICE_USER="epiframe"' in postinst
     assert f'DATA_DIR="{service["WorkingDirectory"]}"' in postinst
     assert f"cd {service['WorkingDirectory']} " in command
-    assert service["ExecStart"] == "/opt/epiframe/.venv/bin/epiframe service"
+    # through the command: it tells when the venv doesn't work
+    assert service["ExecStart"] == "/usr/bin/epiframe service"
     assert "exec /opt/epiframe/.venv/bin/epiframe " in command
     environment = [
         line.split("=", 1)[1]
@@ -588,3 +621,85 @@ def test_unit_matches_the_command_and_postinst() -> None:
         assert f"\nexport {variable}\n" in command
     assert "EPIFRAME_CONFIG_DIR=/etc/epiframe" in environment
     assert 'CONFIG_DIR="/etc/epiframe"' in postinst
+
+
+# ------------------------------------------------------- a new system Python
+
+
+@pytest.fixture
+def pythons(tmp_path: Path) -> str:
+    """A venv Python of 3.11 and a system Python of the version in ``system``."""
+    executable(
+        tmp_path / "code" / ".venv" / "bin" / "python",
+        f"#!/bin/sh\ncat {tmp_path}/venv\n",
+    )
+    executable(tmp_path / "python3", f"#!/bin/sh\ncat {tmp_path}/system\n")
+    (tmp_path / "venv").write_text("3.11\n")
+    return f"PACKAGE_DIR={tmp_path}/code; SYSTEM_PYTHON={tmp_path}/python3;"
+
+
+@pytest.mark.parametrize(("system", "works"), [("3.11", True), ("3.13", False)])
+def test_python_environment_works(
+    bash: Bash, tmp_path: Path, pythons: str, system: str, works: bool
+) -> None:
+    (tmp_path / "system").write_text(f"{system}\n")
+
+    result = bash(f"{pythons} python_environment_works")
+
+    assert (result.returncode == 0) is works
+
+
+def test_python_environment_without_a_venv(bash: Bash, tmp_path: Path) -> None:
+    executable(tmp_path / "python3", "#!/bin/sh\necho 3.11\n")
+    script = f"PACKAGE_DIR={tmp_path}; SYSTEM_PYTHON={tmp_path}/python3;"
+
+    assert bash(f"{script} python_environment_works").returncode == 1
+
+
+@pytest.mark.parametrize(
+    ("works", "rebuilt", "message"),
+    [
+        ("true", "true", ""),
+        ("false", "true", ""),
+        ("false", "false", "make it again later with: sudo dpkg-reconfigure"),
+    ],
+)
+def test_python_changed_never_fails(
+    bash: Bash, tmp_path: Path, works: str, rebuilt: str, message: str
+) -> None:
+    result = bash(
+        f"function python_environment_works {{ {works}; }};"
+        f" function rebuild_python_environment {{ echo rebuild >> {tmp_path}/calls;"
+        f" {rebuilt}; }}; main triggered /usr/bin/python3"
+    )
+
+    assert result.returncode == 0
+    assert calls(tmp_path) == ([] if works == "true" else ["rebuild"])
+    assert (message in result.stderr) if message else "Warning" not in result.stderr
+
+
+def test_rebuild_python_environment(bash: Bash, tmp_path: Path) -> None:
+    steps = ("install_uv", "install_python_environment", "compile_code", "systemctl")
+    record = "".join(
+        f'function {name} {{ echo "{name} $*" >> {tmp_path}/calls; }};'
+        for name in steps
+    )
+
+    result = bash(
+        f"{record} function systemd_running {{ true; }}; LOG={tmp_path}/log;"
+        " rebuild_python_environment"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert calls(tmp_path) == [
+        "install_uv ",
+        "install_python_environment ",
+        "compile_code ",
+        "systemctl try-restart ePiframe.service",
+    ]
+
+
+def test_trigger_of_the_system_python() -> None:
+    triggers = (PACKAGING / "triggers").read_text()
+
+    assert "\ninterest-noawait /usr/bin/python3\n" in triggers

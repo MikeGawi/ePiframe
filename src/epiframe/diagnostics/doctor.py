@@ -13,6 +13,7 @@ from epiframe.diagnostics.model import Check, Level, Report, Result, diagnose
 CHECKS = (
     Check("Configuration", "Configuration", frame.configuration),
     Check("Display", "Display driver", frame.display_driver),
+    Check("Display", "Display settings", frame.display_settings),
     Check("Display", "SPI", frame.spi),
     Check("Display", "I2C", frame.i2c),
     Check("Display", "Panel refreshes", frame.panel),
@@ -33,6 +34,7 @@ CHECKS = (
     Check("Service", "Last stop", host.last_stop),
     Check("Service", "Plugins", host.plugins),
     Check("Service", "WebUI login", host.web_login),
+    Check("Service", "WebUI certificate", host.web_certificate),
 )
 
 MARKS = {

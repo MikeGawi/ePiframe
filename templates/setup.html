@@ -1,0 +1,108 @@
+{#- The first-run setup (epiframe.web.setup_page): one step per page. -#}
+{% extends "base.html" %}
+{% block title %}Setup{% endblock %}
+
+{% macro button(action, text, icon, style="btn-primary") -%}
+<button class="btn {{ style }}" name="action" value="{{ action }}"><i class="bi {{ icon }} me-1"></i>{{ text }}</button>
+{%- endmacro %}
+
+{% block content %}
+<div class="setup container py-4">
+	<h1 class="h4">Set up your frame</h1>
+	<ol class="setup-steps nav nav-pills list-unstyled gap-1 mb-4" aria-label="Steps" id="setup-steps">
+		{% for name in steps %}
+		<li class="nav-item">
+			<a class="nav-link py-1{{ ' active' if name == step }}" href="{{ url_for('setup_step', step=name) }}"{{ ' aria-current="step"' | safe if name == step }}>{{ loop.index }}. {{ titles[name] }}</a>
+		</li>
+		{% endfor %}
+	</ol>
+	{% if step == steps[0] %}
+	<p>A few steps and the frame shows your photos. Moving from another card? <a href="{{ url_for('backup') }}" id="setup-restore">Restore a backup</a> instead.</p>
+	{% endif %}
+	<form method="post" action="{{ url_for('setup_step', step=step) }}" id="setup-form">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		{% if step == "user" %}
+		<h2 class="h5">A login for this page</h2>
+		<div class="alert alert-warning py-2"><i class="bi bi-shield-exclamation me-1"></i>Without a login anyone in your
+			network can see the photos and change the settings of the frame.</div>
+		<div class="row g-2 mb-3">
+			<div class="col-md-4">
+				<label class="form-label mb-1" for="username">User name</label>
+				<input class="form-control" type="text" name="username" id="username" autocomplete="username"/>
+			</div>
+			<div class="col-md-4">
+				<label class="form-label mb-1" for="password">Password</label>
+				<input class="form-control" type="password" name="password" id="password" autocomplete="new-password"/>
+			</div>
+			<div class="col-md-4">
+				<label class="form-label mb-1" for="repeated">The password again</label>
+				<input class="form-control" type="password" name="repeated" id="repeated" autocomplete="new-password"/>
+			</div>
+		</div>
+		<div class="d-flex flex-wrap gap-2">
+			{{ button("add", "Add the login", "bi-person-plus") }}
+			{{ button("next", "Go on without a login", "bi-arrow-right", "btn-outline-secondary") }}
+		</div>
+		{% elif step == "display" %}
+		<h2 class="h5">Which display does the frame have?</h2>
+		<p>Now set: <strong>{{ name }}</strong>.</p>
+		{% include "display/_alerts.html" %}
+		{% include "display/_select.html" %}
+		<label class="form-label" for="orientation">How does the frame hang or stand?</label>
+		<select class="form-select mb-3" id="orientation" name="orientation">
+			{% for choice, (text, _) in orientations.items() %}
+			<option value="{{ choice }}"{{ ' selected' if choice == orientation }}>{{ text }}</option>
+			{% endfor %}
+		</select>
+		<div class="d-flex flex-wrap gap-2">
+			{{ button("pattern", "Save and show the test pattern", "bi-palette") }}
+			{{ button("save", "Save and go on", "bi-arrow-right", "btn-outline-primary") }}
+		</div>
+		<div class="form-text">An e-Paper display needs up to a minute or two to refresh.</div>
+		{% include "display/_hints.html" %}
+		{% elif step == "source" %}
+		<h2 class="h5">Where are the photos?</h2>
+		<p>One source is enough, more can work together. Found so far: <strong id="setup-photos">{{ photos }}</strong> photos.</p>
+		<div class="card mb-3"><div class="card-body">
+			<div class="form-check mb-2">
+				<input class="form-check-input" type="checkbox" name="use_local" id="use_local"{{ ' checked' if config.getint("use_local") }}/>
+				<label class="form-check-label fw-semibold" for="use_local">A folder on the frame</label>
+			</div>
+			<label class="form-label mb-1" for="local_path">Folder</label>
+			<input class="form-control" type="text" name="local_path" id="local_path" value="{{ config.get("local_path") }}"/>
+			<div class="form-text">It is created if it isn't there; a relative one is in the folder of ePiframe. Copy the photos into it, e.g. with <code>scp</code> or a network share.</div>
+		</div></div>
+		<div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center gap-2">
+			<span><i class="bi bi-google me-1"></i><strong>Google Drive</strong>: {{ "on" if config.getint("use_drive") else "off" }}. Folders shared with the frame.</span>
+			<a class="btn btn-sm btn-outline-primary ms-auto" href="{{ url_for('drive_setup.page') }}">Set up Google Drive</a>
+		</div></div>
+		<div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center gap-2">
+			<span><i class="bi bi-plug me-1"></i><strong>Plugins</strong>: {{ sources | map(attribute="name") | join(", ") or "none with photos" }}.</span>
+			<a class="btn btn-sm btn-outline-primary ms-auto" href="{{ url_for('plugin_install') }}">Install a plugin</a>
+		</div></div>
+		{{ button("save", "Save and go on", "bi-arrow-right") }}
+		{% else %}
+		<h2 class="h5">A test photo</h2>
+		{% if photos %}
+		<p>Found so far: <strong id="setup-photos">{{ photos }}</strong> photos.</p>
+		{% else %}
+		<div class="alert alert-info py-2"><i class="bi bi-info-circle me-1"></i>No photos found yet. <em>Show a photo</em> makes
+			the frame look for them again. Are they in the <a href="{{ url_for('setup_step', step='source') }}">source</a> you chose?</div>
+		{% endif %}
+		<p>The frame gets the next photo, converts it and shows it: a few minutes on a Raspberry Pi Zero. What goes wrong is in the
+			<a href="{{ url_for('logs') }}">log</a> and in the <a href="{{ url_for('diagnostics_page') }}">diagnostics</a>.</p>
+		<div class="d-flex flex-wrap gap-2">
+			{{ button("show", "Show a photo", "bi-image") }}
+			{{ button("leave", "Finish", "bi-check-lg", "btn-outline-primary") }}
+		</div>
+		{% endif %}
+	</form>
+	{% if setup_pending and step != "photo" %}
+	<form method="post" action="{{ url_for('setup_step', step=step) }}" class="mt-4">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		<button class="btn btn-link btn-sm p-0" name="action" value="leave">Skip the setup</button>
+		<span class="form-text">(it stays in the Settings)</span>
+	</form>
+	{% endif %}
+</div>
+{% endblock %}

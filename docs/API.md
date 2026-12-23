@@ -9,9 +9,9 @@ endpoints added by plugins.
 The full reference is generated from the ePiframe code (so it always matches the installed version, plugin
 endpoints included):
 
-* **`/api-docs`** - *API* in the WebUI menu: the documentation where every request can be tried, with the API key
-  of the logged-in user filled in.
-* **`/api-docs/public`** - the same documentation on its own, without the WebUI login (enter the API key there).
+* **`/api-docs`** - *API* in the WebUI menu: the documentation where every request can be tried, with the login of
+  the WebUI.
+* **`/api-docs/public`** - the same documentation on its own, for people without a WebUI login (they enter an API key there).
 * **`/api/openapi.json`** - the [OpenAPI](https://spec.openapis.org/oas/v3.1.0) 3.1 document, for OpenAPI viewers
   and client generators. It needs no API key.
 
@@ -21,15 +21,15 @@ Every [release](https://github.com/MikeGawi/ePiframe/releases) has the document 
 ## Authentication
 
 Without [WebUI users](../INSTALL.md#webui-users) the API is open to everybody on the network. With at least one
-user every request needs the API key of a user (`epiframe users` shows it), either:
+user every request needs the API key of a user (made on the [*Users* page](../INSTALL.md#api) of the WebUI or with
+`epiframe users`, and shown only then), either:
 
 * as the `api_key` query parameter: `/api/get_status?api_key=<key>`, or
 * in the `Authorization` header: `Authorization: Basic <key>` (the key may be Base64 encoded).
 
 A logged-in WebUI session works too for reading; a request that changes something (`action`, `display_power`,
 `upload_photo`, `PATCH /api/settings`) with only the session also needs its CSRF token in the `X-CSRFToken` header (the WebUI's own
-pages send it; see [Cross-site requests](#cross-site-requests)). To try such requests in `/api-docs`, enter the API
-key there.
+pages and *Try* in `/api-docs` send it; see [Cross-site requests](#cross-site-requests)).
 
 ### Cross-site requests
 
@@ -70,7 +70,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 |---|---|---|
 | `GET /api/get_status` | viewer | The status of the frame (see [below](#status)) |
 | `GET /api/get_image` | viewer | The displayed photo; `thumb` - its thumbnail, `original` - the original photo (both can be combined) |
-| `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `hold` - keep the photo (`argument` - `2h`, `3d`, `18:00`, `tomorrow`; without it until `resume`), `resume` - end the hold, `restart` - restart the ePiframe service, `reboot`, `poweroff`, `clean` - clean an e-Paper display, `storage` - clear it to white and power off, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer`, `hold`, `resume`, `clean` and plugin actions are `control`, `restart`, `reboot`, `poweroff`, `storage` are `admin`), `409` when it can't run now (`next` and `clean` while the frame changes the photo, `clean` and `storage` with an HDMI display, `longer` when `[Display]->interval_mult` is off) |
+| `GET /api/action=<action>` | the command's | `next` - change the photo, `longer` - show it longer (`argument` - how many times, e.g. `?argument=2`), `hold` - keep the photo (`argument` - `2h`, `3d`, `18:00`, `tomorrow`; without it until `resume`), `resume` - end the hold, `restart` - restart the ePiframe service, `reboot`, `update` - update ePiframe to the newest release (with the update unit of 2.5 or newer; see *Update from the WebUI, the bot or Home Assistant* in INSTALL.md), `poweroff`, `clean` - clean an e-Paper display, `storage` - clear it to white and power off, or an action added by a plugin; answers `{"status": "OK"}`, `400` for a missing or wrong `argument`, `403` when the command needs a higher level (`level` in [`get_commands`](#commands-list): `next`, `longer`, `hold`, `resume`, `clean` and plugin actions are `control`, `restart`, `reboot`, `update`, `poweroff`, `storage` are `admin`), `409` when it can't run now (`update` without a newer release or while it runs, `next` and `clean` while the frame changes the photo, `clean` and `storage` with an HDMI display, `longer` when `[Display]->interval_mult` is off) |
 | `GET /api/get_commands` | viewer | The commands of the frame and its plugins (see [below](#commands-list)) |
 | `GET /api/display_power=<power>` | control | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
 | `GET /api/display_power=` | viewer | The display power state: `{"state": "1"}` (1: on, 0: off or unknown) |
@@ -138,7 +138,7 @@ Since ePiframe 2.3. `GET /api/settings` answers `{"sections": [{"name": "Display
 order of the WebUI (`GET /api/settings/<section>`: one such section), one entry per setting:
 * `name`, `description` - e.g. `slide_interval`, and its help text
 * `value`, `default` - texts, as in `config.cfg` (switches: `1` or `0`); `<hidden>` is a secret that is set (the
-  Telegram `token`, the OpenWeather `apikey`)
+  Telegram `token`, the OpenWeather `apikey`, the `webhook_url`)
 * `type`, `choices`, `minimum`, `maximum` - what it takes
 * `active` - whether it is used now; `false`: it depends on another setting (e.g. `font` on `show_weather`)
 * `restart` - a change is used after a restart of the service
@@ -203,6 +203,8 @@ The answer has the `period`, `step` (seconds between the points), `time` (Unix t
 
 ```sh
 FRAME=http://192.168.0.123        # the address (and port) of the WebUI
+# with HTTPS (web_https=1): FRAME=https://192.168.0.123 and, for the self-signed
+# certificate of the frame, --cacert web-certificate.pem (copied from the frame)
 KEY=1a2b3c4d5e6f...               # the API key, when there are WebUI users
 
 # the status
@@ -246,8 +248,8 @@ The easiest way to have the frame in [Home Assistant](https://www.home-assistant
 [MQTT broker](../INSTALL.md#home-assistant): nothing to write, and changes come at once. Without a broker, Home
 Assistant can read the status and run the commands with this API:
 
-1. Add a user of its own for Home Assistant with the `control` level (`epiframe users`, or `viewer` without the buttons)
-   and copy its API key. Without WebUI users any text
+1. Add a user of its own for Home Assistant with the `control` level (*Users* in the WebUI, or `viewer` without the buttons),
+   make its API key and copy it. Without WebUI users any text
    works as the key.
 2. Put the key in `secrets.yaml` of Home Assistant, after the word `Basic`:
    `epiframe_authorization: "Basic 1a2b3c4d5e6f..."`
@@ -260,6 +262,10 @@ Assistant can read the status and run the commands with this API:
 homeassistant:
   packages: !include_dir_named packages
 ```
+
+With [HTTPS](../INSTALL.md#https) use `https://` and, for the self-signed certificate, `verify_ssl: false` in each
+`rest` and `rest_command` entry (the connection is still encrypted, but the certificate isn't checked), or an own
+certificate that Home Assistant trusts.
 
 ```yaml
 rest:
@@ -379,7 +385,7 @@ template:
   `scan_interval` costs a Pi Zero processor time.
 * *next photo* is refused while the frame is changing the photo: Home Assistant logs a warning with the status `409`.
 * The address of the photo has the key, so the key is in `packages/epiframe.yaml` too: don't share this file.
-* `clean` is a command like `next`. `restart`, `reboot`, `poweroff` and `storage` need a key of the `admin` level. The commands of
+* `clean` is a command like `next`. `restart`, `reboot`, `update`, `poweroff` and `storage` need a key of the `admin` level. The commands of
   plugins are listed by `/api/get_commands`.
 
 An automation that shows who rings at the door for 2 minutes, then the photo again (the camera and the button are

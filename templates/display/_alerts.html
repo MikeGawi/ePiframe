@@ -1,0 +1,12 @@
+{#- What is wrong with the settings of the display. -#}
+{% if problems %}
+<div class="alert alert-warning py-2" role="status">
+	<i class="bi bi-exclamation-triangle me-1"></i>The settings don't fit the driver: {{ problems | join('; ') }}.
+</div>
+{% endif %}
+{% if unsaved %}
+<div class="alert alert-info py-2" role="status">
+	<i class="bi bi-info-circle me-1"></i>Some settings are changed but not saved: save or discard them on the
+	<a href="{{ url_for('settings_home') }}">Settings</a> page first.
+</div>
+{% endif %}

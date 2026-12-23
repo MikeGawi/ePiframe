@@ -159,6 +159,30 @@ def test_hidden_secret_sent_back_stays(config: ConfigManager) -> None:
     assert config.get("token") == TOKEN
 
 
+def test_webhook_settings(config: ConfigManager) -> None:
+    url = "https://ha.local/api/webhook/private-id"
+    values = {"webhook_url": url, "webhook_secret": "x", "notify_digest": "20:00"}
+    change(config, values)
+
+    assert shown_value(config, "webhook_url") == HIDDEN
+    assert shown_value(config, "webhook_secret") == HIDDEN
+    assert shown_value(config, "notify_digest") == "20:00"
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "problem"),
+    [
+        ("webhook_url", "ftp://x", "it must be a web address"),
+        ("notify_digest", "8 pm", "it must be a time like 20:00"),
+    ],
+)
+def test_wrong_notification_settings(
+    config: ConfigManager, name: str, value: str, problem: str
+) -> None:
+    with pytest.raises(ChangeError, match=problem):
+        change(config, {name: value})
+
+
 def test_hidden_is_a_value_of_other_entries(config: ConfigManager) -> None:
     assert change(config, {"interval_mult_hotword": HIDDEN}).changed
 

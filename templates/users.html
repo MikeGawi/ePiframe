@@ -1,0 +1,144 @@
+{#- The users, their levels, passwords and API keys (epiframe.web.users_page): all
+    for an admin, the own account for the others. -#}
+{% extends "base.html" %}
+{% block title %}{{ "Users" if is_admin else "Account" }}{% endblock %}
+
+{% macro form(user, classes="") -%}
+<form method="post" action="{{ url_for('users_page') }}" class="{{ classes }}">
+	<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+	{% if user %}<input type="hidden" name="username" value="{{ user.username }}"/>{% endif %}
+	{{ caller() }}
+</form>
+{%- endmacro %}
+
+{% macro secret(name, label, id, autocomplete="new-password") -%}
+<div class="col-sm-6 col-lg-4">
+	<label class="form-label mb-1" for="{{ id }}">{{ label }}</label>
+	<input class="form-control" type="password" name="{{ name }}" id="{{ id }}" autocomplete="{{ autocomplete }}"/>
+</div>
+{%- endmacro %}
+
+{% macro key_state(user) -%}
+{% if not user.has_key %}<span class="text-body-secondary">no key</span>
+{%- elif user.key_used %}used {{ user.key_used.strftime("%Y-%m-%d, about %H:%M") }}
+{%- else %}not used yet{% endif %}
+{%- endmacro %}
+
+{% macro key_buttons(user) -%}
+{% call form(user, "d-inline-flex flex-wrap gap-2") %}
+<button class="btn btn-sm btn-outline-primary" name="action" value="key"
+	{%- if user.has_key %} data-confirm="Make a new API key of {{ user.username }}? The current one stops working."{% endif %}><i class="bi bi-key me-1"></i>New key</button>
+{% if user.has_key %}
+<button class="btn btn-sm btn-outline-danger" name="action" value="revoke"
+	data-confirm="Revoke the API key of {{ user.username }}? What uses it loses its access to the frame.">Revoke</button>
+{% endif %}
+{% endcall %}
+{%- endmacro %}
+
+{% block content %}
+<div class="users container py-4">
+	{% if new_key %}
+	<div class="alert alert-success" id="new-key-box">
+		<label class="fw-semibold mb-2" for="new-key">The new API key of {{ key_user }}</label>
+		<div class="input-group mb-2">
+			<input class="form-control font-monospace" type="text" id="new-key" value="{{ new_key }}" readonly/>
+			<button class="btn btn-outline-secondary" type="button" id="new-key-copy" title="Copy the key" aria-label="Copy the key"><i class="bi bi-clipboard"></i></button>
+		</div>
+		Copy it now: the frame keeps only its hash and can't show it again.
+	</div>
+	{% endif %}
+
+	{% if account %}
+	<section class="mb-5" id="account">
+		<h1 class="h4">Your account</h1>
+		<p>Logged in as <strong>{{ account.username }}</strong>, level <strong>{{ account.level.text }}</strong>.</p>
+		<h2 class="h6">API key</h2>
+		<p class="mb-2">For scripts and other devices, with your level (see the <a href="{{ url_for('api_docs') }}">API</a>): {{ key_state(account) }}.</p>
+		{{ key_buttons(account) }}
+		<details class="mt-3">
+			<summary class="h6">Change your password</summary>
+			{% call form(account) %}
+			<div class="row g-2 my-2">
+				{{ secret("current", "Current password", "current", "current-password") }}
+				{{ secret("password", "New password", "own-password") }}
+				{{ secret("repeated", "The new password again", "own-repeated") }}
+			</div>
+			<button class="btn btn-sm btn-primary" name="action" value="password">Change the password</button>
+			{% endcall %}
+		</details>
+	</section>
+	{% endif %}
+
+	{% if is_admin %}
+	{% if users %}
+	<section class="mb-5">
+		<h2 class="h4">Users</h2>
+		{% for user in users %}
+		{% set number = loop.index %}
+		<div class="card mb-2 user"><div class="card-body py-2">
+			<div class="d-flex flex-wrap align-items-center gap-3">
+				<strong class="text-break me-auto">{{ user.username }}</strong>
+				{% call form(user, "d-inline-flex gap-2") %}
+				<select class="form-select form-select-sm w-auto" name="level" aria-label="Level of {{ user.username }}">
+					{% for level in levels %}
+					<option value="{{ level.text }}"{{ ' selected' if level == user.level }}>{{ level.text }}</option>
+					{% endfor %}
+				</select>
+				<button class="btn btn-sm btn-outline-primary" name="action" value="level">Set</button>
+				{% endcall %}
+				<span class="small">API key: {{ key_state(user) }}</span>
+				{{ key_buttons(user) }}
+				{% call form(user) %}
+				<button class="btn btn-sm btn-outline-danger" name="action" value="delete"
+					data-confirm="{% if users | length == 1 %}Delete the last user? Without users anyone in your network can open the WebUI and the API.{% else %}Delete {{ user.username }} with the API key?{% endif %}"><i class="bi bi-trash me-1"></i>Delete</button>
+				{% endcall %}
+			</div>
+			{% if not account or user.id != account.id %}
+			<details class="mt-1">
+				<summary class="small">Set a new password</summary>
+				{% call form(user) %}
+				<div class="row g-2 my-2">
+					{{ secret("password", "New password", "password-" ~ number) }}
+					{{ secret("repeated", "The new password again", "repeated-" ~ number) }}
+				</div>
+				<button class="btn btn-sm btn-primary" name="action" value="reset">Set the password</button>
+				{% endcall %}
+			</details>
+			{% endif %}
+		</div></div>
+		{% endfor %}
+		<div class="form-text">The time of the last use of a key is accurate to an hour.</div>
+	</section>
+	{% else %}
+	<div class="alert alert-warning"><i class="bi bi-shield-exclamation me-1"></i>No users: anyone in your network can open
+		the WebUI and the API. With the first user, an admin, both ask for a login or a key.</div>
+	{% endif %}
+
+	<section id="add-user">
+		<h2 class="h5">Add {{ "a" if users else "the first" }} user</h2>
+		{% call form(none) %}
+		<div class="row g-2 mb-3">
+			<div class="col-sm-6 col-lg-4">
+				<label class="form-label mb-1" for="username">User name</label>
+				<input class="form-control" type="text" name="username" id="username" autocomplete="off"/>
+			</div>
+			{{ secret("password", "Password", "password") }}
+			{{ secret("repeated", "The password again", "repeated") }}
+			{% if users %}
+			<div class="col-sm-6 col-lg-4">
+				<label class="form-label mb-1" for="level">Level</label>
+				<select class="form-select" name="level" id="level">
+					<option value="viewer">viewer: looks only</option>
+					<option value="control">control: also changes the photo and the display</option>
+					<option value="admin">admin: everything</option>
+				</select>
+			</div>
+			{% endif %}
+		</div>
+		<button class="btn btn-primary" name="action" value="add"><i class="bi bi-person-plus me-1"></i>Add</button>
+		{% endcall %}
+	</section>
+	{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/users.js') }}"></script>{% endblock %}

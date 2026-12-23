@@ -21,7 +21,11 @@
 			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('drive_setup.page') }}" id="drive-setup">Set up Google Drive</a>
 		</div>
 		{% endif %}
-		{% if display_calibration %}
+		{% if display_setup %}
+		<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 py-2">
+			<i class="bi bi-display"></i><span>Display: <strong>{{ display }}</strong></span>
+			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('choose_display') }}" id="choose-display">Choose the display</a>
+		</div>
 		<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 py-2">
 			<i class="bi bi-bounding-box"></i><span>Does the frame's mount hide the edges of the display?</span>
 			<a class="btn btn-sm btn-primary ms-auto" href="{{ url_for('calibrate_display') }}" id="calibrate-display">Calibrate display margins</a>
@@ -45,6 +49,13 @@
 						data-confirm="Import this settings file? It replaces the whole configuration.">
 				</form>
 			</div>
+			<p class="form-text mt-3 mb-2">The whole frame in one file: the settings, the plugins with their settings, their order and the tiles.</p>
+			<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('backup') }}" id="full-backup">
+				<i class="bi bi-archive me-1"></i>Full backup and restore
+			</a>
+			<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('setup') }}" id="setup">
+				<i class="bi bi-magic me-1"></i>Setup step by step
+			</a>
 		</section>
 	</div>
 </div>

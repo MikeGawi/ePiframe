@@ -12,7 +12,7 @@ from epiframe.service.frame import Frame
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
 from epiframe.web.extensions import Level
-from tests.epiframe.web.conftest import PASSWORD, Checker
+from tests.epiframe.web.conftest import PASSWORD, Checker, add_with_key
 
 URL = "/api/settings"
 TOKEN = "123:secret"  # noqa: S105 (test token)
@@ -181,7 +181,7 @@ def test_unsaved_changes_of_the_webui(
 def test_change_needs_an_admin(secured: WebUI, users: Users) -> None:
     client = secured.app.test_client()
 
-    key = users.add("tablet", PASSWORD, Level.CONTROL).api_key
+    key = add_with_key(users, "tablet", PASSWORD, Level.CONTROL)
 
     refused = patch_settings(client, {"contrast": 0}, query_string={"api_key": key})
 

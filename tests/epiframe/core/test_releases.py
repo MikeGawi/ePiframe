@@ -159,15 +159,15 @@ def test_update_hint_deb(monkeypatch: pytest.MonkeyPatch) -> None:
 
     hint = update_hint(release("v2.1.0"))
 
-    assert hint.startswith("Download the DEB package of v2.1.0 for this device from")
-    assert "sudo apt install ./epiframe_<version>_<architecture>.deb" in hint
-    assert hint.endswith(
-        "(see https://mikegawi.github.io/ePiframe/install/#install-the-deb-package)"
+    assert hint.startswith(
+        "Update: sudo /opt/epiframe/install.sh --update (see"
+        " https://mikegawi.github.io/ePiframe/install/#update-the-deb-package)."
     )
+    assert hint.endswith("/releases/tag/v2.1.0")
 
 
 @pytest.mark.parametrize(
-    ("deb", "anchor"), [(False, "update"), (True, "install-the-deb-package")]
+    ("deb", "anchor"), [(False, "update"), (True, "update-the-deb-package")]
 )
 def test_install_url(deb: bool, anchor: str) -> None:
     assert install_url(deb) == f"https://mikegawi.github.io/ePiframe/install/#{anchor}"

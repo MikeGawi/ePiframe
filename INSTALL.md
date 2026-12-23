@@ -17,9 +17,13 @@
    * [Weather Stamp](#weather-stamp)
    * [Telegram Bot](#telegram-bot)
       * [Problem Notifications](#problem-notifications)
+      * [More notifications](#more-notifications)
+      * [Webhooks](#webhooks)
    * [Web User Interface](#web-user-interface)
       * [WebUI Users](#webui-users)
       * [API](#api)
+      * [HTTPS](#https)
+      * [Remote access](#remote-access)
    * [Home Assistant](#home-assistant)
    * [Buttons on the Frame](#buttons-on-the-frame)
    * [e-Paper Care](#e-paper-care)
@@ -27,7 +31,12 @@
       * [Overlays](#overlays)
       * [Tiles](#tiles)
    * [Update](#update)
+      * [Update the DEB package](#update-the-deb-package)
+      * [Update from the WebUI, the bot or Home Assistant](#update-from-the-webui-the-bot-or-home-assistant)
+      * [When an update fails](#when-an-update-fails)
+      * [Check a downloaded package](#check-a-downloaded-package)
       * [New version notice](#new-version-notice)
+   * [Backup and restore](#backup-and-restore)
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
@@ -85,24 +94,28 @@ The script:
   is not changed; prebuilt packages from [piwheels](https://www.piwheels.org/) on 32-bit Raspberry Pi OS),
 * downloads the Waveshare and Pimoroni display libraries (the versions ePiframe was tested with) into `~/ePiframe/lib`,
 * enables SPI and I2C, adds your user to the `spi`, `gpio`, `i2c`, `video` and `tty` groups and allows it to
-  reboot, power off, restart ePiframe and use the HDMI viewer without a password (`/etc/sudoers.d/epiframe`),
+  reboot, power off, restart ePiframe, use the HDMI viewer and start the [update](#update-from-the-webui-the-bot-or-home-assistant)
+  without a password (`/etc/sudoers.d/epiframe`),
 * turns Wi-Fi power saving off and the hardware watchdog on (see [Wi-Fi power saving](#wi-fi-power-saving) and
   [Hardware watchdog](#hardware-watchdog)),
-* installs and enables the `ePiframe` service and the `epiframe` command, creates `config.cfg`, offers the
-  [Google Drive](#google-drive-source) setup and shows the next steps.
+* installs and enables the `ePiframe` service, the `epiframe-update` unit and the `epiframe` command, creates `config.cfg`,
+* asks whether to set the frame up in a browser: *yes* turns the [WebUI](#web-user-interface) on for your network and
+  starts the frame with the [setup](#setup-in-the-browser); *no* leaves the WebUI off and offers the
+  [Google Drive](#google-drive-source) setup in the terminal,
+* shows the next steps.
 
 Options (`sudo ./install.sh --help` in the ePiframe folder):
 
 | Option | |
 |---|---|
-| `--update` | [update](#update) the installation |
+| `--update` | [update](#update) the installation (also of the [DEB package](#update-the-deb-package)), going back when the new version fails |
 | `--uninstall` | [remove](#uninstalling) the service (the ePiframe folder stays) |
 | `--plugins` | install the Python packages of the [plugins](#plugins) |
 | `--next-steps` | show the steps after the installation |
 | `--path DIR` | installation folder (default: `~/ePiframe`) |
 | `--user NAME` | user who owns the files and runs the service (default: the user who ran `sudo`) |
 | `--branch REF` | release tag or branch to install (default: the latest release) |
-| `--yes` | don't ask, take the default answers |
+| `--yes` | don't ask, take the default answers (the WebUI stays off) |
 | `--no-hardware` | not a Raspberry Pi (e.g. a PC for plugin development): skip the Raspberry Pi checks, SPI/I2C and the GPIO packages |
 
 The installation log is in `/tmp/epiframe-install.*.log` (kept when something fails).
@@ -129,7 +142,8 @@ The `epiframe` command runs as the `epiframe` user (through `sudo` for other use
 relative paths in the configuration and file arguments of the commands are relative to it.
 
 Like `install.sh`, the package enables SPI/I2C and the [hardware watchdog](#hardware-watchdog) and turns
-[Wi-Fi power saving](#wi-fi-power-saving) off on a Raspberry Pi.
+[Wi-Fi power saving](#wi-fi-power-saving) off on a Raspberry Pi. It asks whether to set the frame up in a browser too;
+without a terminal (or with `DEBIAN_FRONTEND=noninteractive`) it doesn't ask and leaves the WebUI off.
 
 Move to [next steps](#next-steps).
 
@@ -237,6 +251,26 @@ short; the full guide is in [docs/MIGRATION.md](docs/MIGRATION.md):
 * Command line options became [commands](#command-line): `./ePiframe.py --test` is now `epiframe test`.
 
 ## Next steps
+
+### Setup in the browser
+
+After *yes* to the question of the installer connect the display (and reboot, if the installer enabled SPI/I2C). The
+frame shows the **welcome screen**: the address of the WebUI and its QR code. Open the address, also shown by the
+installer, when the display doesn't work yet. The WebUI leads through:
+
+1. **Login** - the first [user](#webui-users). Without one anyone in your network can open the WebUI, also this setup.
+2. **Display** - the [display](#display) from the list, how the frame hangs, and the test pattern.
+3. **Photos** - the [local folder](#local-source), [Google Drive](#google-drive-source) or a [plugin](#plugins).
+4. **Test photo** - shows the first photo.
+
+A [backup](#backup-and-restore) of another frame can be restored instead. Every step can be left out, and the whole
+setup skipped; it is always in *Settings* → *Setup step by step*. Frames installed before ePiframe 2.5 don't start with
+it.
+
+The welcome screen also comes when a new frame has no photos to show, with the folder for them (or how to turn the WebUI
+on). The next photo replaces it.
+
+### Setup in the terminal
 
 * Connect the display (and reboot if the installer enabled SPI/I2C).
 * Put photos into the [local folder](#local-source) (`photos` in the ePiframe folder by default; DEB package:
@@ -372,6 +406,7 @@ display - Turn the HDMI display on or off (# = on/off/toggle), show its state
 clean - Clean the e-Paper display (black, white, the photo again)
 restart - Restart the ePiframe service
 reboot - Reboot the frame
+update - Update ePiframe to the newest release (it goes back when that fails)
 poweroff - Power off the frame
 storage - Clear the e-Paper display to white and power off (to store the frame)
 message - Show a message on the frame (# = the text; 30m, 2h or 18:00 first: its time)
@@ -425,6 +460,81 @@ The notifications use the bot's `token` but don't need the running bot (`use_tel
 have to be in `chat_id`: they get the messages but can't control the frame. `epiframe test-telegram` shows the id of a
 chat.
 
+### More notifications
+
+The `[Notifications]` section turns on more of them, each with its own setting (all off by default). They go to the
+same Telegram chats and to the [webhook](#webhooks):
+
+| Setting | Tells about |
+|---|---|
+| `notify_offline` | The internet connection was down for more than 10 minutes, e.g. *offline 14:02-14:40 (38 minutes)*; sent when it is back. |
+| `notify_disk` | Less than 1 GiB **and** less than 10% of the disk with the frame's data is free, and when there is space again. |
+| `notify_temperature` | The Raspberry Pi has been at 80°C (176°F) or more for 10 minutes, and when it is below 75°C (167°F) again. |
+| `notify_version` | A new ePiframe version, once (needs [`check_new_version`](#new-version-notice)). |
+| `notify_digest` | A daily summary at the set time, e.g. `20:00`: the photos shown since the last one, the next photo, the size of the library, the free disk space, the temperature and the problems. Empty: none. |
+
+Nothing comes out of the working hours here too: it waits for the wake-up, also the summary. The disk and the temperature
+are in the *Problem* entity of [Home Assistant](#home-assistant) too while their notifications are on.
+
+### Webhooks
+
+With `[Notifications]->webhook_url` every notification is also sent to that address as a `POST` request with JSON, e.g. to
+Home Assistant, Node-RED or your own script. Telegram is not needed for it. `epiframe test-webhook` sends a test
+(`event`: `test`) and shows the answer.
+
+```json
+{
+  "id": "0c6b7f0e6f1c4c8d9a3f0d4f5a8e2b71",
+  "event": "disk",
+  "state": "problem",
+  "message": "the disk is almost full: 0.8 GiB free of 14.4 GiB",
+  "detail": "0.8 GiB free of 14.4 GiB",
+  "frame": "epiframe",
+  "time": "2026-12-20T14:40:00+01:00",
+  "version": "v2.5.0"
+}
+```
+
+* `event` - `photo_change`, `indexing`, `unclean_stop`, `plugin` (`detail`: the name of the plugin), `offline`
+  (`detail`: how many minutes), `disk`, `temperature`, `new_version` (`detail`: the version), `updated` (`detail`: the
+  new version), `update_not_done`, `update_failed` (`detail`: the failed version; see [Update](#update)), `daily_summary` and, with
+  `webhook_photo=1`, `photo_shown` (after every photo change of the display; not sent to Telegram). It is in the
+  `X-ePiframe-Event` header too
+* `state` - `problem`, `resolved` (it works again) or `info`
+* `time` - when it happened; a problem: when it started
+* `id` - different for every notification, the same when it is sent again
+
+The same rules as for Telegram apply: one notification when a problem starts and one when it ends, and nothing out of the
+working hours. An answer 2xx means received. When there is no answer (or 5xx, 408, 429) the frame tries again every
+minute; other answers (a wrong address) are only logged. Redirects are not followed.
+
+With `webhook_secret` set the requests are signed: the `X-ePiframe-Signature` header is `sha256=` and the HMAC-SHA256 of
+the body with the secret (as the webhooks of GitHub). A receiver in Python checks it so:
+
+```python
+expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+valid = hmac.compare_digest(expected, request.headers["X-ePiframe-Signature"])
+```
+
+A webhook of Home Assistant (`webhook_url=http://homeassistant.local:8123/api/webhook/<a long random id>`):
+
+```yaml
+triggers:
+  - trigger: webhook
+    webhook_id: <a long random id>
+    allowed_methods: [POST]
+    local_only: true
+conditions: "{{ trigger.json.state == 'problem' }}"
+actions:
+  - action: notify.notify
+    data:
+      title: "{{ trigger.json.frame }}"
+      message: "{{ trigger.json.message }}"
+```
+
+The address often is a secret itself (whoever knows it can use it), so the log, the support bundle and the REST API never
+show it. Home Assistant doesn't check the signature: use a long random id.
+
 **_NOTE_** - `epiframe check-config` checks the bot token and the connection to Telegram; `epiframe test-telegram` also shows the chat ids. Stop the ePiframe service before the test when the bot is already enabled: Telegram allows only one connection per bot.
 
 **_❗ IMPORTANT ❗_** - All bots are public and anybody can find them, so only the chats listed in `[Telegram bot]->chat_id` can control the frame. With an empty list nobody can (the bot only answers with the chat id); this is a change from ePiframe 1.x, where an empty list allowed everybody.
@@ -441,23 +551,24 @@ ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htm
 * **Home** - the current photo (original and as displayed), upload a photo to show it, *Show Next Photo*
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
-* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults
-* **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users))
+* **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore), the [setup step by step](#setup-in-the-browser)
+* **Tools** - next photo, show it longer, [clean an e-Paper display](#e-paper-care), plugin actions, restart the service, reboot, power off (the buttons of the user's [level](#webui-users)); a new release with its notes and *Update Now* for admins
 * **Diagnostics** - checks of the display, the photo sources, the network, the power supply and the service, with a hint for every problem, and the support bundle download (see [Diagnostics](#diagnostics))
 * **Plugins** - the plugins' settings and execution order, and their own pages
 * **API** - the REST API documentation (see [API](#api))
 * The status bar shows the state of the frame, the next photo change, the system values and a [new ePiframe version](#new-version-notice); light and dark theme (`[Web interface]->dark_theme`)
 
 To configure:
-* Enable `[Web interface]->use_web=1`
+* Enable `[Web interface]->use_web=1` (the installer does it when you choose the [setup in the browser](#setup-in-the-browser))
 * Set the address in `[Web interface]->web_host` (`0.0.0.0` for all addresses of the frame) and the port in `[Web interface]->web_port` (80 by default: the service may use ports below 1024). Sometimes the port needs to be [open in the firewall](https://pimylifeup.com/raspberry-pi-ufw/).
+* Optionally turn [HTTPS](#https) on (`web_https`)
 * [Restart](#service-control) the ePiframe service, then open *http://[address of the frame]:[port]/* in a browser
 
 **_NOTE_** - `epiframe test-web` checks the address and the port (valid, free, allowed), offers to save them and enable the WebUI, and then serves the real WebUI until Ctrl+C - to troubleshoot the address, the port and the connectivity before the service runs it. Stop the ePiframe service first when the WebUI is already enabled (the port is taken by it). Outside the service a port below 1024 needs root.
 
 ### WebUI Users
 
-The WebUI can be protected with user names and passwords: create users (one or more) with `epiframe users`.
+The WebUI can be protected with user names and passwords: create users (one or more) on the *Users* page, with `epiframe users` in a terminal, or the first one in the [setup](#setup-in-the-browser).
 
 **_NOTE_** - With at least one user the WebUI asks to log in, and the API needs a key. Deleting all users opens both for everyone again.
 
@@ -467,12 +578,16 @@ Every user has a level, the same in the WebUI and for the user's [API key](#api)
 |---|---|
 | `viewer` | look: the home page with the photo and the status, the statistics, the API documentation |
 | `control` | also change the photo and the display: next photo, show it longer, clean the display, upload a photo, display power, plugin actions (the *Tools* page) |
-| `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot and power off |
+| `admin` | everything: settings, plugins, logs, diagnostics, the Google Drive setup, restart, reboot, power off and the update |
 
-New users are admins unless you pick another level (`epiframe users` asks; *Change user level* changes it later),
-and users of older versions are admins. For a wall tablet or Home Assistant add a user of its own with a lower
+The first user is an admin, for the others you pick the level (it can be changed later); users of older versions are
+admins. For a wall tablet or Home Assistant add a user of its own with a lower
 level (e.g. `kitchen` as `viewer`) and use its API key, so that key can't change the settings or reboot the frame.
 Pages and menu entries the level doesn't allow are hidden; opening them answers `403 Forbidden`.
+
+An admin manages all users on the *Users* page: adds and deletes them, sets levels and new passwords, makes and revokes
+[API keys](#api). Other users have *Account* there instead: their own password and API key. One admin always stays; a
+forgotten password of the only admin: delete the user with `epiframe users` and add it again.
 
 The log says who changed what: each command (also from the Telegram bot), uploaded photo, saved settings, display
 calibration, change of the plugin order, Google Drive setup step, login and failed login is logged with the user,
@@ -484,13 +599,67 @@ changes coming from other sites and its forms carry a token of your session ([de
 
 ### API
 
-The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, settings, display power, photo upload, plugin endpoints, ...). Every user has an API key, shown by `epiframe users`; without users the API is open.
+The frame can be controlled with a REST API (current photo, next photo, status, log, statistics, diagnostics, settings, display power, photo upload, plugin endpoints, ...). Every user can have an API key, with the level of the user; without users the API is open.
 
-* *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your key
+Make the key on the *Users* (*Account*) page of the WebUI or with `epiframe users`. It is shown **once**: the frame keeps
+only its hash. A new key replaces the one before, *Revoke* leaves the user without a key, and the page shows when the key
+was used last (to about an hour). Keys made before ePiframe 2.5 keep working, but can't be shown any more. After going
+back to an older ePiframe the logins and levels work, but the keys don't: take the ones `epiframe users` shows there
+(*Show user API key*, it starts with `sha256$`). After the next update the first keys work again.
+
+* *API* in the WebUI (`/api-docs`) - the documentation, with requests that can be tried with your login
 * `/api-docs/public` - the same documentation without logging in
 * `/api/openapi.json` - the [OpenAPI](https://www.openapis.org/) document, e.g. for client generators
 
 [ePiframe API](docs/API.md) describes the authentication and has examples.
+
+### HTTPS
+
+Over plain HTTP the password, the session and the API keys go through the network as they are. In a home network
+behind a router that is usually acceptable; with `[Web interface]->web_https=1` (from ePiframe 2.5, a service restart)
+the WebUI and the REST API are encrypted:
+
+* The WebUI is on `https://<frame>/` (`web_https_port`, default `443`). `web_port` (`80`) then only redirects there
+  (`307`, temporary: also the REST API, so scripts and Home Assistant should use `https://` straight away)
+* Without a certificate of your own the frame makes a **self-signed** one (`misc/web-certificate.pem`, DEB:
+  `/var/lib/epiframe/web-certificate.pem`; the key next to it, readable only by the service user). It is for the
+  name of the frame, `<name>.local`, `localhost` and its addresses, valid for 825 days and made again 30 days
+  before it ends (or when it is deleted, at the next start of the service)
+* The browser warns about a self-signed certificate once: before accepting it, compare its **SHA-256 fingerprint**
+  (in the browser: the lock or the warning page, *Certificate*, *Details*) with the one of the *WebUI certificate*
+  check on the *Diagnostics* page or of `epiframe doctor` (the [welcome screen](#setup-in-the-browser) of a new frame
+  shows its start). The same fingerprint: nobody stands between you and the frame
+* **A certificate of your own**, e.g. from Let's Encrypt for your own domain (a DNS challenge works without opening
+  the frame to the internet) or from the CA of your network: `web_certificate` (the PEM chain) and
+  `web_certificate_key` (its key without a password), both readable by the user of the service. A renewed
+  certificate is used after a service restart. One that can't be used (wrong path, no rights, not the key of the
+  certificate) is logged and the self-signed one is used instead, so the WebUI stays reachable; *Diagnostics* warns
+  30 days before it ends
+* The cookies of the login are sent only over HTTPS then. TLS 1.2 or newer
+* `epiframe test-web` still serves plain HTTP (it tests the address and the port)
+
+**_NOTE_** - There is no HSTS and the redirect is temporary (not cached): the browser doesn't insist on HTTPS, so
+turning it off again (`web_https=0`) works. Bookmarks with `http://` keep working through the redirect.
+
+### Remote access
+
+The WebUI is made for the home network. **Don't forward a port of the router to the frame**: the WebUI, the REST API and
+the login were not made to face the internet. For access from outside use one of these:
+
+* **[Tailscale](https://tailscale.com/)** (the simplest): install it on the frame (`curl -fsSL
+  https://tailscale.com/install.sh | sh`, then `sudo tailscale up`) and on the phone or laptop; the frame is then on
+  `http://<frame>.<your tailnet>.ts.net/` from anywhere, encrypted by Tailscale. `sudo tailscale cert` makes a
+  certificate for that name for `web_certificate` / `web_certificate_key` (copy them where the service user can read
+  them; renew every 90 days), so no browser warning either
+* **[WireGuard](https://www.wireguard.com/)** on the router (many routers, e.g. FRITZ!Box, OpenWrt, UniFi, have it)
+  or on another always-on machine: the phone connects to the home network and opens the frame as at home
+* **Your own domain** with a reverse proxy at home (e.g. Caddy or nginx with Let's Encrypt) that asks for its own
+  login, e.g. Cloudflare Tunnel with Cloudflare Access, if you need a public address. Keep the WebUI users on
+  ([WebUI Users](#webui-users)) as the second lock
+* **Home Assistant** already reachable from outside (Nabu Casa, its own VPN): the frame entities and buttons work
+  there through [MQTT](#home-assistant), without exposing the WebUI
+
+On the go the [Telegram bot](#telegram-bot) works without any of these.
 
 ## Home Assistant
 
@@ -517,7 +686,7 @@ to write in YAML.
 | CPU temperature, Used memory, Load, Wi-Fi signal | Read once a minute; the load is the 1-minute load average, the Wi-Fi signal in dBm (*unknown* without Wi-Fi) |
 | Internet | On while the internet connection check of the frame works (checked every minute); the frame stays in Home Assistant while only the internet is down |
 | Problem | On while the photo change or the background indexing fails or a plugin reports a problem; its attributes say what failed and why. Off again after the next good one |
-| Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. It doesn't install: [update](#update) on the frame |
+| Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. With `mqtt_level=admin` its *Install* starts the [update](#update-from-the-webui-the-bot-or-home-assistant) and it shows *in progress* until the frame tells the result |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
 | Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
@@ -700,11 +869,64 @@ calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`
 ```
 sudo ./install.sh --update
 ```
-It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. `--branch REF` switches to another release tag or branch, e.g. `--branch master` for the newest development version.
+It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`, stops the service, checks out the latest release (an installation of a pre-release, e.g. `v2.0.0-alpha.4`, also takes newer pre-releases; one that follows a branch takes its newest commit), updates the system packages, the Python environment, the display libraries and the plugins' packages, and starts the service again. Before the new version runs, it also saves the settings and the databases (`frame.tar` in the same folder). `--branch REF` switches to another release tag or branch, e.g. `--branch master` for the newest development version.
 
 **_NOTE_** - The update stops when files of the ePiframe code were changed (it would overwrite them): save them elsewhere and undo the changes. When the update fails after stopping the service, it shows how to continue.
 
-**DEB package** - download the new package and install it the same way: `sudo apt install ./epiframe_<version>_<architecture>.deb`.
+### Update the DEB package
+
+From ePiframe 2.5 on (an older package: install the new one by hand once, as in [Install the DEB package](#install-the-deb-package)):
+```
+sudo /opt/epiframe/install.sh --update
+```
+It downloads the package of the latest release for this device (a pre-release installed: also newer pre-releases;
+`--branch v2.5.0`: that release) into `/var/cache/epiframe/packages`, checks it against the `SHA256SUMS` of the release
+and keeps the installed one for going back. Then it stops the service, saves the settings and the databases in
+`/var/backups/epiframe/<date>`, installs the package and starts the service again.
+
+### Update from the WebUI, the bot or Home Assistant
+
+From ePiframe 2.5 on a new release (found by the [daily check](#new-version-notice)) can be installed without a
+terminal, by an admin:
+
+* *Update Now* on the *Tools* page of the [WebUI](#web-user-interface) (users of the `admin` [level](#webui-users)),
+  under the notes of the release; the page shows the log while it runs and reloads when the new version is up,
+* `/update` of the [Telegram bot](#telegram-bot) (chats with the `admin` level),
+* *Install* of the *Software* entity of [Home Assistant](#home-assistant) with `mqtt_level=admin`,
+* `/api/action=update` of the [REST API](docs/API.md) with an `admin` key.
+
+They all start the `epiframe-update` unit: it runs `install.sh --update --yes` as root, as in a terminal, always to the
+newest release (nothing of the request is passed to it; the service user may only start the unit,
+`/etc/sudoers.d/epiframe`). The output goes to `/var/log/epiframe-update.log`. The frame stops for a few minutes
+(longer on a Pi Zero, which may build Python packages) and tells the result afterwards in its log and as a
+[notification](#more-notifications) (webhook events `updated`, `update_not_done` or `update_failed`): a new version
+that doesn't start or keep running goes back as below. Nothing is updated by itself: only an admin starts it.
+
+**_NOTE_** - An installation from before 2.5 gets the unit with its next update in a terminal (`--update`, see above).
+
+### When an update fails
+
+The update watches the new version: the service must start and keep running for 90 seconds. When it doesn't (or a step
+of the update fails, e.g. a Python package can't be installed), the update goes back by itself to the version before
+it, with the settings and the databases of before the update (a newer version may have changed them so that the older
+one can't read them; what changed meanwhile, e.g. a photo shown, is lost). The log of the update and of the service is
+kept in `update.log` next to the saved files. At its next start ePiframe tells about it in its log and as a
+[notification](#problem-notifications) (webhook event `update_failed`).
+
+It can't go back when the version before had no checked package (a DEB release before 2.5 without `SHA256SUMS`): the
+update asks first (`--yes`: it goes on), and a failed one shows how to continue, as before.
+
+### Check a downloaded package
+
+Every DEB package of a release (from 2.5 on) has its SHA-256 sum in the `SHA256SUMS` file of the release and an
+attestation made by the GitHub workflow that built it. `install.sh --update` checks the sum itself; a package downloaded
+by hand can be checked so (the second needs the [GitHub CLI](https://cli.github.com/) 2.49 or newer, e.g. on a PC):
+```
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify epiframe_<version>_<architecture>.deb --repo MikeGawi/ePiframe
+```
+The attestation shows that the package was built from the ePiframe repository by its release workflow, not changed
+afterwards.
 
 **_NOTE_** - The configuration is backward compatible: an older `config.cfg` works with a newer ePiframe, new options get their default values.
 
@@ -712,13 +934,44 @@ It saves `config.cfg`, `misc/users.db` and `misc/secret.key` in `backup/<date>`,
 
 The service asks GitHub once a day whether a newer ePiframe release is out (`[General]->check_new_version=1`, on by default) and follows the releases like `install.sh --update`: a frame that runs a pre-release (e.g. `v2.2.0-alpha.1`) is also told about newer pre-releases, the others only about releases. A new release is shown:
 
-* on the *Tools* page of the WebUI, with the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md on the documentation site,
+* on the *Tools* page of the WebUI, with the notes of the release (*What is new*), *Update Now* for admins (see [above](#update-from-the-webui-the-bot-or-home-assistant)), the update command for this installation (install.sh or the DEB package), a link to the release and one to the update steps in INSTALL.md on the documentation site,
 * in the status bar of the WebUI (*Update: v2.5.0 available*, a link to the release notes) and in `/api/get_status` (`new_version`, `new_version_url`),
 * by `epiframe status`, with how to update (install.sh or the DEB package) and the link to the update steps,
 * by `epiframe doctor` and the *Diagnostics* page (the *Version* check asks GitHub itself, a warning with the update steps),
 * once in the log of the service (`ePiframe v2.5.0 is available: ...`).
 
-Nothing is installed by itself: update when it suits you, see above. The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
+Nothing is installed by itself: update when it suits you, see above (also from the WebUI, the bot or Home Assistant). The check is one request to the GitHub API (no data about the frame is sent); a failed check (no internet) is tried again an hour later. With `check_new_version=0` ePiframe never asks GitHub and shows no notice.
+
+## Backup and restore
+
+One file with the whole frame, e.g. for a new SD card: *Settings* → *Full backup and restore* in the WebUI (admin), or
+in the console:
+```
+epiframe backup                        # epiframe-backup-<time>.zip in the current folder
+epiframe backup --logins --password    # with the logins, encrypted with a password
+epiframe restore <file> --check        # what it would change
+epiframe restore <file>
+```
+
+| In the backup | |
+|---|---|
+| always | `config.cfg` (the saved settings); the list of the plugins and their settings; the order of the plugins; the tiles |
+| *Also the logins* (`--logins`) | the WebUI users with their API keys, the Google Drive key, the logins of the plugins (e.g. Spotify) |
+| never | the photos, the photo index, the statistics, the logs, the code and the other files of the plugins |
+
+**_NOTE_** - **The settings hold your tokens and passwords** (the Telegram bot, OpenWeather, MQTT, the plugins), so they are in every backup, also one without the logins. Keep the file private or give it a password: then it is encrypted (AES-256), and nobody can restore it without the password, not even you.
+
+**_NOTE_** - The WebUI gives the logins only when it has a [user](#webui-users): without one anyone in the network could download them. `epiframe backup --logins` works always.
+
+Restoring first checks the file and shows what would change, nothing is changed before you confirm. Then:
+
+* What the frame has now is saved, with the logins, in `misc/before-restore.zip` (DEB package: `/var/lib/epiframe/before-restore.zip`): `epiframe restore` with this file takes the last restore back.
+* Settings that don't fit this frame (e.g. a folder that isn't here) get their default values; *Google Drive* is turned off when its key is neither in the backup nor on the frame. They are listed before you confirm.
+* Plugins that aren't on the frame are installed from the [plugin catalog](#plugins). One that isn't there has to be copied by hand: its settings already wait in its folder. Plugins that aren't in the backup stay as they are.
+* Without the logins in the backup the users, the Google Drive key and the logins of the frame stay.
+* [Restart](#service-control) the service to load the plugins and their settings (the WebUI shows a button).
+
+A backup works with both installations (install.sh and the DEB package) and with a newer ePiframe. *Export settings* and *Import settings* on the *Settings* page are only for `config.cfg`.
 
 ## Uninstalling
 
@@ -744,6 +997,10 @@ It stops and removes the service, the `epiframe` command, the sudoers rule and t
 ### Display
 
 Initially ePiframe was meant to be used with Waveshare e-Paper SPI displays, but now it supports Pimoroni Inky e-Paper displays and any HDMI (there are also e-Paper HDMI displays) or Composite screen.
+
+The easiest way for an e-Paper display: *Settings → Display → Choose the display* in the WebUI. One choice from the [supported displays](docs/DISPLAYS.md) sets the maker, the module, the color schema and the size together. *Save and show the test pattern* then shows on the frame a line along the edges, the name of the display and a bar of every color; *Done* shows the photo again (the next photo change does it too). The same pattern comes from `epiframe prepare --pattern` (it becomes the converted photo; show it with `epiframe test-display`). `epiframe doctor` and the *Diagnostics* page warn when the size or the colors don't fit the display module.
+
+The settings by hand:
 
 #### Waveshare
 
@@ -852,17 +1109,20 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `status` - shows the status bar of the WebUI in the console: the state, the service, the next photo change (known while the service runs as the system service), the system values and a [new ePiframe version](#new-version-notice) with how to update
 * `doctor` - checks the whole frame (display, photo sources, network, power supply, service) and shows how to fix the problems, see [Diagnostics](#diagnostics)
 * `support-bundle [file]` - saves the [support bundle](#support-bundle) (a ZIP file for a GitHub issue) to `file`, by default `epiframe-support-<time>.zip` in the current folder
+* `backup [file] [--logins] [--password]` - saves a [backup](#backup-and-restore) of the frame to `file`, by default `epiframe-backup-<time>.zip` in the current folder
+* `restore <file> [--check | --yes]` - shows what a [backup](#backup-and-restore) would change and restores it; with `--check` only shows it, with `--yes` doesn't ask
 * `test [--no-skip]` - tests the whole chain: gets and converts the photo **but without** sending it to the display. Used to test configuration, photo filtering, etc. With `--no-skip` the photo is not marked as shown (the next run gets the same photo) and the display time multiplier is not changed
 * `test-display [file]` - displays the photo `file` on the attached display with the current configuration. If no file is provided the `photo_convert_filename` from the configuration is used. __Only__ converted photos should be put on display! Use `test-convert` for that
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
-* `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), show API keys, delete, etc.
+* `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), make API keys, delete, etc.
 * `setup-drive [--web]` - set up the [Google Drive Source](#google-drive-source): shows the steps, stores the service account key, checks the access to the folders and saves the configuration; with `--web` the same in a browser on another computer (the key file is uploaded there; a temporary server with a one-time link printed in the console, it stops after saving or in 15 minutes)
 * `test-telegram` - test the [Telegram Bot](#telegram-bot) token and connection; the bot answers every chat that writes to it with the chat id; offers to save the token and the chat ids
+* `test-webhook` - send a test notification to the [webhook](#webhooks) and show the answer
 * `test-weather` - test the [Weather Stamp](#weather-stamp) OpenWeather API key and coordinates; offers to save them
 * `test-web` - check the [WebUI](#web-user-interface) address and port, offer to save them, then serve the WebUI until Ctrl+C
 * `service [web|telegram]` - run the [service](#service-control) in the terminal
@@ -1021,7 +1281,7 @@ If the problem still occurs, please [report a bug](https://github.com/MikeGawi/e
   `journalctl -b -1 | grep -iE "brcmfmac|wlan0|NetworkManager"` for Wi-Fi).
 * **No picture on an HDMI screen connected after boot** - the Raspberry Pi doesn't enable a screen it didn't see at boot. Force the output in `/boot/firmware/cmdline.txt`, e.g. add `video=HDMI-A-1:1920x1080@60D` to the line, and reboot.
 * **Raspberry Pi Imager without the user and Wi-Fi settings** - an old Imager (e.g. 1.8.5 from the Ubuntu repository) doesn't write them for Trixie: use the official Imager 2.x.
-* **DEB package stops working after a system upgrade to a new Python version** - recreate its Python environment: `sudo dpkg-reconfigure epiframe`.
+* **ePiframe stops working after a system upgrade to a new Python version** (e.g. a new Raspberry Pi OS) - the DEB package makes its Python environment again by itself when the system Python changes; without the internet then, `epiframe` says so: run `sudo dpkg-reconfigure epiframe` later. An `install.sh` installation: `sudo ~/ePiframe/install.sh --update` and answer *y* to *Reinstall it anyway?*.
 * **`-bash: /usr/local/bin/epiframe: No such file or directory`** after replacing an `install.sh` installation with the DEB package - the shell remembers the old path: run `hash -r` or log in again.
 * **`epiframe test-display` stays at "Sending to display..."** with a Waveshare display - the driver waits for the panel, which doesn't answer: check the wiring, the `display` entry (the panel model) and that SPI is enabled, then stop the command with Ctrl+C. The service stops a display refresh that hangs (after 2 to 8 minutes), tries a photo once more and runs it at a low priority, so a driver that waits for the panel doesn't slow down the rest of the frame (*Diagnostics* then says so when the internet check fails).
 * **"Downloading uv failed"** during the installation - GitHub didn't deliver the file (the download is tried again a few times): run the installer again later (DEB package: `sudo dpkg --configure -a` finishes the interrupted configuration).

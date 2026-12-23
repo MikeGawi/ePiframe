@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import socket
 import tempfile
 from pathlib import Path
 
@@ -11,6 +12,7 @@ CHUNK_SIZE = 64 * 1024
 # answers with an empty page (HTTP 204), made for connection checks
 CONNECTIVITY_URL = "https://connectivitycheck.gstatic.com/generate_204"
 CONNECTIVITY_TIMEOUT = 10  # seconds
+ANY_ADDRESSES = ("0.0.0.0", "::")  # noqa: S104 (all interfaces, on purpose)
 
 
 def check_internet(url: str, timeout: float) -> str | None:
@@ -24,6 +26,21 @@ def check_internet(url: str, timeout: float) -> str | None:
     except requests.RequestException as exception:
         return str(exception)
     return None
+
+
+def network_address() -> str | None:
+    """The IPv4 address of the default route (nothing is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))  # TEST-NET-1, never routed anywhere
+            return str(probe.getsockname()[0])
+    except OSError:
+        return None
+
+
+def url(host: str, port: int, scheme: str = "http") -> str:
+    name = f"[{host}]" if ":" in host else host
+    return f"{scheme}://{name}:{port}/"
 
 
 def validate_ip(value: str) -> None:
@@ -64,3 +81,25 @@ def download_file(
             os.remove(temporary)
             raise
     return target
+
+
+# the entries check_https gets, in its order
+HTTPS_ENTRIES = (
+    "web_https",
+    "web_certificate",
+    "web_certificate_key",
+    "web_port",
+    "web_https_port",
+)
+
+
+def check_https(values: list[str]) -> None:
+    """``web_https``, ``web_certificate``, ``web_certificate_key``, ``web_port``,
+    ``web_https_port``: the certificate and its key go together, the ports differ."""
+    https, certificate, key, port, https_port = values
+    if https != "1":
+        return
+    if bool(certificate) != bool(key):
+        raise ValueError("web_certificate and web_certificate_key are set together")
+    if port == https_port:
+        raise ValueError("web_https_port must differ from web_port (it redirects)")

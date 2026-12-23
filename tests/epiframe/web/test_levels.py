@@ -10,11 +10,12 @@ import pytest
 from flask import Blueprint
 from flask.testing import FlaskClient
 
+from epiframe.core.releases import Release
 from epiframe.service.frame import Trigger
 from epiframe.users.store import Users
 from epiframe.web.app import WebUI
 from epiframe.web.extensions import Level, MenuEntry, Website
-from tests.epiframe.web.conftest import PASSWORD, MakeWeb
+from tests.epiframe.web.conftest import PASSWORD, MakeWeb, add_with_key
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +26,7 @@ def info(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.fixture
 def keys(users: Users) -> dict[Level, str]:
     """An API key of a user of each level (named after the level)."""
-    return {level: users.add(level.text, PASSWORD, level).api_key for level in Level}
+    return {level: add_with_key(users, level.text, PASSWORD, level) for level in Level}
 
 
 @pytest.fixture
@@ -126,6 +127,9 @@ def test_without_users_everything_is_allowed(client: FlaskClient) -> None:
         ("/diagnostics", (FORBIDDEN, FORBIDDEN, OK)),
         ("/settings/General", (FORBIDDEN, FORBIDDEN, OK)),
         ("/calibrate-display", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/choose-display", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/backup", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/setup/display", (FORBIDDEN, FORBIDDEN, OK)),
         ("/export", (FORBIDDEN, FORBIDDEN, OK)),
         ("/plugins", (FORBIDDEN, FORBIDDEN, OK)),
         ("/plugins/tiles", (FORBIDDEN, FORBIDDEN, OK)),
@@ -233,7 +237,7 @@ def test_update_steps_only_for_admins(
     make_web: MakeWeb, keys: dict[Level, str]
 ) -> None:
     web = make_web(login=True)
-    release = type("Release", (), {"tag": "v9.9.9", "url": "https://example.org"})
+    release = Release("v9.9.9", "https://example.org", "notes")
 
     with patch("epiframe.web.pages.new_version", return_value=release):
         control = logged_in(web.app.test_client(), Level.CONTROL).get("/tools").text

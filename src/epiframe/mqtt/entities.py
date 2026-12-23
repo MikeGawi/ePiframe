@@ -32,6 +32,8 @@ HOLD = "hold"
 RESUME = "resume"  # the hold switch does it
 MESSAGE = "message"  # a text entity
 IMAGE = "image"  # no entity: the command topic only
+UPDATE = "update"  # the install of the update entity (mqtt_level admin)
+INSTALL = "install"
 MESSAGE_LIMIT = 255  # characters of the text entity (Home Assistant's most)
 LONGEST_INTERVAL = 7 * 24 * 60  # minutes; the shortest one is SHORTEST_INTERVAL
 SHORTEST_INTERVAL = 3
@@ -279,15 +281,18 @@ def _binary_sensor(sensor: Sensor, topics: Topics) -> Payload:
     return payload
 
 
-def _update(topics: Topics) -> Payload:
-    """The releases (no install from Home Assistant: the update stops the
-    service, see INSTALL.md)."""
-    return {
+def _update(topics: Topics, install: bool) -> Payload:
+    """The releases; ``install``: Home Assistant may start the update (the
+    ``update`` command is offered, level admin)."""
+    payload: Payload = {
         "name": "Software",
         "state_topic": topics.state,
         "value_template": _value("update", " | tojson"),
         "entity_category": "diagnostic",
     }
+    if install:
+        payload |= {"command_topic": topics.command(UPDATE), "payload_install": INSTALL}
+    return payload
 
 
 def _photo(topics: Topics, config: ValueSource) -> Payload:
@@ -298,8 +303,12 @@ def _photo(topics: Topics, config: ValueSource) -> Payload:
     }
 
 
+def _offers(commands: Iterable[Command], name: str) -> bool:
+    return any(command.name == name for command in commands)
+
+
 def _with_entity(commands: Iterable[Command]) -> list[Command]:
-    return [command for command in commands if command.name != IMAGE]
+    return [command for command in commands if command.name not in {IMAGE, UPDATE}]
 
 
 def _entities(
@@ -313,7 +322,8 @@ def _entities(
         yield "sensor", sensor.key, _sensor(sensor, topics)
     for sensor in BINARY_SENSORS:
         yield "binary_sensor", sensor.key, _binary_sensor(sensor, topics)
-    yield "update", "update", _update(topics)
+    commands = list(commands)
+    yield "update", "update", _update(topics, _offers(commands, UPDATE))
     for command in _with_entity(commands):
         platform, payload = _control(command, topics)
         yield platform, command.name, payload

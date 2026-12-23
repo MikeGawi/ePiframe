@@ -18,16 +18,21 @@ def last_modified(path: str | os.PathLike[str]) -> float | None:
 
 
 def write_text_atomic(path: str | os.PathLike[str], text: str) -> None:
-    """Replace the content of ``path`` with ``text`` atomically.
+    """Replace the content of ``path`` with ``text`` atomically."""
+    write_bytes_atomic(path, text.encode())
 
-    The text goes to a temporary file next to ``path`` that is renamed over it, so
+
+def write_bytes_atomic(path: str | os.PathLike[str], data: bytes) -> None:
+    """Replace the content of ``path`` with ``data`` atomically.
+
+    The data goes to a temporary file next to ``path`` that is renamed over it, so
     a power cut never leaves a truncated file. The mode of an existing file is kept.
     """
     target = Path(path)
     handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
     try:
-        with os.fdopen(handle, "w") as file:
-            file.write(text)
+        with os.fdopen(handle, "wb") as file:
+            file.write(data)
         if target.exists():
             shutil.copymode(target, temporary)
         os.replace(temporary, target)

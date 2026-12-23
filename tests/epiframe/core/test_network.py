@@ -116,3 +116,27 @@ def test_download_file_interrupted_leaves_no_partial_file(
     with pytest.raises(requests.ConnectionError):
         network.download_file(URL, target, timeout=1)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_url() -> None:
+    assert network.url("10.0.0.5", 80) == "http://10.0.0.5:80/"
+    assert network.url("fe80::1", 443, "https") == "https://[fe80::1]:443/"
+
+
+@pytest.mark.parametrize(
+    ("values", "problem"),
+    [
+        (["0", "/a.pem", "", "80", "80"], None),  # off: nothing checked
+        (["1", "", "", "80", "443"], None),
+        (["1", "/a.pem", "/a.key", "80", "443"], None),
+        (["1", "/a.pem", "", "80", "443"], "set together"),
+        (["1", "", "/a.key", "80", "443"], "set together"),
+        (["1", "", "", "443", "443"], "must differ"),
+    ],
+)
+def test_check_https(values: list[str], problem: str | None) -> None:
+    if problem is None:
+        network.check_https(values)
+    else:
+        with pytest.raises(ValueError, match=problem):
+            network.check_https(values)

@@ -10,7 +10,9 @@
 # It reuses the functions of install.sh, which is part of the package.
 #
 # Run it again with: sudo dpkg-reconfigure epiframe (e.g. after adding a plugin
-# with a requirements.txt, or after a Python upgrade of the system).
+# with a requirements.txt). A new version of the system Python (python3-minimal,
+# e.g. a new Raspberry Pi OS) triggers it too: then it makes the Python
+# environment again when it was made with another Python.
 #
 # The script can be sourced (tests call its functions); it only runs main when executed.
 
@@ -46,8 +48,15 @@ function create_folders {
 
 function create_frame_config {
 	[[ -f $CONFIG_DIR/config.cfg ]] && return 0
+	NEW_CONFIG=1
 	install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 \
-		"$PACKAGE_DIR/$DEFAULT_CONFIG" "$CONFIG_DIR/config.cfg"
+		"$PACKAGE_DIR/$DEFAULT_CONFIG" "$CONFIG_DIR/config.cfg" \
+		&& mark_new_frame "$DATA_DIR"
+}
+
+# nobody answers in a noninteractive apt (e.g. unattended upgrades)
+function has_terminal {
+	[[ -t 0 && ${DEBIAN_FRONTEND:-} != noninteractive ]]
 }
 
 # ------------------------------------------------------------------ Python venv
@@ -55,10 +64,6 @@ function create_frame_config {
 # the apt packages the installed piwheels wheels need, one per line
 function wheel_libraries {
 	"$PACKAGE_DIR/.venv/bin/python" "$PACKAGE_DIR/scripts/piwheels_apt.py"
-}
-
-function package_installed {
-	[[ $(dpkg-query -W -f '${db:Status-Status}' "$1" 2> /dev/null) == installed ]]
 }
 
 # replaces install.sh's version: apt can't run while dpkg configures a package, so
@@ -118,6 +123,10 @@ function show_package_next_steps {
 	else
 		info "1. Connect the display"
 	fi
+	if (( WEB_SETUP )); then
+		show_web_setup
+		return 0
+	fi
 	info "2. Coming from ePiframe 1.x? Copy its config.cfg into $CONFIG_DIR and misc/users.db into $DATA_DIR (owner $SERVICE_USER)"
 	info "3. Configure ePiframe in $CONFIG_DIR/config.cfg (the photo source at least)"
 	info "4. Check it with: epiframe check-config"
@@ -130,9 +139,8 @@ function show_package_next_steps {
 
 # ------------------------------------------------------------------------ actions
 
-# configure PREVIOUS_VERSION (empty on the first installation)
-function configure {
-	local previous=$1
+# package_settings: the install.sh settings for the package
+function package_settings {
 	INSTALL_DIR=$PACKAGE_DIR
 	EPI_USER=$SERVICE_USER
 	BIN_DIR="$PACKAGE_DIR/bin"
@@ -143,6 +151,13 @@ function configure {
 	export UV_CACHE_DIR="$CACHE_DIR/uv"
 	HARDWARE=0
 	is_raspberry_pi && HARDWARE=1
+	return 0
+}
+
+# configure PREVIOUS_VERSION (empty on the first installation)
+function configure {
+	local previous=$1
+	package_settings
 	prepare_log
 	header "Configuring ePiframe (log: $LOG)"
 	step "Creating the $SERVICE_USER user" create_user
@@ -157,9 +172,48 @@ function configure {
 	header "Installing the ePiframe service"
 	step "Compiling the Python code" compile_code
 	step "Setting up $SERVICE" setup_service "$previous"
+	offer_web_setup "$CONFIG_DIR/config.cfg"
+	systemd_running && start_web_setup
 	check_other_installation
 	[[ -n $previous ]] || show_package_next_steps
 	rm -f "$LOG"
+}
+
+# python_version PYTHON: e.g. 3.11, nothing when it doesn't run
+function python_version {
+	"$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2> /dev/null
+}
+
+# python_environment_works: the venv runs, with the Python of the system
+function python_environment_works {
+	local version
+	version=$(python_version "$PACKAGE_DIR/.venv/bin/python") || return 1
+	[[ -n $version && $version == "$(python_version "$SYSTEM_PYTHON")" ]]
+}
+
+function rebuild_python_environment {
+	install_uv
+	install_python_environment
+	header "Restarting the ePiframe service"
+	step "Compiling the Python code" compile_code
+	if systemd_running; then
+		step "Restarting $SERVICE" systemctl try-restart "$SERVICE"
+	fi
+}
+
+# python_changed: the trigger of a new system Python. It never fails (that would
+# stop the system upgrade): without the internet it tells how to do it later
+function python_changed {
+	package_settings
+	python_environment_works && return 0
+	prepare_log
+	header "The system Python changed: making the Python environment of ePiframe again (log: $LOG)"
+	if (rebuild_python_environment); then
+		rm -f "$LOG"
+	else
+		warn "The Python environment of ePiframe doesn't work, make it again later with: sudo dpkg-reconfigure epiframe"
+	fi
+	return 0
 }
 
 # install.sh runs everything as the frame user; the package's code, venv and uv
@@ -171,6 +225,7 @@ function as_user {
 function main {
 	case ${1:-} in
 		configure) configure "${2:-}" ;;
+		triggered) python_changed ;;
 		abort-upgrade | abort-remove | abort-deconfigure) ;;
 		*) die "postinst called with an unknown argument: ${1:-}" ;;
 	esac

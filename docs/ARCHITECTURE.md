@@ -52,7 +52,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | Thread | What it does |
 |---|---|
 | `scheduler` | Changes the photo every slide interval or at the fixed times (`change_times`) within the working hours (out of them it turns the HDMI screen off), or right away when the WebUI, the API or the bot asks. The time of the last change is kept in `schedule.json`, so the photo stays after a restart until it is due, and so is the end of a hold ([`timetable.py`](../src/epiframe/service/timetable.py)). Temporary content (a message, an image from an address, a picture of a plugin; `temporary.json`, drawn by `prepare --temporary` next to the converted photo) holds the scheduled changes and the overlays until its end, then the same photo is shown again with fresh overlays ([`temporary/`](../src/epiframe/temporary/)). One photo change at a time: a request during a change runs after it. ([`scheduler.py`](../src/epiframe/service/scheduler.py)) |
-| `web` | The WebUI and the REST API (Flask) when `use_web` is on. ([`web/app.py`](../src/epiframe/web/app.py)) |
+| `web` | The WebUI and the REST API (Flask) when `use_web` is on; with `web_https` the HTTPS server (the TLS handshake in the thread of each connection, with a time limit) and the redirect of `web_port` to it, both served by one `select` loop. The certificate is the user's or a self-signed one made by [`core/certificate.py`](../src/epiframe/core/certificate.py) (EC P-256, 825 days). ([`web/app.py`](../src/epiframe/web/app.py), [`web/https.py`](../src/epiframe/web/https.py)) |
 | `stats` | A statistics sample every 10 seconds, written to `stats.db` every 5 minutes (fewer SD card writes). ([`stats/recorder.py`](../src/epiframe/stats/recorder.py)) |
 | `telegram` | The Telegram bot when `use_telebot` is on. ([`bot/telegram.py`](../src/epiframe/bot/telegram.py)) |
 | `mqtt` | The MQTT client for Home Assistant when `use_mqtt` is on: announces the entities (MQTT discovery), sends the state when it changes (looked at every 2 seconds) and runs the commands of the command list that `mqtt_level` allows. Its library is loaded only when it is on. ([`mqtt/client.py`](../src/epiframe/mqtt/client.py)) |
@@ -183,7 +183,7 @@ Relative paths of the configuration are relative to the frame folder.
 |---|---|---|
 | Configuration (`config.cfg`) | `~/ePiframe` | `/etc/epiframe` |
 | Frame folder: photo index, statistics, logs, converted photo | `~/ePiframe` | `/var/lib/epiframe` |
-| Data folder: users, display lock and state, service marker, release check | `~/ePiframe/misc` | `/var/lib/epiframe` |
+| Data folder: users, display lock and state, service marker, release check, self-signed WebUI certificate | `~/ePiframe/misc` | `/var/lib/epiframe` |
 | Plugins | `~/ePiframe/plugins` | `/var/lib/epiframe/plugins` |
 | Display libraries | `~/ePiframe/lib` | `/opt/epiframe/lib` |
 | Python environment | `~/ePiframe/.venv` | `/opt/epiframe/.venv` |
@@ -219,7 +219,7 @@ Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
 * `problems.py`: `Plugin.report_problem()` / `report_success()` keep the problems of the plugins in
   `plugin_problems.json` of the data folder (every process writes it, under a lock); ePiframe reports an exception of
   `refresh`, `draw_tile` and `service_thread` itself and ends it when the hook works again. The diagnostics
-  (*Plugins* check), the *Problem* entity of Home Assistant and the Telegram notifier (after `notify_after`, an hour by
+  (*Plugins* check), the *Problem* entity of Home Assistant and the notifier (after `notify_after`, an hour by
   default) read it; the service forgets the plugins that aren't enabled when it starts.
 * `network.py`: sessions with time limits and retries, `get_json` / `fetch_json` with `DataCache` (ETag, the last
   data offline), `redact` and `SecretFilter` (on the loggers of the plugins and urllib3).
@@ -255,12 +255,29 @@ a template and a tutorial.
   [uv](https://docs.astral.sh/uv/) from `uv.lock`, downloads the display libraries, writes the systemd unit,
   the sudoers rules and the `epiframe` command. `--update` stops the service, keeps a backup, switches the
   checkout to the new release and runs the new install.sh (`--resume-update`) to finish and start the service
-  again.
+  again. The new install.sh saves the settings and databases first (`frame_files`), then watches the service
+  (`service_keeps_running`); when a step or the service fails it checks out the version before, restores them,
+  leaves `misc/update-failed.json` (`service/failed_update.py` tells about it) and runs the old install.sh with
+  `EPIFRAME_ROLLBACK=done` (it doesn't go back again).
 * **The DEB package** ([`scripts/build_deb.sh`](../scripts/build_deb.sh), [`packaging/deb/`](../packaging/deb/))
   installs into `/opt/epiframe` and runs as the `epiframe` user; its `postinst` uses the same functions of
-  install.sh.
+  install.sh. `install.sh --update` of a package installation (`run_package_update`) gets the new package and
+  the installed one with [`scripts/fetch_release.py`](../scripts/fetch_release.py) (system Python, checked
+  against `SHA256SUMS`), and goes back the same way. A dpkg file trigger on `/usr/bin/python3`
+  (`packaging/deb/triggers`) makes `postinst triggered` rebuild the venv when the system Python changed.
+* **The update started by the frame**: both installations have the root unit `epiframe-update.service`
+  (`misc/epiframe-update.service.org`, `packaging/deb/epiframe-update.service`) with the fixed command
+  `install.sh --update --yes`; the sudoers rule lets the service user only start it. The `update` command
+  (`service/commands.py`, level admin: WebUI *Tools*, bot `/update`, REST API, Home Assistant *Install* of the
+  update entity) starts it through `core/updater.py`, which leaves `update-started.json` in the data folder;
+  `Service.check_update` (every minute) tells the result once the unit has ended (`updated` or
+  `update_not_done`; a rollback is told by `failed_update.py` already). The Tools page
+  (`web/update_page.py`, `static/js/update.js`) shows the release notes (kept in `release.json`, rendered by
+  `web/notes.py`: escaped, a few Markdown forms, http(s) links only) and follows the log
+  (`/var/log/epiframe-update.log`) through `/tools/update-state`.
 * **Releases** ([`release.yml`](../.github/workflows/release.yml)): publishing a GitHub release builds the DEB
-  packages and the OpenAPI document and attaches them to it.
+  packages, their `SHA256SUMS` and attestations (`actions/attest-build-provenance`) and the OpenAPI document and
+  attaches them to it.
 
 ## Source code
 
@@ -268,18 +285,20 @@ a template and a tutorial.
 |---|---|
 | `cli.py` | The `epiframe` command and its subcommands. |
 | `config/` | The configuration (INI + defaults, types, dependencies, legacy names), changes of single settings for the REST API (`changes.py`), which settings are secrets (`secrets.py`) and the paths. |
-| `core/` | Logs, files, network, schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
-| `service/` | The service: threads, scheduler, refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
+| `core/` | Logs, files, network, whether the first-run setup is to be done (`first_setup.py`), schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
+| `service/` | The service: threads, scheduler, when the welcome screen comes (`welcome.py`), refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
 | `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
 | `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
-| `display/` | Drivers, the display controller and process, status icons. |
-| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`). |
-| `bot/` | The Telegram bot and the problem notifications. |
+| `display/` | Drivers, the list of supported displays (`models.py`), the test pattern and the welcome screen, the display controller and process, status icons. |
+| `web/` | The WebUI (Flask + htmx), the REST API with its OpenAPI document, the protection against cross-site requests (`web/csrf.py`), the first-run setup (`web/setup_page.py`). |
+| `bot/` | The Telegram bot. |
+| `notify/` | The notifications: what is told and when (`notifier.py`), the checks of every minute (`conditions.py`), the daily summary (`digest.py`), the channels (`telegram.py`, `webhook.py`) and what is remembered over a restart (`memory.py`, `notify.json` of the data folder). |
 | `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
 | `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
-| `users/` | WebUI users, their API keys and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). |
+| `users/` | WebUI users, their API keys (stored as hashes) and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). The page is `web/users_page.py`. |
+| `backup/` | Backup and restore of the frame: the archive (`archive.py`: known names and limits only), its encryption, making it, checking and restoring it, `epiframe backup` / `restore`. The page is `web/backup_page.py`. |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
 | `plugins/` | The Plugin API v2 base class, the plugin manager and the schedule of the plugins' refresh. |
 | `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page; the drawing kit of the plugins: themes in the display's colors (`theme.py`), the painter (`paint.py`: cards, texts that fit, badges, icons), names of days and months (`names.py`). |

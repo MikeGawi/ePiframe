@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Choose the display{% endblock %}
+
+{% block content %}
+<div class="choose-display container py-4">
+	<p><a href="{{ url_for('settings', section='Display') }}"><i class="bi bi-arrow-left me-1"></i>Display settings</a></p>
+	<h1 class="h5">Choose the display</h1>
+	<p>One choice sets the maker, the driver, the colors and the size of an e-Paper display. Now set: <strong>{{ name }}</strong>.</p>
+	{% include "display/_alerts.html" %}
+	<form method="post">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		{% include "display/_select.html" %}
+		<div class="d-flex flex-wrap gap-2">
+			<button class="btn btn-primary" name="action" value="pattern"{{ ' disabled' if unsaved }}>
+				<i class="bi bi-palette me-1"></i>Save and show the test pattern
+			</button>
+			<button class="btn btn-outline-primary" name="action" value="save"{{ ' disabled' if unsaved }}>
+				<i class="bi bi-check-lg me-1"></i>Save
+			</button>
+			<button class="btn btn-outline-secondary" name="action" value="done">
+				<i class="bi bi-image me-1"></i>Done: show the photo
+			</button>
+		</div>
+		<div class="form-text">An e-Paper display needs up to a minute or two to refresh.</div>
+	</form>
+	{% include "display/_hints.html" %}
+</div>
+{% endblock %}

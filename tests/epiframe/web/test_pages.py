@@ -66,11 +66,7 @@ def test_tools_buttons(client: FlaskClient) -> None:
     [
         (False, False, None),
         (True, False, "sudo ./install.sh --update"),
-        (
-            True,
-            True,
-            "sudo apt install ./epiframe_&lt;version&gt;_&lt;architecture&gt;.deb",
-        ),
+        (True, True, "sudo /opt/epiframe/install.sh --update"),
     ],
 )
 def test_tools_update(
@@ -89,9 +85,9 @@ def test_tools_update(
     assert page.count(url) == (1 if release_available else 0)
     if command:
         assert command in page
-    assert ("install.sh" in page) is (release_available and not deb)
+    assert ("install.sh --update" in page) is release_available
     steps = "https://mikegawi.github.io/ePiframe/install/#"
-    anchor = "install-the-deb-package" if deb else "update"
+    anchor = "update-the-deb-package" if deb else "update"
     assert (f'href="{steps}{anchor}"' in page) is release_available
 
 
@@ -232,16 +228,16 @@ def test_api_docs_without_users(client: FlaskClient) -> None:
     assert response.headers["Content-Security-Policy"] == CSP
 
 
-def test_api_docs_show_the_key(secured: WebUI, user_key: str) -> None:
+def test_api_docs_use_the_login(secured: WebUI, user_key: str) -> None:
     client = secured.app.test_client()
     client.post("/login", data={"username": "user", "password": PASSWORD})
 
-    page = client.get("/api-docs").text
-
-    assert f'id="api-key" value="{user_key}" readonly' in page
-    assert f'data-api-key="{user_key}"' in page  # filled in for "Try"
-    assert 'allow-authentication="true"' in page
-    assert 'data-api-key-scheme="api_key"' in page
+    for address in ("/api-docs", "/api-docs/public"):
+        page = client.get(address).text
+        assert user_key not in page
+        assert 'allow-authentication="true"' in page
+        assert 'name="csrf-token"' in page  # sent by "Try"
+    assert "uses your login" in client.get("/api-docs").text
 
 
 def test_api_docs_need_the_login(secured: WebUI) -> None:
@@ -260,17 +256,7 @@ def test_public_api_docs(secured: WebUI) -> None:
     assert '<rapi-doc id="api-doc" class="api-doc api-doc-full"' in page
     assert 'slot="nav-logo"' in page
     assert 'allow-authentication="true"' in page  # the key is entered there
-    assert "data-api-key=" not in page
     assert response.headers["Content-Security-Policy"] == CSP
-
-
-def test_public_api_docs_fill_in_the_key(secured: WebUI, user_key: str) -> None:
-    client = secured.app.test_client()
-    client.post("/login", data={"username": "user", "password": PASSWORD})
-
-    page = client.get("/api-docs/public").text
-
-    assert f'data-api-key="{user_key}"' in page
 
 
 def test_public_api_docs_without_users(client: FlaskClient) -> None:

@@ -208,6 +208,7 @@ def test_broken_config_file(
         ("setup-drive", "ConsoleSetup"),
         ("setup-drive --web", "SetupServer"),
         ("test-telegram", "TelegramTest"),
+        ("test-webhook", "WebhookTest"),
         ("test-weather", "WeatherTest"),
         ("doctor", "Doctor"),
     ],
@@ -393,6 +394,8 @@ def test_update_needs_a_valid_config(update: MagicMock, frame_folder: Path) -> N
         (Trigger.REDISPLAY.arguments, "test_convert", ()),
         # the safe area pattern as the converted photo, the service shows it
         (Trigger.CALIBRATE.arguments, "calibrate", ()),
+        # the test pattern of the display, the service shows it
+        (Trigger.TEST_PATTERN.arguments, "test_pattern", ()),
         # the overlays on the clean converted photo, the service shows it
         (Trigger.OVERLAYS.arguments, "overlays", ()),
         # the picture of a message or an image, the service shows it
@@ -509,6 +512,23 @@ def test_support_bundle(
     with zipfile.ZipFile(saved) as archive:
         assert "config.cfg" in archive.namelist()
     assert quick_checks[0].get("use_drive") == "1"
+
+
+def test_backup_and_restore(
+    frame_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = frame_folder / "before-restore.zip"
+    monkeypatch.setattr(paths, "BEFORE_RESTORE_FILE", str(before))
+    config = (frame_folder / "config.cfg").read_text()
+    assert cli.main(["backup", "my.zip", "--logins"]) == 0
+    write_config(frame_folder, slide_interval="999")
+
+    assert cli.main(["restore", "my.zip", "--check"]) == 0
+    assert (frame_folder / "config.cfg").read_text() != config
+    assert cli.main(["restore", "my.zip", "--yes"]) == 0
+    assert (frame_folder / "config.cfg").read_text() == config
+    assert before.is_file()
+    assert cli.main(["restore", "config.cfg", "--yes"]) == 1  # not a backup
 
 
 def test_panel(capsys: pytest.CaptureFixture[str], frame_folder: Path) -> None:

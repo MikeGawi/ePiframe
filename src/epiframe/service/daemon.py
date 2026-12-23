@@ -38,9 +38,10 @@ stop of its last run when it starts (:mod:`epiframe.service.unclean`: a power
 cut, a hang, a crash): it logs a warning, shows it in the status bar of the WebUI
 and checks its databases.
 
-The Telegram notifications (:mod:`epiframe.bot.notify`): failed photo
-changes, failed background indexing and an unclean stop go to ``notify_chat_id``;
-the internet connection check sends them while the frame is online.
+The notifications (:mod:`epiframe.notify`, Telegram messages and webhooks): failed
+photo changes, failed background indexing, an unclean stop and what
+:class:`~epiframe.notify.conditions.Conditions` finds; the internet connection check
+sends them while the frame is online.
 
 The status icons (:mod:`epiframe.display.icons`): busy while an update runs,
 error after a failed one (until a photo is shown), offline while the internet
@@ -56,6 +57,7 @@ the bot (photo changes then only on request).
 """
 
 import faulthandler
+import select
 import signal
 import sys
 import threading
@@ -66,10 +68,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 
-from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import TelegramBot
 from epiframe.config import paths
 from epiframe.config.property import ConfigError
+from epiframe.core import updater
 from epiframe.core.logs import get_logger, setup_logging
 from epiframe.core.network import (
     CONNECTIVITY_TIMEOUT,
@@ -84,10 +86,13 @@ from epiframe.display.process import (
     DisplayProcess,
     PhotoDisplay,
 )
+from epiframe.notify.conditions import Conditions
+from epiframe.notify.message import State
+from epiframe.notify.notifier import UNCLEAN_STOP, Kind, Notifier
 from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.problems import ProblemStore
-from epiframe.service import unclean
+from epiframe.service import failed_update, unclean
 from epiframe.service.cleaning import NightlyCleaning
 from epiframe.service.frame import Care, Frame, Request, Trigger
 from epiframe.service.health import Health
@@ -107,6 +112,7 @@ from epiframe.stats.metrics import SAMPLE_INTERVAL, Sample, Sampler, photo_sampl
 from epiframe.stats.recorder import Recorder
 from epiframe.stats.store import MetricsStore
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, Sources, drive_source
+from epiframe.version import VERSION
 from epiframe.web.app import WebUI
 
 RETRY = 60  # seconds between the checks / start attempts of the WebUI and the bot
@@ -204,6 +210,8 @@ class Service:
         self.recovery = NetworkRecovery(self.stopping.wait)
         self.releases = ReleaseCheck()
         self.notifier = Notifier(self.frame)
+        self.conditions = Conditions(self.frame, self.notifier)
+        self.update_went_back = False  # told at the start: not told again
         # the times of the last photo change, until the next statistics sample
         self.photo_times: deque[Sample] = deque(maxlen=1)
         self.update_started = time.monotonic()
@@ -307,11 +315,14 @@ class Service:
 
     def measured(self, display: float) -> None:
         """Keep the times of the finished photo change, with the seconds of the
-        ``display``, for the statistics (not for a calibration pattern)."""
+        ``display``, for the statistics and the notifications (not for a
+        calibration pattern)."""
         times = self.refresher.times
         if times:
             total = time.monotonic() - self.update_started
             self.photo_times.append(photo_sample(times, display, total))
+            self.conditions.photo_shown()
+            self.notifier.photo_shown()
 
     def failed(self, problem: str) -> None:
         self.icons(on=(Icon.ERROR,), off=(Icon.BUSY,))
@@ -410,8 +421,10 @@ class Service:
         log.info(STOPPED)
 
     def check_last_stop(self) -> None:
-        """Mark the start; after an unclean stop check the databases."""
+        """Mark the start; after an unclean stop check the databases; tell about
+        an update that failed."""
         self._safe_marker(self._check_last_stop)
+        self._safe_marker(self._check_failed_update)
 
     def _safe_marker(self, action: Callable[[], object]) -> None:
         """Run ``action`` on the marker (the whole service only); errors are
@@ -423,9 +436,18 @@ class Service:
         except Exception as error:  # never stops the service
             log.error(f"Error checking the stops of the service! {error}")
 
+    def _check_failed_update(self) -> None:
+        failed = failed_update.take()
+        if failed is not None:
+            self.update_went_back = True
+            log.warning(f"Warning! {failed.sentence()}")
+            self.notifier.event(
+                "update_failed", failed.text(), State.PROBLEM, detail=failed.failed
+            )
+
     def _check_last_stop(self) -> None:
         if unclean.started() is not None:
-            self.notifier.event(UNCLEAN_STOP)
+            self.notifier.event("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
             config = self.frame.config
             unclean.check_databases(
                 (config.get("photo_db_file"), self.frame.stats_file)
@@ -460,13 +482,15 @@ class Service:
         if not self.frame.web_enabled:
             return
         log.info(WEB_START)
-        server = WebUI(self.frame).server()
-        server.timeout = WEB_POLL
+        servers = WebUI(self.frame).servers()
         try:
             while not self.stopping.is_set():
-                server.handle_request()
+                ready, _, _ = select.select(servers, [], [], WEB_POLL)
+                for server in ready:
+                    server.handle_request()  # ready: it doesn't wait
         finally:
-            server.server_close()
+            for server in servers:
+                server.server_close()
 
     def run_bot(self) -> None:
         """Run the Telegram bot (if enabled) until the stop."""
@@ -535,15 +559,33 @@ class Service:
             reboot=bool(config.getint("network_reboot")),
         )
         self.recovery.check(online, settings)
-        if online:
-            self.notify()
+        self.notify(online)
 
-    def notify(self) -> None:
-        """Send the waiting Telegram notifications (errors are only logged)."""
+    def notify(self, online: bool) -> None:
+        """Look for something to notify about and, while ``online``, send the
+        waiting notifications (errors are only logged)."""
+        self._safe_notifications(self.check_update)
+        self._safe_notifications(lambda: self.conditions.check(online))
+        if online:
+            self._safe_notifications(self.notifier.flush)
+
+    def check_update(self) -> None:
+        """Tell the result of an update the frame started, once it has ended."""
+        result = updater.result()
+        if result is None:
+            return
+        log.info(result.text)
+        if result.updated:
+            self.notifier.event("updated", result.text, detail=VERSION)
+        elif not self.update_went_back:  # its failure was told already
+            self.notifier.event("update_not_done", result.text, State.PROBLEM)
+
+    @staticmethod
+    def _safe_notifications(action: Callable[[], None]) -> None:
         try:
-            self.notifier.flush()
+            action()
         except Exception as error:
-            log.error(f"Error sending the Telegram notifications! {error}")
+            log.error(f"Error with the notifications! {error}")
 
     def watch_releases(self) -> None:
         """Check for a new ePiframe release once a day (``check_new_version``)

@@ -13,9 +13,16 @@ Without them the 1.x layout is used: ``config.cfg`` in the ePiframe directory,
 ``misc/service.running`` (there while the service runs) and ``misc/unclean.json``
 (its last unclean stop), see :mod:`epiframe.service.unclean`, and
 ``misc/release.json`` (the newest release found), see
-:mod:`epiframe.core.releases`. The service tells ``epiframe status`` the next
-photo change in ``/run/epiframe/status.json`` (in RAM: the systemd
-``RuntimeDirectory`` of the service, ``RUNTIME_DIRECTORY`` in its environment).
+:mod:`epiframe.core.releases`, ``misc/before-restore.zip`` (the frame before the
+last restored backup), see :mod:`epiframe.backup.restore`, ``misc/setup.pending``
+(the first-run setup isn't done), see :mod:`epiframe.core.first_setup`, and
+``misc/welcome.json``, see :mod:`epiframe.service.welcome`, and
+``misc/notify.json``, see :mod:`epiframe.notify.memory`, and
+``misc/update-failed.json``, see :mod:`epiframe.service.failed_update`,
+``misc/update-started.json``, see :mod:`epiframe.core.updater`. The
+service tells ``epiframe status`` the next photo change in
+``/run/epiframe/status.json`` (in RAM: the systemd ``RuntimeDirectory`` of the
+service, ``RUNTIME_DIRECTORY`` in its environment).
 The display libraries (Waveshare ``waveshare_epd``, Pimoroni ``inky``) are looked
 up in ``EPIFRAME_LIBRARY_DIR``, by default in ``lib`` of the ePiframe directory,
 the plugins in ``EPIFRAME_PLUGINS_DIR`` (default ``plugins`` there). The values
@@ -71,6 +78,29 @@ PLUGIN_CATALOG_FILE = str(
 )
 SERVICE_MARKER_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "service.running")
 UNCLEAN_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "unclean.json")
+# what the frame had before the last restored backup (with the logins)
+BEFORE_RESTORE_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "before-restore.zip"
+)
+# there until the first-run setup of the WebUI is done: its step (installers make it)
+SETUP_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "setup.pending")
+# what the welcome screen says, while it is on the display
+WELCOME_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "welcome.json")
+# left by install.sh when an update failed and went back
+# the self-signed certificate of the HTTPS WebUI and its key (see core.certificate)
+WEB_CERTIFICATE_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "web-certificate.pem"
+)
+WEB_KEY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "web-certificate.key")
+FAILED_UPDATE_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "update-failed.json"
+)
+# there while an update started by the frame runs (until the service tells it)
+UPDATE_STARTED_FILE = str(
+    _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "update-started.json"
+)
+# what was notified about: the release, the daily summary
+NOTIFY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "notify.json")
 RELEASE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "release.json")
 # in RAM, kept by systemd while the service runs (RuntimeDirectory=epiframe)
 RUNTIME_DIR = Path(os.environ.get(RUNTIME_DIR_ENV) or DEFAULT_RUNTIME_DIR)

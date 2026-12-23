@@ -1,0 +1,11 @@
+{#- What to do when the test pattern looks wrong. -#}
+<h2 class="h6 mt-4">Does the test pattern look right?</h2>
+<ul>
+	<li><strong>Nothing changes, or only noise:</strong> another version of the display or a bad connection. Compare the
+		name with the sticker on the panel, and see <a href="{{ url_for('diagnostics_page') }}">Diagnostics</a>.</li>
+	<li><strong>The line doesn't run along all four edges:</strong> the size is wrong, or the frame's mount hides the
+		edges (<a href="{{ url_for('calibrate_display') }}">Calibrate display margins</a>).</li>
+	<li><strong>A bar has another color than its name:</strong> choose the variant with the colors of your display.</li>
+	<li><strong>The text is upside down or sideways:</strong> change <code>horizontal</code>, <code>turned</code> or
+		<code>rotation</code> on the <a href="{{ url_for('settings', section='Image') }}">Image</a> page.</li>
+</ul>

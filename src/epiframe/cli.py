@@ -12,6 +12,8 @@ import time
 from collections.abc import Callable, Sequence
 from functools import partial
 
+from epiframe.backup import BackupError
+from epiframe.backup.console import BackupConsole
 from epiframe.bot.console import TelegramTest
 from epiframe.config import paths
 from epiframe.config.base import ConfigBase
@@ -24,6 +26,7 @@ from epiframe.diagnostics.doctor import Doctor
 from epiframe.diagnostics.frame import panel_text
 from epiframe.display.base import DisplayError
 from epiframe.display.controller import DisplayController, StateFile
+from epiframe.notify.console import WebhookTest
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.service import daemon
@@ -136,6 +139,10 @@ TOOLS: dict[str, tuple[Tool, str]] = {
         lambda config: TelegramTest(config).run(),
         "test the Telegram bot token and show the chat ids",
     ),
+    "test-webhook": (
+        lambda config: WebhookTest(config).run(),
+        "send a test notification to the webhook",
+    ),
     "test-weather": (
         lambda config: WeatherTest(config).run(),
         "test the OpenWeather API key and coordinates",
@@ -159,6 +166,17 @@ def support_bundle(arguments: argparse.Namespace) -> int:
     log.info(f"Support bundle saved to {target}")
     log.info("Look through it, then attach it to the GitHub issue.")
     return 0
+
+
+def backup(arguments: argparse.Namespace) -> int:
+    """A backup of the frame (the configuration needn't be valid)."""
+    console = BackupConsole(load_config())
+    return console.backup(arguments.file, arguments.logins, arguments.password)
+
+
+def restore(arguments: argparse.Namespace) -> int:
+    console = BackupConsole(load_config())
+    return console.restore(arguments.file, arguments.check, arguments.yes)
 
 
 def panel(arguments: argparse.Namespace) -> int:
@@ -197,21 +215,24 @@ def update(
         photo_update.run()
 
 
+# the flags of ``prepare`` that make another picture than the next photo
+INSTEAD: dict[str, Callable[[FileCommands], None]] = {
+    "again": lambda commands: commands.test_convert(),
+    "calibrate": lambda commands: commands.calibrate(),
+    "pattern": lambda commands: commands.test_pattern(),
+    "welcome": lambda commands: commands.welcome(),
+    "overlays": lambda commands: commands.overlays(),
+    "temporary": lambda commands: commands.temporary(),
+}
+
+
 def prepare(
     arguments: argparse.Namespace, config: ConfigManager, plugins: PluginManager
 ) -> None:
     """The photo change of the service, without showing the photo."""
-    if arguments.again:
-        FileCommands(pipeline(config, plugins)).test_convert()
-        return
-    if arguments.calibrate:
-        FileCommands(pipeline(config, plugins)).calibrate()
-        return
-    if arguments.overlays:
-        FileCommands(pipeline(config, plugins)).overlays()
-        return
-    if arguments.temporary:
-        FileCommands(pipeline(config, plugins)).temporary()
+    instead = next((name for name in INSTEAD if getattr(arguments, name)), None)
+    if instead:
+        INSTEAD[instead](FileCommands(pipeline(config, plugins)))
         return
     # run by the service: its background indexing does the full scans
     deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
@@ -295,6 +316,16 @@ def _frame_parsers(
         "instead",
     )
     instead.add_argument(
+        "--pattern",
+        action="store_true",
+        help="make the test pattern of the display (its size and colors) instead",
+    )
+    instead.add_argument(
+        "--welcome",
+        action="store_true",
+        help="make the welcome screen (the address of the WebUI) instead",
+    )
+    instead.add_argument(
         "--overlays",
         action="store_true",
         help="put the overlays (plugins, weather) on the converted photo again "
@@ -340,6 +371,50 @@ def _frame_parsers(
     )
     # works on any files: not an update of the frame, no PID file
     convert.set_defaults(handler=partial(frame_command, file_command, False))
+
+
+def _backup_parsers(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    made = commands.add_parser(
+        "backup",
+        help="save the settings, the plugins with their settings, their order and"
+        " the tiles in one file",
+        description="The settings hold your tokens and passwords: keep the file"
+        " private or give it a password.",
+    )
+    made.add_argument(
+        "file",
+        nargs="?",
+        type=caller_path,
+        metavar="FILE",
+        help="where to save it (default: epiframe-backup-<time>.zip in the current"
+        " folder)",
+    )
+    made.add_argument(
+        "--logins",
+        action="store_true",
+        help="also the WebUI users, the Google Drive key and the logins of plugins",
+    )
+    made.add_argument(
+        "--password",
+        action="store_true",
+        help="ask for a password and encrypt the file with it",
+    )
+    made.set_defaults(handler=backup)
+    restored = commands.add_parser(
+        "restore",
+        help="check a backup, show what would change and restore it",
+        description="What the frame has now is saved first; missing plugins are"
+        " installed from the catalog.",
+    )
+    restored.add_argument("file", type=caller_path, metavar="FILE")
+    how = restored.add_mutually_exclusive_group()
+    how.add_argument(
+        "--check", action="store_true", help="only check it, change nothing"
+    )
+    how.add_argument("--yes", action="store_true", help="restore without asking")
+    restored.set_defaults(handler=restore)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -389,6 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
         " current folder)",
     )
     support.set_defaults(handler=support_bundle)
+    _backup_parsers(commands)
     refreshes = commands.add_parser(
         "panel", help="show how many times the e-Paper panel was refreshed"
     )
@@ -424,7 +500,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     handler: Handler = namespace.handler
     try:
         return handler(namespace)
-    except (ConfigError, UpdateError, DisplayError) as error:
+    except (ConfigError, UpdateError, DisplayError, BackupError) as error:
         log.error(str(error))
     except KeyboardInterrupt:
         return INTERRUPTED

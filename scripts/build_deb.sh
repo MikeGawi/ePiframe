@@ -28,7 +28,7 @@ ARCHITECTURES=(armhf arm64 amd64)
 # what uv needs to build the editable package (pyproject.toml, README.md, LICENSE)
 # and what ePiframe and postinst use
 CODE_FILES=(src templates static pyproject.toml uv.lock README.md LICENSE install.sh
-	scripts/piwheels_apt.py)
+	scripts/piwheels_apt.py scripts/fetch_release.py)
 DEPENDS=(adduser ca-certificates curl dcraw fbi imagemagick "libsqlite3-0 (>= 3.35)"
 	"python3 (>= 3.11)" sudo systemd webp)
 # the lgpio library, then what the piwheels wheels of uv.lock link to that a
@@ -151,8 +151,10 @@ function add_system_files {
 		"$stage/etc/sudoers.d" "$doc" \
 		&& install -m 0755 "$packaging/postinst" "$packaging/prerm" "$packaging/postrm" "$stage/DEBIAN/" \
 		&& echo "$SUDOERS_FILE" > "$stage/DEBIAN/conffiles" \
+		&& install -m 0644 "$packaging/triggers" "$stage/DEBIAN/triggers" \
 		&& install -m 0755 "$packaging/epiframe" "$stage/usr/bin/epiframe" \
 		&& install -m 0644 "$packaging/$SERVICE" "$stage/usr/lib/systemd/system/$SERVICE" \
+		&& install -m 0644 "$packaging/$UPDATER" "$stage/usr/lib/systemd/system/$UPDATER" \
 		&& sudoers_rules "$PACKAGE" | sed 's/(install.sh)/(DEB package)/' > "$stage$SUDOERS_FILE" \
 		&& install -m 0644 "$packaging/copyright" "$doc/copyright" \
 		&& install -m 0644 "$ROOT/plugins/README.md" "$doc/README.plugins.md"

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "_restart_waiting.html" import restart_waiting %}
+{% block title %}Backup{% endblock %}
+
+{% block content %}
+<div class="backup container py-4">
+	<p><a href="{{ url_for('settings_home') }}"><i class="bi bi-arrow-left me-1"></i>Settings</a></p>
+	{{ restart_waiting() }}
+	{% if plan %}
+	<h1 class="h5">Restore this backup?</h1>
+	<p>Made {{ plan.backup.created | replace('T', ' ') }} by ePiframe {{ plan.backup.version }}. Nothing is changed yet.</p>
+	<ul id="backup-plan">
+		{% for line in lines %}<li>{{ line }}</li>
+		{% endfor %}
+	</ul>
+	{% if plan.notes %}
+	<div class="alert alert-warning py-2" role="status" id="backup-notes">
+		<i class="bi bi-exclamation-triangle me-1"></i>Look at this first:
+		<ul class="mb-0">{% for note in plan.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+	</div>
+	{% endif %}
+	<p class="form-text">What the frame has now is saved first, with the logins, in <code>{{ before }}</code> on the frame.
+		Plugins that are not in the backup stay as they are.{% if plan.missing %} Installing the plugins can take a few minutes.{% endif %}</p>
+	<form method="post" class="d-flex flex-wrap gap-2">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		<input type="hidden" name="token" value="{{ token }}"/>
+		<button class="btn btn-primary" name="action" value="restore">
+			<i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+		</button>
+		<a class="btn btn-outline-secondary" href="{{ url_for('backup') }}">Cancel</a>
+	</form>
+	{% else %}
+	<h1 class="h5">Backup</h1>
+	<p>One file with the settings, the plugins with their settings, their order and the tiles: for a new SD card, or to
+		undo changes. The photos and the statistics are not in it.</p>
+	{% if unsaved %}
+	<div class="alert alert-info py-2" role="status">
+		<i class="bi bi-info-circle me-1"></i>Some settings are changed but not saved: they are not in the backup, and
+		restoring one drops them.
+	</div>
+	{% endif %}
+	<form method="post" id="backup-make">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		<div class="form-check mb-2">
+			<input class="form-check-input" type="checkbox" name="logins" id="backup-logins" aria-describedby="backup-logins-help"{{ ' disabled' if not login }}/>
+			<label class="form-check-label" for="backup-logins">Also the logins</label>
+			<div class="form-text mt-0" id="backup-logins-help">The WebUI users with their API keys, the Google Drive key and the
+				logins of the plugins (e.g. Spotify).{% if not login %} <strong>Only with a WebUI user</strong>: now anyone in
+				the network could download them. Add one with <code>epiframe users</code>, or run
+				<code>epiframe backup --logins</code> on the frame.{% endif %}</div>
+		</div>
+		<div class="row g-2 mb-2">
+			<div class="col-sm-6">
+				<label class="form-label mb-1" for="backup-password">Password of the file (optional)</label>
+				<input class="form-control" type="password" name="password" id="backup-password" autocomplete="new-password" aria-describedby="backup-password-help"/>
+			</div>
+			<div class="col-sm-6">
+				<label class="form-label mb-1" for="backup-repeated">The password again</label>
+				<input class="form-control" type="password" name="repeated" id="backup-repeated" autocomplete="new-password"/>
+			</div>
+		</div>
+		<div class="alert alert-warning py-2" id="backup-password-help">
+			<i class="bi bi-shield-exclamation me-1"></i>The settings hold your tokens and passwords (Telegram, weather, MQTT,
+			plugins), also without the logins. With a password the file is encrypted, and can't be restored without it;
+			without one keep the file private.
+		</div>
+		<button class="btn btn-primary" name="action" value="make">
+			<i class="bi bi-download me-1"></i>Make a backup
+		</button>
+	</form>
+
+	<h2 class="h5 mt-5">Restore</h2>
+	<p>The file is checked first: the next page says what would change, then you decide.</p>
+	<form method="post" enctype="multipart/form-data" id="backup-check">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+		<div class="row g-2 mb-3">
+			<div class="col-sm-6">
+				<label class="form-label mb-1" for="backup-file">File of the backup</label>
+				<input class="form-control" type="file" name="file" id="backup-file" accept=".zip,.encrypted" required/>
+			</div>
+			<div class="col-sm-6">
+				<label class="form-label mb-1" for="restore-password">Its password (if it has one)</label>
+				<input class="form-control" type="password" name="password" id="restore-password" autocomplete="off"/>
+			</div>
+		</div>
+		<button class="btn btn-outline-primary" name="action" value="check">
+			<i class="bi bi-search me-1"></i>Check the file
+		</button>
+	</form>
+	{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/restart_waiting.js') }}"></script>
+{% endblock %}

@@ -10,7 +10,7 @@ from typing import Any
 from PIL import Image
 
 from epiframe.config import paths
-from epiframe.core import system, wifi
+from epiframe.core import system, updater, wifi
 from epiframe.core.releases import new_release
 from epiframe.display.controller import StateFile
 from epiframe.mqtt.entities import (
@@ -123,6 +123,8 @@ class FrameState:
             "latest_version": release.tag.removeprefix("v") if release else installed,
             "title": "ePiframe",
             "release_url": release.url if release else f"{SITE}/releases",
+            # an update started by the frame runs (the service stops meanwhile)
+            "in_progress": updater.in_progress(),
         }
 
     def _display(self) -> State:

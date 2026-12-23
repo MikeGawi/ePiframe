@@ -33,6 +33,7 @@ Commands:
 /clean - Clean the e-Paper display (black, white, the photo again)
 /restart - Restart the ePiframe service
 /reboot - Reboot the frame
+/update - Update ePiframe to the newest release (it goes back when that fails)
 /poweroff - Power off the frame
 /storage - Clear the e-Paper display to white and power off (to store the frame)
 
@@ -71,6 +72,7 @@ def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
         "clean",
         "restart",
         "reboot",
+        "update",
         "poweroff",
         "storage",
     ]

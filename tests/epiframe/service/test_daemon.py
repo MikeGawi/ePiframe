@@ -1,4 +1,5 @@
 import faulthandler
+import json
 import logging
 import os
 import signal
@@ -13,12 +14,11 @@ from functools import partial
 from pathlib import Path
 from types import FrameType
 from typing import Any
-from unittest.mock import MagicMock, call, create_autospec
+from unittest.mock import MagicMock, call, create_autospec, patch
 
 import pytest
 import requests
 
-from epiframe.bot.notify import UNCLEAN_STOP, Kind, Notifier
 from epiframe.bot.telegram import CONNECTION_TIMEOUT, POLL_TIMEOUT, TelegramBot
 from epiframe.buttons.watcher import FrameButtons
 from epiframe.config import paths
@@ -30,6 +30,9 @@ from epiframe.display.icons import Icon
 from epiframe.display.process import ICON_TIMEOUT, STACK_WAIT, DisplayProcess
 from epiframe.display.process import TIMEOUT as DISPLAY_TIMEOUT
 from epiframe.mqtt.client import HomeAssistant
+from epiframe.notify.conditions import Conditions
+from epiframe.notify.message import State
+from epiframe.notify.notifier import UNCLEAN_STOP, Kind, Notifier
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.problems import ProblemStore
 from epiframe.service import daemon, unclean
@@ -66,6 +69,7 @@ from epiframe.temporary.model import Content
 from epiframe.temporary.model import Kind as ContentKind
 from epiframe.update.sources import BACKGROUND_INDEX_ENV
 from epiframe.update.times import Step
+from epiframe.version import VERSION
 from tests.epiframe.service.conftest import WORKING, write_config
 
 TOKEN = "1:abc"  # noqa: S105 (fake)
@@ -771,7 +775,7 @@ def test_run_serves_the_webui_until_stopped(
 
     assert not runner.is_alive()
     assert answer.json() == {"status": "OK"}
-    refresher.run.assert_called_once_with(("prepare",), service.frame.slide_interval)
+    refresher.run.assert_any_call(("prepare",), service.frame.slide_interval)
     refresher.stop.assert_called_once_with()  # at the stop
     assert messages(caplog)[0] == STARTED
     assert WEB_START in messages(caplog)
@@ -900,6 +904,41 @@ def test_webui_start_is_retried(
     service.shutdown()
 
     assert "Error configuring WebUI! Address already in use" in caplog.text
+
+
+def test_run_serves_https(
+    make_service: MakeService, refresher: MagicMock, tmp_path: Path
+) -> None:
+    plain, secure = free_port(), free_port()
+    service = make_service(
+        web_host="127.0.0.1",
+        web_port=str(plain),
+        use_web="1",
+        web_https="1",
+        web_https_port=str(secure),
+    )
+    runner = threading.Thread(target=service.run)
+    runner.start()
+    try:
+        wait_until(lambda: listening(plain) and listening(secure))
+        redirect = requests.get(
+            f"http://127.0.0.1:{plain}/api/get_status",
+            allow_redirects=False,
+            timeout=10,
+        )
+        answer = requests.get(
+            f"https://127.0.0.1:{secure}/api/get_status",
+            verify=paths.WEB_CERTIFICATE_FILE,
+            timeout=10,
+        )
+    finally:
+        service.stop()
+        runner.join(timeout=30)
+
+    assert not runner.is_alive()
+    assert redirect.status_code == 307
+    assert redirect.headers["Location"] == f"https://127.0.0.1:{secure}/api/get_status"
+    assert answer.status_code == 200
 
 
 def test_webui_disabled(
@@ -1274,7 +1313,7 @@ def test_run_with_a_broken_config(
     assert f"Error loading {config} configuration file!" in capsys.readouterr().out
 
 
-# ------------------------------------------------------ Telegram notifications
+# --------------------------------------------------------------- notifications
 
 
 def spy(service: Service) -> MagicMock:
@@ -1360,7 +1399,77 @@ def test_unclean_stop_is_reported(make_service: MakeService) -> None:
 
     service.check_last_stop()
 
-    notifier.event.assert_called_once_with(UNCLEAN_STOP)
+    notifier.event.assert_called_once_with("unclean_stop", UNCLEAN_STOP, State.PROBLEM)
+
+
+def test_failed_update_is_reported(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    Path(paths.FAILED_UPDATE_FILE).write_text(
+        '{"failed": "v2.6.0", "version": "v2.5.0", "log": "/var/x.log"}'
+    )
+    service = make_service()
+    notifier = spy(service)
+
+    service.check_last_stop()
+
+    notifier.event.assert_called_once_with(
+        "update_failed",
+        "the update to ePiframe v2.6.0 failed, v2.5.0 runs again with the settings"
+        " of before the update (log: /var/x.log)",
+        State.PROBLEM,
+        detail="v2.6.0",
+    )
+    assert "Warning! The update to ePiframe v2.6.0 failed" in caplog.text
+    assert not Path(paths.FAILED_UPDATE_FILE).exists()  # told once
+
+
+def write_update_mark(version: str) -> None:
+    Path(paths.UPDATE_STARTED_FILE).write_text(
+        json.dumps({"version": version, "tag": "v9.0.0", "time": 1.0})
+    )
+
+
+def test_update_result_is_reported(make_service: MakeService) -> None:
+    write_update_mark("v1.0.0")
+    service = make_service()
+    notifier = spy(service)
+
+    with patch("epiframe.core.updater.running", return_value=False):
+        service.check_update()
+        service.check_update()  # told once
+
+    notifier.event.assert_called_once_with(
+        "updated", f"ePiframe was updated from v1.0.0 to {VERSION}", detail=VERSION
+    )
+
+
+@pytest.mark.parametrize("went_back", [False, True])
+def test_update_without_a_new_version(
+    make_service: MakeService, went_back: bool
+) -> None:
+    write_update_mark(VERSION)
+    service = make_service()
+    service.update_went_back = went_back
+    notifier = spy(service)
+
+    with patch("epiframe.core.updater.running", return_value=False):
+        service.check_update()
+
+    assert notifier.event.called is not went_back  # a failure was told at the start
+    assert not Path(paths.UPDATE_STARTED_FILE).exists()
+
+
+def test_failed_update_is_not_told_twice(make_service: MakeService) -> None:
+    Path(paths.FAILED_UPDATE_FILE).write_text(
+        '{"failed": "v9.0.0", "version": "v2.5.0", "log": "/var/x.log"}'
+    )
+    service = make_service()
+    spy(service)
+
+    service.check_last_stop()
+
+    assert service.update_went_back
 
 
 def test_clean_stop_is_not_reported(make_service: MakeService) -> None:
@@ -1392,13 +1501,46 @@ def test_notification_error_is_logged(
 ) -> None:
     service = make_service()
     notifier = spy(service)
+    service.conditions = create_autospec(Conditions, instance=True)
+    service.conditions.check.side_effect = ValueError("broken disk")  # type: ignore[attr-defined]
     notifier.flush.side_effect = ValueError("broken config")
 
-    service.notify()
+    service.notify(online=True)  # one error doesn't stop the other
 
     assert messages(caplog) == [
-        "Error sending the Telegram notifications! broken config"
+        "Error with the notifications! broken disk",
+        "Error with the notifications! broken config",
     ]
+
+
+def test_conditions_are_checked_also_offline(
+    make_service: MakeService, connection: list[str | None]
+) -> None:
+    service = make_service()
+    service.conditions = create_autospec(Conditions, instance=True)
+    service.recovery = MagicMock(spec=NetworkRecovery)
+    connection.extend(["timed out", None])
+
+    service.check_network()
+    service.check_network()
+
+    check = service.conditions.check
+    assert check.call_args_list == [call(False), call(True)]  # type: ignore[attr-defined]
+
+
+def test_photo_change_is_told(make_service: MakeService, refresher: MagicMock) -> None:
+    service = make_service()
+    notifier = spy(service)
+    service.conditions = create_autospec(Conditions, instance=True)
+
+    refresher.times = None  # e.g. a calibration pattern
+    service.measured(1.0)
+    notifier.photo_shown.assert_not_called()
+    refresher.times = {Step.CONVERSION: 7.3}
+    service.measured(1.0)
+
+    notifier.photo_shown.assert_called_once_with()
+    service.conditions.photo_shown.assert_called_once_with()  # type: ignore[attr-defined]
 
 
 def test_problems_of_other_plugins_forgotten_at_the_start(

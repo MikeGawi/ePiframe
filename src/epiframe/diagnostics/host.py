@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -174,18 +174,12 @@ def temperature(config: ConfigManager) -> Finding:
     celsius = system.temperature()
     if celsius is None:
         return skipped("Unknown")
-    text = _degrees(celsius, config.get("units") == "metric")
+    text = system.degrees(celsius, metric=config.get("units") == "metric")
     if celsius >= TEMPERATURE_CRITICAL:
         return error(text, TEMPERATURE_HINT)
     if celsius >= TEMPERATURE_HIGH:
         return warning(text, TEMPERATURE_HINT)
     return ok(text)
-
-
-def _degrees(celsius: float, metric: bool) -> str:
-    if metric:
-        return f"{celsius:.1f}\N{DEGREE SIGN}C"
-    return f"{system.fahrenheit(celsius):.1f}\N{DEGREE SIGN}F"
 
 
 def hardware_watchdog(config: ConfigManager) -> Finding:
@@ -273,6 +267,58 @@ def web_login(config: ConfigManager) -> Finding:
         "No users: anybody in the network can use the WebUI and the API",
         USERS_HINT,
     )
+
+
+CERTIFICATE_HINT = (
+    "Renew it (e.g. certbot renew), make it readable by the user of the service"
+    " and restart the service; see HTTPS in INSTALL.md."
+)
+SELF_SIGNED_HINT = "Restart the service: it makes a new one."
+CERTIFICATE_WARNING_DAYS = 30
+
+
+def web_certificate(config: ConfigManager) -> Finding:
+    """The certificate of the HTTPS WebUI, with its fingerprint to compare with
+    the one the browser shows."""
+    if not _https(config):
+        return skipped("HTTPS is off")
+    own = config.get("web_certificate")
+    path = Path(own or paths.WEB_CERTIFICATE_FILE)
+    found = _certificate(path)
+    if found is not None:
+        return _certificate_finding(bool(own), *found)
+    if own:
+        return error(f"Can't read the certificate {path}", CERTIFICATE_HINT)
+    return skipped("The service makes the self-signed certificate at its start")
+
+
+def _https(config: ConfigManager) -> bool:
+    return bool(config.getint("use_web") and config.getint("web_https"))
+
+
+def _certificate(path: Path) -> tuple[datetime, str] | None:
+    """When the certificate ends and its fingerprint."""
+    from epiframe.core import certificate  # noqa: PLC0415 - only for HTTPS
+
+    ends, found = certificate.valid_until(path), certificate.fingerprint(path)
+    return None if ends is None or found is None else (ends, found)
+
+
+CERTIFICATE_KINDS = {
+    True: ("Own certificate", CERTIFICATE_HINT),
+    False: ("Self-signed certificate", SELF_SIGNED_HINT),
+}
+
+
+def _certificate_finding(own: bool, ends: datetime, found: str) -> Finding:
+    left = ends - datetime.now(UTC)
+    kind, hint = CERTIFICATE_KINDS[own]
+    if left <= timedelta(0):
+        return error(f"{kind} ended on {ends:%Y-%m-%d}", hint)
+    text = f"{kind} until {ends:%Y-%m-%d}, SHA-256 {found}"
+    if own and left < timedelta(days=CERTIFICATE_WARNING_DAYS):
+        return warning(text, hint)
+    return ok(text)
 
 
 PLUGINS_HINT = (

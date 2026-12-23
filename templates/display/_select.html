@@ -1,0 +1,15 @@
+{#- The list of displays (epiframe.web.display_page.choices). -#}
+<label class="form-label" for="display">Display</label>
+<select class="form-select" id="display" name="display" aria-describedby="display-help">
+	<option value=""{{ ' selected' if not current }}>Other: keep the settings written by hand</option>
+	{% for maker, displays in groups.items() %}
+	<optgroup label="{{ maker }}">
+		{% for model in displays %}
+		<option value="{{ model.key }}"{{ ' selected' if model == current }}>{{ model.label }}</option>
+		{% endfor %}
+	</optgroup>
+	{% endfor %}
+</select>
+<div class="form-text mb-3" id="display-help">The name is on the box, the version (e.g. V2) on a sticker on the
+	back of the panel. An HDMI screen or a display that isn't here: <em>Other</em>, with the entries on the
+	Display and Image pages.</div>

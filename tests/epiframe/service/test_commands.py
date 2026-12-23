@@ -1,12 +1,15 @@
 import logging
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from epiframe.core import releases, updater
 from epiframe.service.commands import (
     BUSY,
     NOT_EPAPER,
     OK,
+    UPDATING,
     Button,
     Command,
     Commands,
@@ -16,6 +19,7 @@ from epiframe.service.commands import (
     action_command,
     add_plugin_actions,
     positive,
+    update,
 )
 from epiframe.service.frame import Care, Request
 from epiframe.web.extensions import Action, Level
@@ -248,3 +252,64 @@ def test_wrong_hold(make_frame: MakeFrame, argument: str) -> None:
 
     with pytest.raises(InvalidArgument, match=r"Use e\.g\. /hold 2h"):
         hold.run(argument)
+
+
+# ------------------------------------------------------------------ the update
+
+
+@pytest.fixture
+def release(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "epiframe.core.releases.new_release",
+        lambda: releases.Release("v9.0.0", "https://example.org"),
+    )
+
+
+def test_update(release: None) -> None:
+    with (
+        patch("epiframe.core.updater.running", return_value=False),
+        patch("epiframe.core.updater.start", return_value=True) as start,
+    ):
+        answer = update("")
+
+    start.assert_called_once_with()
+    assert answer.startswith("Updating to v9.0.0: the frame stops")
+    started = updater.started()
+    assert started is not None
+    assert started.tag == "v9.0.0"
+
+
+def test_update_without_a_release() -> None:
+    with pytest.raises(Refused, match="No newer ePiframe release"):
+        update("")
+
+
+def test_update_twice(release: None) -> None:
+    with (
+        patch("epiframe.core.updater.running", return_value=True),
+        pytest.raises(Refused, match=UPDATING),
+    ):
+        update("")
+
+
+def test_update_does_not_start(release: None) -> None:
+    with (
+        patch("epiframe.core.updater.running", return_value=False),
+        patch("epiframe.core.updater.start", return_value=False),
+        pytest.raises(Refused, match="can't start"),
+    ):
+        update("")
+
+    assert not updater.in_progress()
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_update_command(make_frame: MakeFrame, installed: bool) -> None:
+    command = make_frame().commands.get("update")
+    assert command is not None
+
+    with patch("epiframe.core.updater.installed", return_value=installed):
+        assert command.available() is installed
+    assert command.level == Level.ADMIN
+    assert command.button is not None
+    assert not command.button.tools  # with the release on the Tools page

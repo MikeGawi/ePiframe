@@ -12,7 +12,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from epiframe.version import VERSION
 API_URL = "https://api.github.com/repos/MikeGawi/ePiframe/releases"
 API_HEADERS = {"Accept": "application/vnd.github+json"}
 PAGE_SIZE = 30  # the newest releases asked for
+MAX_NOTES = 20_000  # characters of the release notes kept
 TIMEOUT = 15  # seconds
 CHECK_EVERY = 24 * 3600  # seconds between the checks
 RETRY_AFTER = 3600  # seconds after a failed check
@@ -34,7 +35,8 @@ DEB_CONFIG_DIR = "/etc/epiframe"  # the configuration folder of the DEB package
 # release, which is the one offered); anchors of the headings as the site makes them
 INSTALL_URL = "https://mikegawi.github.io/ePiframe/install/#{anchor}"
 UPDATE_ANCHOR = "update"  # ## Update
-DEB_ANCHOR = "install-the-deb-package"  # ### Install the DEB package
+DEB_INSTALLER = "/opt/epiframe/install.sh"  # of the DEB package
+DEB_ANCHOR = "update-the-deb-package"  # ### Update the DEB package
 
 # v2.0.0, v2.1.0-alpha.1 (tags) and 2.1.0a1 (Python package versions)
 VERSION_PATTERN = re.compile(
@@ -68,12 +70,18 @@ def is_pre_release(key: VersionKey) -> bool:
 class Release:
     tag: str  # e.g. v2.1.0
     url: str  # its page on GitHub (the release notes and the DEB packages)
+    # the release notes (Markdown of GitHub), shown before an update
+    notes: str = field(default="", compare=False, repr=False)
 
 
 def parse_releases(data: Iterable[dict[str, Any]]) -> list[Release]:
     """The published releases of an answer of the GitHub API."""
     return [
-        Release(str(item["tag_name"]), str(item.get("html_url", "")))
+        Release(
+            str(item["tag_name"]),
+            str(item.get("html_url", "")),
+            str(item.get("body") or "")[:MAX_NOTES],
+        )
         for item in data
         if not item.get("draft") and version_key(str(item.get("tag_name", "")))
     ]
@@ -131,9 +139,8 @@ def update_hint(release: Release) -> str:
     steps = install_url(deb)
     if deb:
         return (
-            f"Download the DEB package of {release.tag} for this device from"
-            f" {release.url} and install it: sudo apt install"
-            f" ./epiframe_<version>_<architecture>.deb (see {steps})"
+            f"Update: sudo {DEB_INSTALLER} --update (see {steps})."
+            f" What is new: {release.url}"
         )
     return (
         f"Update: sudo ./install.sh --update in the ePiframe folder (see {steps})."
@@ -157,7 +164,11 @@ def read_state(path: str | None = None) -> State | None:
     try:
         data = json.loads(Path(path or paths.RELEASE_FILE).read_text())
         found = data["newest"]
-        release = Release(found["tag"], found["url"]) if found else None
+        release = (
+            Release(found["tag"], found["url"], str(found.get("notes", "")))
+            if found
+            else None
+        )
         return State(str(data["version"]), float(data["checked"]), release)
     except (OSError, ValueError, KeyError, TypeError):
         return None

@@ -22,6 +22,8 @@ Release: `vX.Y.Z` · Date: · Tested by:
       buffer layouts, the partial refresh recipes and the 4-gray mode, `epdconfig` (GPIO and SPI)
     - impact on `src/epiframe/display/pimoroni.py`: new or removed modules and classes (`CLASSES`,
       `MULTICOLOR`), `set_image` / `show` / `set_border`, the palettes and the blending formula
+    - a moved pin: `uv run python scripts/displays.py check` (the CI runs it too) lists new, removed or changed
+      displays; correct `src/epiframe/display/models.py`, then `uv run python scripts/displays.py docs`
     - new Python or system packages needed by the libraries (`pyproject.toml`, `install.sh`, the DEB `Depends`)
     - the decision for each library written below: pin moved (then section 2 on a panel of that maker) or kept,
       and why
@@ -51,6 +53,13 @@ On each:
 
 - [ ] `install.sh` on a fresh card (`sudo bash install.sh --branch <release commit or branch>` before the tag
       exists): no errors, next steps shown, SPI/I2C enabled, reboot asked when needed
+- [ ] The question about the setup in a browser: *yes* → the WebUI is on, the next steps show the right address, the
+      display shows the welcome screen (after the reboot when one is needed) and a phone reads its QR code; *no* and
+      `--yes` → the WebUI stays off. The same with the DEB package (`apt` asks in the terminal)
+- [ ] The setup in the browser: login, display with the test pattern, photo source, test photo, *Finish*; the home page
+      leads to it until then, later it is in the *Settings*; `--update` of an older frame doesn't start it
+- [ ] A new frame without photos shows the welcome screen once (no refresh of an e-Paper every photo change), then
+      the first photo after photos are added
 - [ ] `sudo ~/ePiframe/scripts/smoke_install.sh` passes
 - [ ] `sudo ./install.sh --update` from the previous release keeps `config.cfg` and the users, starts the
       service; a second `--update` says "up to date"
@@ -65,12 +74,39 @@ On each:
       `git clone --branch <release> https://github.com/MikeGawi/ePiframe.git && sudo ePiframe/scripts/smoke_install.sh`
 - [ ] DEB: installing the package again (upgrade path) keeps `/etc/epiframe` and `/var/lib/epiframe`;
       `sudo apt purge epiframe` removes everything
+- [ ] The release has `SHA256SUMS`; `sha256sum --check --ignore-missing SHA256SUMS` and
+      `gh attestation verify epiframe_<version>_armhf.deb --repo MikeGawi/ePiframe` pass
+- [ ] DEB: `sudo /opt/epiframe/install.sh --update` from the previous release (with `SHA256SUMS`) installs the
+      new one, keeps it in `/var/cache/epiframe/packages` and the settings in `/var/backups/epiframe`
+- [ ] Going back: on a test card, `--update` to a version that doesn't start (e.g. a tag of a checkout with
+      `raise SystemExit` at the start of `epiframe service`, install.sh `--branch`): after 90 seconds it goes back,
+      the old version runs, a notification about the failed update comes; the same with the DEB package
+- [ ] HTTPS (`web_https=1`, restart): `http://<frame>/` redirects to `https://<frame>/`; the browser warning shows the
+      SHA-256 fingerprint of *Diagnostics* → *WebUI certificate*; login, settings, upload and the update page work;
+      the session cookie is `Secure`; `curl -I http://<frame>/api/get_status` answers `307` with
+      `Cache-Control: no-store`; after `web_https=0` and a restart the same browser opens `http://<frame>/` again.
+      An own certificate (e.g. `tailscale cert`) gives no warning; a wrong key path logs the error and the self-signed one is used. On a Pi
+      Zero: the time of the first page (`curl -so /dev/null -w '%{time_connect} %{time_appconnect} %{time_total}\n'
+      -k https://<frame>/`) and the load of a page with the status bar, compared with HTTP (note them in the release
+      notes if TLS adds more than a second)
+- [ ] Update from the WebUI (on a frame with the previous release that has `epiframe-update.service`): the *Tools*
+      page shows *What is new* with the notes of the release, *Update Now* only for an admin; after it the log
+      shows up, the page waits while the WebUI is down and reloads with the new version; a notification *ePiframe
+      was updated from A to B* comes. The same through `/update` of the bot and *Install* in Home Assistant
+      (`mqtt_level=admin`: *in progress* while it runs); `control` users and `mqtt_level=control` don't get it;
+      `/var/log/epiframe-update.log` has the output; `sudo -u <user> sudo -n systemctl start epiframe-update.service`
+      (without `--no-block`) is refused
+- [ ] DEB on a card upgraded to a new Raspberry Pi OS (new Python): the trigger makes the venv again; without
+      the internet `epiframe status` says to run `sudo dpkg-reconfigure epiframe`
 
 ## 2. Displays
 
 Waveshare e-Paper (e.g. `epd7in5_V2`):
 
 - [ ] Full refresh: `epiframe test-display`, then photo changes by the service
+- [ ] *Settings → Display → Choose the display*: the display of the panel is selected, the test pattern shows the
+      line at all four edges and bars in the colors of their names (also on a vertical frame); *Done* shows the photo
+- [ ] `epiframe doctor` with another `image_width`: a warning of *Display settings*; none with the right one
 - [ ] Fast refresh (`fast_refresh=1`): fast changes, every `full_refresh_every`-th one full
 - [ ] Status icons with the partial refresh (`busy_icon`, `offline_icon`, `error_icon` = 1): the hourglass
       during a change; the crossed Wi-Fi with the network down (e.g. `sudo ip link set wlan0 down` for a few
@@ -145,20 +181,32 @@ HDMI:
       only) sends the problem with its reason within a minute, the next shown photo sends the resolution; pull the
       power plug: a message about the unclean stop after the start; a problem out of the working hours comes at
       the wake-up; with `use_telebot=0` the notifications still come
+- [ ] More notifications (`[Notifications]`): the router off for 15 minutes: one message with the times after it is
+      back; `notify_digest` a few minutes ahead: the summary comes, once a day, also after a restart
+- [ ] Webhook: `epiframe test-webhook` with a webhook of Home Assistant; `webhook_photo=1`: a photo change starts its
+      automation; with Home Assistant off for some minutes the notifications come later, in order
 - [ ] WebUI on the device, light and dark theme: home (photos, upload, next photo), logs (follow, download),
       stats (charts of every metric and period), settings (save, discard, reset, import / export), tools
       (restart, reboot), plugins, API docs
 - [ ] Cross-site requests: with a user logged in, a link on another page (e.g. a local HTML file) to
       `http://<frame>/api/action=next` is refused (403); the WebUI buttons (next, tools, display), the upload, the
       login, the settings and the Drive setup still work in Chrome, Firefox and Safari; `curl .../api/action=next`
-      (with the key when there are users) works; *Try* in `/api-docs` with the key works
+      (with the key when there are users) works; *Try* in `/api-docs` works
 - [ ] WebUI users: `epiframe users` adds a user; the WebUI asks to log in; the API refuses requests without the
       key and accepts `?api_key=` and `Authorization: Basic`; `/api-docs/public` works without login
 - [ ] Settings over the API: `GET /api/settings` hides the Telegram token and the OpenWeather key; `PATCH /api/settings`
       with a new `slide_interval` shows in the WebUI and in the log, a wrong value is refused with its message
-- [ ] User levels: a `viewer` user sees only Home, Stats and API in the menu, its key gets `403` for
+- [ ] The *Users* page: an admin adds a user, makes the key (shown once, *Copy* works over plain http), revokes it; a
+      `viewer` sees only *Account*; after the update from the previous release the old keys still work; *Try* in `/api-docs`
+      works with the login alone, also for `action=next`
+- [ ] User levels: a `viewer` user sees only Home, Stats, API and Account in the menu, its key gets `403` for
       `action=next`; a `control` user has Tools without restart / power off; an older `users.db` keeps its users
       as admins; the log shows who ran a command (WebUI, API key, Telegram chat) and failed logins
+- [ ] Backup: *Settings → Full backup and restore* with the logins and a password; on another card (or after
+      `--uninstall` and a fresh folder) the check page lists the settings, the plugins to install and the users; after
+      *Restore* and *Restart now* the plugins, the tiles, the users and Google Drive work; `epiframe restore` with
+      `before-restore.zip` takes it back. DEB package: `epiframe backup` in the folder of another user says where in
+      `/tmp` it saved the file
 - [ ] WebUI on port 80 by the service (no root)
 - [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
       e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing

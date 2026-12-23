@@ -174,6 +174,28 @@ def test_calibrate_gets_no_overlays(make_commands: MakeCommands) -> None:
     assert Path("photo.bmp").exists()  # the pattern stays
 
 
+def test_test_pattern(make_commands: MakeCommands) -> None:
+    commands = make_commands(image_width="300", image_height="200", horizontal="0")
+    commands.pipeline.clean.write_bytes(b"clean")
+
+    commands.test_pattern()
+
+    with Image.open("photo.bmp") as pattern:
+        assert (pattern.format, pattern.size) == ("BMP", (300, 200))
+    assert Path("photo_thumb.jpg").is_file()
+    assert not commands.pipeline.clean.exists()  # gets no overlays
+
+
+def test_welcome(make_commands: MakeCommands) -> None:
+    commands = make_commands(image_width="300", image_height="200")
+
+    commands.welcome()
+
+    with Image.open("photo.bmp") as screen:
+        assert (screen.format, screen.size) == ("BMP", (300, 200))
+    assert not commands.pipeline.clean.exists()
+
+
 def test_overlays(make_commands: MakeCommands, magick: MagicMock) -> None:
     commands = make_commands()
     commands.pipeline.clean.write_bytes(b"clean")

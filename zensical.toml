@@ -17,6 +17,7 @@ extra_css = ["assets/docs-site.css"]
 nav = [
   { "Home" = "index.md" },
   { "Documentation" = "install.md" },
+  { "Supported displays" = "displays.md" },
   { "Architecture" = "architecture.md" },
   { "API" = "api.md" },
   { "Upgrading from 1.x" = "migration.md" },

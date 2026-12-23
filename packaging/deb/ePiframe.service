@@ -18,7 +18,9 @@ TimeoutStartSec=300
 Environment=EPIFRAME_CONFIG_DIR=/etc/epiframe
 Environment=EPIFRAME_DATA_DIR=/var/lib/epiframe
 Environment=EPIFRAME_PLUGINS_DIR=/var/lib/epiframe/plugins
-ExecStart=/opt/epiframe/.venv/bin/epiframe service
+# through the epiframe command: it tells in the journal when the Python environment
+# doesn't work
+ExecStart=/usr/bin/epiframe service
 # the relative paths of config.cfg (photos, logs, databases) are in the data folder
 WorkingDirectory=/var/lib/epiframe
 # the WebUI may listen on a port below 1024 (web_port=80 by default)

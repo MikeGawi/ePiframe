@@ -120,6 +120,7 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 /* menu: icons only on small screens; the active entry looks lifted from the panel */
 .sidebar { width: 4rem; }
 .sidebar .nav-pills { --bs-nav-pills-link-active-bg: var(--epf-menu-active-bg); --bs-nav-pills-link-active-color: var(--epf-accent); }
+.setup-steps { --bs-nav-pills-link-active-bg: var(--epf-accent); --bs-nav-pills-link-active-color: var(--bs-body-bg); }
 .sidebar .nav-link { padding: .55rem .75rem; white-space: nowrap; font-weight: 500; }
 .sidebar .nav-link.active { font-weight: 600; box-shadow: var(--epf-shadow); }
 .sidebar .version { font-family: var(--bs-font-monospace); font-size: .7rem; overflow-wrap: anywhere; }
@@ -346,7 +347,6 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .api-doc { display: block; overflow: hidden; }
 .api-doc-in-page { height: calc(100vh - 10rem); min-height: 30rem; }
 .api-doc-full { height: 100vh; }
-.api-key-box .input-group { width: 22rem; max-width: 100%; }
 .api-doc-logo { padding: 1rem 1rem .25rem; color: var(--bs-body-color); }
 .api-doc-logo .brand { font-size: 1.35rem; }
 

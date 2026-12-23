@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [v2.4, master]
+    branches: [v2.5, master]
   push:
-    branches: [v2.4, master]
+    branches: [v2.5, master]
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,8 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
       - run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
+      - name: The list of displays against the pinned Waveshare and Pimoroni libraries
+        run: uv run --frozen python scripts/displays.py check
 
   test:
     name: pytest (Python ${{ matrix.python }})

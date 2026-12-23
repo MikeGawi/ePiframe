@@ -88,7 +88,8 @@ The first `epiframe` command (or the service) upgrades both files automatically:
     `YYYY-MM-DD hh:mm:ss`; entries in another section are moved to their 2.0 section.
 * **`users.db`** keeps the users, their passwords and their API keys (scripts and integrations using a key keep
   working). The 1.x password hashes are replaced by stronger ones on each user's first login; users without an
-  API key get one.
+  API key can make one on the *Users* page. The keys themselves are replaced by hashes: note them down before, if you
+  need to see them again.
 
 Then check the paths in `config.cfg`: absolute 1.x paths (e.g. `/home/pi/ePiframe/photos`) must point to the new
 places. Relative paths are relative to the ePiframe folder (DEB package: `/var/lib/epiframe`).

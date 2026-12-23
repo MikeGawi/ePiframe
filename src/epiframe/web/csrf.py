@@ -18,7 +18,8 @@ frame (next photo, reboot, settings...). The session cookie is
   session (not by an API key) needs the CSRF token of the session in the
   :data:`CSRF_HEADER` header: the WebUI's htmx requests send it
   (``hx-headers`` on the page's body), scripts of plugin pages can read it from
-  the ``csrf-token`` meta tag (``layout.html`` pages: jQuery sends it);
+  the ``csrf-token`` meta tag (``layout.html`` pages: jQuery sends it; "Try" of the
+  API docs: ``api-docs.js``);
 - forms post the token in the :data:`CSRF_FIELD` field (``csrf_token()`` in a
   template) and their views call :func:`check_csrf` (plugins too, see the
   Plugin API documentation).
@@ -44,7 +45,7 @@ CROSS_SITE = "Refused: a request from another site"
 EXPIRED = "The form has expired, reload the page and try again."
 SESSION_REFUSED = (
     "Refused: a change by the WebUI session needs its CSRF token"
-    " (API clients and the API docs: use the API key)"
+    " (API clients: use the API key)"
 )
 
 
