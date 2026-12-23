@@ -181,7 +181,7 @@ MODELS: tuple[Model, ...] = (
     _waveshare('5.83" (B) V2', "epd5in83b_V2", (648, 480), RED),
     _waveshare('5.83" (C)', "epd5in83bc", (600, 448), YELLOW),
     _waveshare('7.3" (E)', "epd7in3e", (800, 480), C7, spectra=True),
-    _waveshare('7.3" (F)', "epd7in3f", (800, 480), C7),
+    _waveshare('7.3" (F)', "epd7in3f", (800, 480), C7, tested=True),
     _waveshare('7.3" (G)', "epd7in3g", (800, 480), C4),
     _waveshare('7.5"', "epd7in5", (640, 384)),
     _waveshare(
