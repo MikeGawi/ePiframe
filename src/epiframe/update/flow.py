@@ -17,6 +17,7 @@ from epiframe.processing.imagemagick import ImageMagick, ImageMagickError
 from epiframe.sources.drive import DriveSource
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Fetched, Fetcher, Originals
+from epiframe.update.info import stamp_info
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import Sources, drive_source, index_lock_file
 from epiframe.update.times import Step, StepTimes
@@ -100,9 +101,17 @@ class PhotoUpdate:
             with times.measure(Step.GETTING):
                 last = failed[-1] if failed else None
                 photo, fetched = self._get(index, selection, last)
+                info = stamp_info(
+                    self.config,
+                    self.magick,
+                    index,
+                    fetched.path,
+                    photo=photo,
+                    description=fetched.description,
+                )
             try:
                 with times.measure(Step.CONVERSION):
-                    self.pipeline.prepare(fetched.path, photo)
+                    self.pipeline.prepare(fetched.path, photo, info)
                 break
             except UpdateError as error:
                 failed.append(photo)

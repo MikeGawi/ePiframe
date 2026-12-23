@@ -16,11 +16,13 @@ from typing import Any
 from flask import Flask, flash, redirect, render_template, request, url_for
 
 from epiframe.core.audit import audit
+from epiframe.photos.info import PhotoInfo, info_file
+from epiframe.photos.stamp import TILE_KEY as INFO_KEY
 from epiframe.service.frame import Frame
 from epiframe.tiles.compose import FrameTiles, TileSource
 from epiframe.tiles.layout import LAYOUT_FILE, read_layout, write_layout
 from epiframe.tiles.model import Edge, Placement, TileSize
-from epiframe.tiles.preview import SAMPLE_WEATHER, preview_png
+from epiframe.tiles.preview import SAMPLE_INFO, SAMPLE_WEATHER, preview_png
 from epiframe.tiles.sources import tile_sources
 from epiframe.tiles.theme import ThemeName
 from epiframe.update.pipeline import clean_file
@@ -99,7 +101,9 @@ def _save(
 def tiles_page() -> Any:
     frame = context().frame
     frame.refresh()
-    sources = tile_sources(frame.config, frame.plugins, SAMPLE_WEATHER)
+    sources = tile_sources(
+        frame.config, frame.plugins, SAMPLE_WEATHER, _info_lines(frame)
+    )
     saved = read_layout(frame.plugins.directory / LAYOUT_FILE)
     if request.method != "POST":
         return _page(frame, sources, saved, None)
@@ -111,6 +115,12 @@ def tiles_page() -> Any:
         _save(frame, {source.key for source in sources}, saved, layout)
         return redirect(url_for("tiles_page"))
     return _page(frame, sources, layout, problems)
+
+
+def _info_lines(frame: Frame) -> list[str]:
+    """The lines of the photo info tile: of the shown photo, else a sample."""
+    info = PhotoInfo.read(info_file(frame.path(PHOTO))) or SAMPLE_INFO
+    return info.tile_lines(frame.config.get("language"))
 
 
 def _page(
@@ -133,6 +143,7 @@ def _page(
         problems=tiles.problems if problems is None else problems,
         preview=base64.b64encode(preview).decode(),
         weather_key=TILE_KEY,
+        info_key=INFO_KEY,
         sizes=TileSize,
         edges=Edge,
         themes=ThemeName,

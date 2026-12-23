@@ -19,7 +19,8 @@ work in short-lived child processes, so a hang or a crash there never takes the 
   picks, fetches and converts the next photo;
 * a **display process** (`python -m epiframe.display.process`) for every change of the display: the photo and
   the status icons;
-* the **background indexing** (`epiframe index`) when a full scan of a source is due.
+* the **background indexing** (`epiframe index`) when a full scan of a source is due, or local photos wait for
+  their details (the time taken, the size, the place: read from the files a chunk at a time).
 
 The service copies their output into its own log (`logs/ePiframe.log`), so one process writes and rotates it.
 Manual commands (`epiframe`, `epiframe test`, `epiframe test-display`, ...) run the same code in the terminal.
@@ -101,7 +102,8 @@ sequenceDiagram
 2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
    show "Busy" while its process runs) and verifies the configuration.
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
-   incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
+   incremental scan of the local folder (only the folders whose time changed are read, the others are only
+   asked for their time), the changes of Google Drive since the last run (Changes API), the
    `source_photos` of the plugins. A full scan that is due is left to the background indexing.
 4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
    one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)).
@@ -113,8 +115,11 @@ sequenceDiagram
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
    (`clean_photo.bmp`; a strip of tiles takes its edge from the photo), then the overlays on a copy of it: the
    plugins' `postprocess_photo`, the tiles ([`tiles/`](../src/epiframe/tiles/)), the weather stamp
-   ([`weather/`](../src/epiframe/weather/)). `prepare --overlays` repeats only this step (a plugin's picture
-   changed). After a failed conversion the
+   ([`weather/`](../src/epiframe/weather/)) and the photo info stamp (date taken, place, caption:
+   [`photos/stamp.py`](../src/epiframe/photos/stamp.py)). The photo info is made before the conversion
+   ([`update/info.py`](../src/epiframe/update/info.py); the place name by Nominatim, kept in the photo index) and kept
+   in `info_photo.json` next to the converted photo. `prepare --overlays` repeats only this step (a plugin's picture
+   changed) and draws the kept photo info, without the network. After a failed conversion the
    next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
    settings: after two such failures the index skips them for 30 days or until their file changes.
 7. The service shows the converted photo through a display process, which also ends the busy and the error
@@ -141,7 +146,8 @@ flowchart LR
 
 Photo changes meanwhile use the photos indexed so far; on the very first start a photo change waits up to
 90 seconds for the first photos. The photo index is SQLite ([`photos/index.py`](../src/epiframe/photos/index.py)):
-both processes write it in short transactions, so neither blocks the other for long.
+both processes write it in short transactions, so neither blocks the other for long. Filters and the sorting use
+the time a photo was taken when it is known, else the time of its file.
 
 ## The display
 
