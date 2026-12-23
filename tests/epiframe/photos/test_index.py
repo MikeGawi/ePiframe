@@ -637,3 +637,18 @@ def test_details_queries_use_their_indexes(index: PhotoIndex) -> None:
         ("Local", 0, 10),
     )
     assert "photos_unchecked" in unchecked
+
+
+def test_has_photos(index: PhotoIndex) -> None:
+    assert index.has_photos("Local")
+    assert not index.has_photos("Drive")
+
+
+def test_keep_folders_inside_a_batch(tmp_path: Path) -> None:
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        index.replace_source("Local", [photo("a/1.jpg", 0), photo("b/2.jpg", 1)])
+
+        with index.batch():
+            index.keep_folders("Local", ["a"], rows=1)
+
+        assert index.count() == 1

@@ -283,6 +283,8 @@ HDMI:
 | Count | 20 ms | |
 | First photo after the service start (local, 300 000 files) | ~10 s | |
 | Full local scan in the background | ~4.5 min | |
+| Incremental local scan, nothing changed (part of every photo change) | 13-19 s (2.0) | |
+| The end of a full local scan (longest write of one transaction) | 22 s (2.0, one transaction) | |
 | Details of the local photos in the background (first time) | - | |
 
 ## 5. Release
