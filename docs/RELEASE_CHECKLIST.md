@@ -266,6 +266,12 @@ HDMI:
       file): the first photo within seconds, "Indexing:" progress in the WebUI status bar, the full scan
       finishes in the background (low priority, the photo changes keep going), a restart in the middle continues
       the scan
+- [ ] The details of the same library after the full scan (`photo details` in the log of the background indexing):
+      the time it takes (written below), the photo changes keep going, a restart in the middle goes on with the
+      photos not read yet; a few HEIC photos (ImageMagick) among them; the sorting by date uses the EXIF time of
+      photos copied without their file times; a frame with an old index (2.5) opens it and is migrated
+- [ ] Google Drive after the update from 2.5: one full listing, then a vertical phone photo (EXIF orientation 6)
+      has a portrait size in the index (`sqlite3 photos.db "SELECT width, height FROM photos WHERE ..."`)
 - [ ] Benchmark on the Zero, numbers written below and compared with the previous release:
       `~/ePiframe/.venv/bin/python ~/ePiframe/scripts/benchmark_photo_index.py --photos 300000`
 
@@ -277,6 +283,7 @@ HDMI:
 | Count | 20 ms | |
 | First photo after the service start (local, 300 000 files) | ~10 s | |
 | Full local scan in the background | ~4.5 min | |
+| Details of the local photos in the background (first time) | - | |
 
 ## 5. Release
 

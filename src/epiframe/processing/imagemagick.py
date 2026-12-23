@@ -417,6 +417,11 @@ class ImageMagick:
         except ValueError:
             raise ImageMagickError(f"Unknown size of {file}: {text!r}") from None
 
+    def ping(self, file: str, pattern: str) -> str:
+        """``pattern`` (``-format``) of the first frame of ``file``, read without
+        decoding it; warnings of damaged metadata are left out."""
+        return self._info(file + FIRST_FRAME, pattern, "-quiet")
+
     def size(self, file: str) -> tuple[int, int]:
         """Width and height (of the first frame)."""
         width, height, _ = self._details(file)
