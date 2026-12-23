@@ -54,7 +54,9 @@ On each:
 - [ ] `install.sh` on a fresh card (`sudo bash install.sh --branch <release commit or branch>` before the tag
       exists): no errors, next steps shown, SPI/I2C enabled, reboot asked when needed
 - [ ] The question about the setup in a browser: *yes* → the WebUI is on, the next steps show the right address, the
-      display shows the welcome screen (after the reboot when one is needed) and a phone reads its QR code; *no* and
+      display shows the welcome screen (after the reboot when one is needed) and a phone reads its QR code; the
+      installer shows the address and a QR code in the terminal that a phone reads too (also with the DEB package),
+      and none in the install log or with the output piped (`| cat`); *no* and
       `--yes` → the WebUI stays off. The same with the DEB package (`apt` asks in the terminal)
 - [ ] The setup in the browser: login, display with the test pattern, photo source, test photo, *Finish*; the home page
       leads to it until then, later it is in the *Settings*; `--update` of an older frame doesn't start it
@@ -206,7 +208,8 @@ HDMI:
       `--uninstall` and a fresh folder) the check page lists the settings, the plugins to install and the users; after
       *Restore* and *Restart now* the plugins, the tiles, the users and Google Drive work; `epiframe restore` with
       `before-restore.zip` takes it back. DEB package: `epiframe backup` in the folder of another user says where in
-      `/tmp` it saved the file
+      `/tmp` it saved the file. `epiframe restore <file> --extract <new folder>` of the encrypted backup asks for the
+      password, writes the files (folder `0700`, files `0600`), restores nothing and refuses a folder with files
 - [ ] WebUI on port 80 by the service (no root)
 - [ ] Diagnostics: `epiframe doctor` on the device shows every check (OK or skipped where it doesn't apply,
       e.g. Power supply OK, Hardware watchdog On, Service watchdog On); the *Diagnostics* page (nothing

@@ -953,6 +953,59 @@ def test_show_next_steps_of_the_web_setup(bash: Bash) -> None:
     assert unknown == "http://<address of the frame>/\n"
 
 
+@pytest.fixture
+def frame_python(tmp_path: Path) -> Path:
+    """An installation folder whose environment is this Python (it has segno)."""
+    venv = tmp_path / "frame" / ".venv" / "bin"
+    venv.mkdir(parents=True)
+    # a script, not a link: a link outside the environment loses its packages
+    python = venv / "python"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
+    return tmp_path / "frame"
+
+
+QR = 'function as_user { "$@"; }; function on_terminal { true; };'
+
+
+def test_qr_code_on_a_terminal(bash: Bash, frame_python: Path) -> None:
+    host = 'function hostname { echo "10.0.0.5"; };'
+
+    steps = bash(
+        f"{QR} {host} INSTALL_DIR={frame_python}; WEB_SETUP=1; show_next_steps"
+    )
+
+    lines = steps.stdout.splitlines()
+    start = lines.index("2. Open http://10.0.0.5/ in a browser and set the frame up")
+    code = lines[
+        start + 1 : lines.index(
+            "   The display shows the address and the code too, when it works already"
+        )
+    ]
+    assert len(code) > 10  # the rows of the code
+    assert all(set(row) <= set("█▀▄ ") for row in code)
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "function on_terminal { false; };",  # a log or a pipe
+        "function hostname { :; };",  # no address
+        "INSTALL_DIR=/nowhere;",  # no environment
+        'QR_SCRIPT="raise SystemExit(3)";',  # can't draw it
+    ],
+)
+def test_no_qr_code(bash: Bash, frame_python: Path, setup: str) -> None:
+    host = 'function hostname { echo "10.0.0.5"; };'
+
+    steps = bash(
+        f'{QR} {host} INSTALL_DIR={frame_python}; {setup} show_qr_code "$(web_address)"'
+    )
+
+    assert steps.returncode == 0
+    assert steps.stdout == ""
+
+
 def test_create_config(bash: Bash, checkout: Path) -> None:
     (checkout / "misc").mkdir()
     default = checkout / "src" / "epiframe" / "config" / "config.default"

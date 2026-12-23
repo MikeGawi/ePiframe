@@ -37,6 +37,7 @@
       * [Check a downloaded package](#check-a-downloaded-package)
       * [New version notice](#new-version-notice)
    * [Backup and restore](#backup-and-restore)
+      * [Move to a fresh installation](#move-to-a-fresh-installation)
    * [Uninstalling](#uninstalling)
    * [Configuration](#configuration)
       * [Display](#display)
@@ -255,8 +256,9 @@ short; the full guide is in [docs/MIGRATION.md](docs/MIGRATION.md):
 ### Setup in the browser
 
 After *yes* to the question of the installer connect the display (and reboot, if the installer enabled SPI/I2C). The
-frame shows the **welcome screen**: the address of the WebUI and its QR code. Open the address, also shown by the
-installer, when the display doesn't work yet. The WebUI leads through:
+frame shows the **welcome screen**: the address of the WebUI and its QR code. The installer shows the address and the
+QR code too (in a terminal), for a display that doesn't work yet: the welcome screen uses the default display
+(Waveshare 7.5" V2) until the display step below sets yours. The WebUI leads through:
 
 1. **Login** - the first [user](#webui-users). Without one anyone in your network can open the WebUI, also this setup.
 2. **Display** - the [display](#display) from the list, how the frame hangs, and the test pattern.
@@ -951,6 +953,7 @@ epiframe backup                        # epiframe-backup-<time>.zip in the curre
 epiframe backup --logins --password    # with the logins, encrypted with a password
 epiframe restore <file> --check        # what it would change
 epiframe restore <file>
+epiframe restore <file> --extract <new folder>   # only unpack it, to look into
 ```
 
 | In the backup | |
@@ -971,7 +974,28 @@ Restoring first checks the file and shows what would change, nothing is changed 
 * Without the logins in the backup the users, the Google Drive key and the logins of the frame stay.
 * [Restart](#service-control) the service to load the plugins and their settings (the WebUI shows a button).
 
-A backup works with both installations (install.sh and the DEB package) and with a newer ePiframe. *Export settings* and *Import settings* on the *Settings* page are only for `config.cfg`.
+An encrypted backup is not a ZIP file with a password: no ZIP tool opens it. `--extract` unpacks any backup (it asks
+for the password) into a new folder, only for its owner (mode `0700`), without restoring anything. The files there
+aren't encrypted: delete the folder when done (`rm -r <folder>`). With the DEB package the files belong to the
+`epiframe` user (read them with `sudo`).
+
+A backup works with both installations (install.sh and the DEB package) and with a newer ePiframe.
+
+### Move to a fresh installation
+
+E.g. to start again from a clean folder, or on a new card (install.sh; for the DEB package the same with its own
+paths):
+
+1. `epiframe backup --logins --password` and copy the file off the frame too.
+2. `sudo ./install.sh --uninstall` in the ePiframe folder, then move the folder aside (`mv ~/ePiframe ~/ePiframe.old`):
+   the photos, the statistics and the logs aren't in a backup.
+3. Download `install.sh` (of the same branch, if you install one with `--branch`) and run it; answer *yes* to the setup
+   in the browser.
+4. In the setup: create the first user (the users of the backup replace it), then *Restore a backup*: the file, its
+   password, check the changes, confirm, *Restart now*. Log in with your old user.
+5. Copy the photos back if they were in the ePiframe folder (`cp -a ~/ePiframe.old/photos/. ~/ePiframe/photos/`); the
+   photo index is made again by itself. Plugins that aren't in the [catalog](#plugins): copy their folders too.
+6. `epiframe doctor`; when all works, delete `~/ePiframe.old` and the backup file (it holds the logins). *Export settings* and *Import settings* on the *Settings* page are only for `config.cfg`.
 
 ## Uninstalling
 

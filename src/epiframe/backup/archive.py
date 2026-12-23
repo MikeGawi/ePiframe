@@ -75,7 +75,8 @@ def _manifest(backup: Backup) -> str:
     return json.dumps(content, indent=2) + "\n"
 
 
-def _files(backup: Backup) -> dict[str, str | bytes | None]:
+def files(backup: Backup) -> dict[str, str | bytes | None]:
+    """The files of the archive of ``backup`` by their names (``None``: not in it)."""
     files: dict[str, str | bytes | None] = {
         MANIFEST: _manifest(backup),
         CONFIG_FILE: backup.config,
@@ -94,7 +95,7 @@ def pack(backup: Backup, password: str = "") -> bytes:
     """The archive of ``backup``, encrypted with ``password`` if there is one."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, content in _files(backup).items():
+        for name, content in files(backup).items():
             if content is not None:
                 archive.writestr(name, content)
     data = buffer.getvalue()

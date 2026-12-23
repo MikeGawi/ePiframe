@@ -176,6 +176,8 @@ def backup(arguments: argparse.Namespace) -> int:
 
 def restore(arguments: argparse.Namespace) -> int:
     console = BackupConsole(load_config())
+    if arguments.extract:
+        return console.extract(arguments.file, arguments.extract)
     return console.restore(arguments.file, arguments.check, arguments.yes)
 
 
@@ -414,6 +416,13 @@ def _backup_parsers(
         "--check", action="store_true", help="only check it, change nothing"
     )
     how.add_argument("--yes", action="store_true", help="restore without asking")
+    how.add_argument(
+        "--extract",
+        type=caller_path,
+        metavar="FOLDER",
+        help="only unpack it into a new FOLDER to look into, e.g. an encrypted one"
+        " (the files aren't encrypted there: delete them afterwards)",
+    )
     restored.set_defaults(handler=restore)
 
 

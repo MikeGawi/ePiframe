@@ -137,3 +137,22 @@ def test_outcome_lines() -> None:
     assert installed == "Plugin one installed"
     assert failed == "Plugin two not installed: no"
     assert packages.startswith("one: needs Python packages, run sudo")
+
+
+@pytest.mark.parametrize("logins", [True, False])
+def test_extract(
+    backups: BackupConsole, terminal: Terminal, tmp_path: Path, logins: bool
+) -> None:
+    file = tmp_path / "my.zip"
+    terminal.passwords = [PASSWORD] * 3  # two for the backup, one for the extract
+    backups.backup(file, logins=logins, encrypt=True)
+    terminal.said.clear()
+
+    assert backups.extract(file, tmp_path / "open") == 0
+
+    assert (tmp_path / "open" / "config.cfg").is_file()
+    assert (tmp_path / "open" / "users.db").is_file() is logins
+    assert terminal.passwords == []
+    assert "  config.cfg" in terminal.said
+    assert f"delete the folder when done (rm -r {tmp_path / 'open'})" in terminal.text
+    assert ("and the logins" in terminal.text) is logins

@@ -902,6 +902,9 @@ function start_web_setup {
 	(( REBOOT_NEEDED )) || step "Starting $SERVICE" systemctl start "$SERVICE"
 }
 
+# prints the QR code of argv[1] with block characters, two rows of it a line
+QR_SCRIPT='import sys, segno; sys.stdout.reconfigure(encoding="utf-8"); segno.make(sys.argv[1], micro=False).terminal(compact=True, border=2)'
+
 function web_address {
 	local address
 	address=$(hostname -I 2> /dev/null | awk '{print $1}')
@@ -910,12 +913,30 @@ function web_address {
 
 # the last step of "Next steps" after offer_web_setup
 function show_web_setup {
+	local address
+	address=$(web_address)
 	if (( REBOOT_NEEDED )); then
-		info "2. After the reboot open $(web_address) in a browser and set the frame up"
+		info "2. After the reboot open $address in a browser and set the frame up"
 	else
-		info "2. Open $(web_address) in a browser and set the frame up"
+		info "2. Open $address in a browser and set the frame up"
 	fi
-	info "   The display shows the address too, when it works already"
+	show_qr_code "$address"
+	info "   The display shows the address and the code too, when it works already"
+}
+
+function on_terminal {
+	[[ -t 1 ]]
+}
+
+# show_qr_code ADDRESS: the address as a QR code for a phone, drawn by segno of the
+# frame's Python environment; only on a terminal (not into a log or a pipe), and
+# nothing when it can't be drawn (the address is written above it anyway)
+function show_qr_code {
+	[[ $1 != *"<"* ]] || return 0 # no address found
+	on_terminal || return 0
+	local python="$INSTALL_DIR/.venv/bin/python"
+	[[ -x $python ]] || return 0
+	as_user "$python" -c "$QR_SCRIPT" "$1" 2> /dev/null || true
 }
 
 function offer_drive_setup {

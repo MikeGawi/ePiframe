@@ -56,7 +56,31 @@ from a web interface, a Telegram bot or a REST API.
 	<img src="docs/assets/frame.webp" alt="ePiframe changing photos on an e-Paper display">
 </p>
 
-### New in 2.4 🎆
+### New in 2.5 🎉
+
+* **[Setup in the browser](INSTALL.md#setup-in-the-browser)** - a new frame shows its address and a QR code on the
+  display (and in the installer); the web interface leads through the display with a test pattern, the photo source and
+  a test photo, or restores a backup.
+* **[Supported displays](docs/DISPLAYS.md)** - one choice in the settings sets the type, driver, colors and size of the
+  display; the diagnostics warn about a wrong one.
+* **[Full backup and restore](INSTALL.md#backup-and-restore)** - one file with the settings, the plugins, the tiles and,
+  when asked, the logins; optionally encrypted with a password; checked before anything changes.
+* **[Users and API keys](INSTALL.md#webui-users)** - a *Users* page in the web interface; API keys are stored hashed,
+  shown once, can be renewed and revoked, with the time of their last use.
+* **[Notifications and webhooks](INSTALL.md#more-notifications)** - offline and back, disk almost full, high
+  temperature, a new version, a daily summary; every notification also to a webhook, optionally signed.
+* **[Safer updates](INSTALL.md#when-an-update-fails)** - checked packages, and a failed update goes back by itself to
+  the version before it, with its settings; [update from the web interface, the Telegram bot or Home
+  Assistant](INSTALL.md#update-from-the-webui-the-bot-or-home-assistant) with the release notes.
+* **[HTTPS](INSTALL.md#https)** - optional, with a self-signed certificate (its fingerprint shown on the frame and in the diagnostics) or your
+  own, and [remote access](INSTALL.md#remote-access) guides.
+
+### Earlier in 2.x
+
+<details>
+<summary>New in 2.4, 2.3, 2.2, 2.1 and 2.0</summary>
+
+#### 2.4
 
 * **[Tiles on the photo](INSTALL.md#tiles)** - plugins and the weather draw tiles in a grid, or a strip along an edge
   with the photo fitted into the rest; *Plugins → Tiles* sets their places with a preview, one look in the colors of
@@ -71,11 +95,6 @@ from a web interface, a Telegram bot or a REST API.
   Assistant (e.g. a doorbell camera snapshot).
 * **For plugin authors** - a drawing kit, schedules, network and login helpers, reported problems and test fixtures,
   see [ePiframe_plugin](https://github.com/MikeGawi/ePiframe_plugin).
-
-### Earlier in 2.x
-
-<details>
-<summary>New in 2.3, 2.2, 2.1 and 2.0</summary>
 
 #### 2.3
 

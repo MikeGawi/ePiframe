@@ -5,6 +5,7 @@ from pathlib import Path
 from epiframe.backup import BackupError
 from epiframe.backup.archive import LARGEST, Backup, unpack
 from epiframe.backup.crypto import PasswordNeeded
+from epiframe.backup.extract import extract
 from epiframe.backup.make import collect, file_name, save
 from epiframe.backup.restore import Outcome, Plan, Target, check, restore, summary
 from epiframe.config import paths
@@ -21,6 +22,10 @@ LOGINS_NOTE = (
     "It also holds the logins (WebUI users, Google Drive key, logins of plugins)."
 )
 LOST_NOTE = "Without the password the backup can't be restored: don't lose it."
+EXTRACTED_NOTE = (
+    "The files aren't encrypted and hold the tokens and passwords of the settings{}:"
+    " delete the folder when done (rm -r {})."
+)
 
 
 def outcome_lines(outcome: Outcome) -> list[str]:
@@ -108,6 +113,17 @@ class BackupConsole:
             self.say(line)
         self.say(f"Restored. What was there before is in {outcome.saved}.")
         self.say("Restart the service: sudo systemctl restart ePiframe")
+        return 0
+
+    def extract(self, file: Path, folder: Path) -> int:
+        """Unpack the backup into ``folder``, nothing restored."""
+        backup = self._read(file)
+        names = extract(backup, folder)
+        self.say(f"Backup of {backup.created}, ePiframe {backup.version}, in {folder}:")
+        for name in names:
+            self.say(f"  {name}")
+        logins = " and the logins" if backup.logins else ""
+        self.say(EXTRACTED_NOTE.format(logins, folder))
         return 0
 
     def _show(self, plan: Plan) -> None:
