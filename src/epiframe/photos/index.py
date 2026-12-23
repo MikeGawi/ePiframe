@@ -11,6 +11,14 @@ The ``state`` table remembers the last shown photo, so the next run continues
 after it (sequential mode) or doesn't repeat it (random mode). In random mode
 every photo is shown once before the cycle starts again (the ``shown`` flag).
 
+Besides the time of its file (``created``, a new time = a changed file) a photo
+has its details (:class:`~epiframe.photos.model.Details`): the time it was taken,
+its upright size and its place, ``checked`` once they are known. Filters and the
+sorting use ``date``: the time taken when it is known, else the time of the file.
+Local photos are added unchecked and read by the background indexing
+(:meth:`PhotoIndex.unchecked`, :meth:`PhotoIndex.set_details`); a changed file is
+unchecked again.
+
 The ``broken`` table counts the failed conversions of a photo, so a damaged file is
 not tried in every cycle (:meth:`PhotoIndex.converted`, :meth:`PhotoIndex.is_broken`).
 
@@ -33,30 +41,46 @@ from datetime import datetime, timedelta
 from types import TracebackType
 from typing import Self
 
-from epiframe.photos.model import Photo
+from epiframe.photos.model import Details, Photo
 from epiframe.photos.selection import Selection, Sorting
 
-# 2: index of the shown flag, 3: the listing table, 4: the broken photos
-SCHEMA_VERSION = 4
+# 2: index of the shown flag, 3: the listing table, 4: the broken photos,
+# 5: the details of the photos and their date
+SCHEMA_VERSION = 5
 # a photo is broken after so many failed conversions; it gets another chance when
 # its file (time) changes, or so many days after the last failure
 BROKEN_AFTER = 2
 BROKEN_DAYS = 30
 BUSY_TIMEOUT = 60  # seconds to wait for a write of the other process
+# rowids of one transaction of keep_folders (the end of a full local scan)
+SWEEP_ROWS = 5000
 # RETURNING (3.35) and UPDATE ... FROM (3.33); Raspberry Pi OS Bookworm has 3.40
 MINIMAL_SQLITE_VERSION = (3, 35, 0)
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
-SCHEMA = """
+# the details of a photo, as columns of the photos and the listing
+DETAIL_COLUMNS = {
+    "taken": "TEXT",
+    "width": "INTEGER",
+    "height": "INTEGER",
+    "latitude": "REAL",
+    "longitude": "REAL",
+    "checked": "INTEGER NOT NULL DEFAULT 0",
+}
+DETAILS = ", ".join(DETAIL_COLUMNS)
+DATE_COLUMN = "date TEXT GENERATED ALWAYS AS (coalesce(taken, created)) VIRTUAL"
+_DEFINITIONS = ",\n    ".join(f"{name} {kind}" for name, kind in DETAIL_COLUMNS.items())
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS photos (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
     created TEXT NOT NULL,
     shown INTEGER NOT NULL DEFAULT 0,
+    {_DEFINITIONS},
+    {DATE_COLUMN},
     PRIMARY KEY (source, id)
 );
-CREATE INDEX IF NOT EXISTS photos_created ON photos (created);
-CREATE INDEX IF NOT EXISTS photos_shown ON photos (shown);
 CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -65,6 +89,7 @@ CREATE TABLE IF NOT EXISTS listing (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
     created TEXT NOT NULL,
+    {_DEFINITIONS},
     PRIMARY KEY (source, id)
 );
 CREATE TABLE IF NOT EXISTS source_state (
@@ -82,6 +107,13 @@ CREATE TABLE IF NOT EXISTS broken (
     PRIMARY KEY (source, id)
 );
 """
+# after the columns of an older index were added; the unchecked photos of a
+# source are found in their own small index
+INDEXES = """
+CREATE INDEX IF NOT EXISTS photos_date ON photos (date);
+CREATE INDEX IF NOT EXISTS photos_shown ON photos (shown);
+CREATE INDEX IF NOT EXISTS photos_unchecked ON photos (source) WHERE checked = 0;
+"""
 
 # one more failure; from 1 again when the file has changed since the last one
 FAILURE = """
@@ -92,37 +124,60 @@ INSERT INTO broken (source, id, created, failures, failed) VALUES (?, ?, ?, 1, ?
 """
 
 # photos of the source being synchronized, in found order
-INCOMING = """
+INCOMING = f"""
 CREATE TEMP TABLE IF NOT EXISTS incoming (
     id TEXT NOT NULL UNIQUE,
-    created TEXT NOT NULL
+    created TEXT NOT NULL,
+    {_DEFINITIONS}
 )
 """
+ROW_MARKS = ", ".join("?" * (2 + len(DETAIL_COLUMNS)))  # id, created, details
 
+# a changed file takes the new details (none: unchecked again); details given
+# with the photo (by Drive or a plugin) replace other ones of the same file, e.g.
+# filled in by Drive later; a photo given without details keeps the read ones
+CHANGED = (
+    "{photos}created != {new}created OR ({new}checked AND ({photos}checked = 0 OR "
+    + " OR ".join(
+        f"{{photos}}{name} IS NOT {{new}}{name}"
+        for name in DETAIL_COLUMNS
+        if name != "checked"
+    )
+    + "))"
+)
 UPSERT = (
-    "INSERT INTO photos (source, id, created) VALUES (?, ?, ?)"
-    " ON CONFLICT (source, id) DO UPDATE SET created = excluded.created"
-    " WHERE created != excluded.created"
+    f"INSERT INTO photos (source, id, created, {DETAILS}) VALUES (?, {ROW_MARKS})"
+    " ON CONFLICT (source, id) DO UPDATE SET created = excluded.created, "
+    + ", ".join(f"{name} = excluded.{name}" for name in DETAIL_COLUMNS)
+    + " WHERE "
+    + CHANGED.format(photos="", new="excluded.")
+)
+SET_DETAILS = (
+    "UPDATE photos SET "
+    + ", ".join(f"{name} = ?" for name in DETAIL_COLUMNS)
+    + " WHERE source = ? AND id = ? AND created = ?"
 )
 
 # candidates: the selected photos with their order key (rowid); a limit is
 # applied in the natural order, before sorting (1.x behaviour). Only the needed
-# conditions are added, so the date filter can use the "created" index.
-SELECT_CANDIDATES = "SELECT rowid AS position, source, id, created, shown FROM photos"
-AFTER = "created > :after"
-BEFORE = "created < :before"
+# conditions are added, so the date filter can use the "date" index.
+SELECT_CANDIDATES = (
+    "SELECT rowid AS position, source, id, created, date, shown FROM photos"
+)
+AFTER = "date > :after"
+BEFORE = "date < :before"
 LIMIT = " ORDER BY rowid LIMIT :limit"
 
 # order of each sorting and the matching "comes after" condition (row values)
 ORDER = {
     Sorting.NONE: ("position", "position > :last_position"),
     Sorting.ASC: (
-        "created, position",
-        "(created, position) > (:last_created, :last_position)",
+        "date, position",
+        "(date, position) > (:last_date, :last_position)",
     ),
     Sorting.DESC: (
-        "created DESC, position DESC",
-        "(created, position) < (:last_created, :last_position)",
+        "date DESC, position DESC",
+        "(date, position) < (:last_date, :last_position)",
     ),
 }
 
@@ -146,9 +201,40 @@ def _format(value: datetime | None) -> str | None:
     return value.strftime(TIME_FORMAT) if value else None
 
 
+def _parse(value: str) -> datetime:
+    return datetime.strptime(value, TIME_FORMAT)
+
+
 def _photo(row: tuple[str, str, str]) -> Photo:
     source, photo_id, created = row
-    return Photo(photo_id, source, datetime.strptime(created, TIME_FORMAT))
+    return Photo(photo_id, source, _parse(created))
+
+
+def _date(photo: Photo) -> str | None:
+    """The ``date`` of ``photo``: the time taken when it is known."""
+    taken = photo.details.taken if photo.details else None
+    return _format(taken or photo.created)
+
+
+def _detail_values(details: Details | None) -> tuple[object, ...]:
+    """The detail columns (``checked`` last) of ``details``."""
+    if details is None:
+        return (None,) * (len(DETAIL_COLUMNS) - 1) + (0,)
+    return (
+        _format(details.taken),
+        details.width,
+        details.height,
+        details.latitude,
+        details.longitude,
+        1,
+    )
+
+
+def _details(
+    row: tuple[str | None, int | None, int | None, float | None, float | None],
+) -> Details:
+    taken, width, height, latitude, longitude = row
+    return Details(_parse(taken) if taken else None, width, height, latitude, longitude)
 
 
 def _unshown(selection: Selection) -> str:
@@ -176,11 +262,16 @@ def _prefix_end(prefix: str) -> str:
     return prefix[:-1] + chr(ord(prefix[-1]) + 1)
 
 
-def _rows(source: str, photos: Iterable[Photo]) -> Iterator[tuple[str, str | None]]:
+def _row(photo: Photo) -> tuple[object, ...]:
+    """Id, created and the detail columns of ``photo``."""
+    return photo.id, _format(photo.created), *_detail_values(photo.details)
+
+
+def _rows(source: str, photos: Iterable[Photo]) -> Iterator[tuple[object, ...]]:
     for photo in photos:
         if photo.source != source:
             raise ValueError(f"Photo {photo.id!r} is not from source {source!r}!")
-        yield photo.id, _format(photo.created)
+        yield _row(photo)
 
 
 class PhotoIndex:
@@ -197,8 +288,29 @@ class PhotoIndex:
         # setting it writes the file even when it is the same (the SD card: the
         # service opens the index every minute)
         (version,) = self._connection.execute("PRAGMA user_version").fetchone()
+        if version < SCHEMA_VERSION:
+            self._migrate()
+        self._connection.executescript(INDEXES)
         if version != SCHEMA_VERSION:
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def _migrate(self) -> None:
+        """Add the columns an older index lacks (each one checked: an older
+        ePiframe may have used the index after a newer one, e.g. after a failed
+        update was rolled back) and drop what isn't used anymore."""
+        details = [f"{name} {kind}" for name, kind in DETAIL_COLUMNS.items()]
+        with self._connection:
+            self._add_columns("photos", [*details, DATE_COLUMN])
+            self._add_columns("listing", details)
+            self._connection.execute("DROP INDEX IF EXISTS photos_created")
+
+    def _add_columns(self, table: str, definitions: list[str]) -> None:
+        """Add the columns of ``definitions`` that ``table`` lacks."""
+        rows = self._connection.execute(f"PRAGMA table_xinfo({table})")
+        columns = {row[1] for row in rows}
+        for definition in definitions:
+            if definition.split()[0] not in columns:
+                self._connection.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
 
     def close(self) -> None:
         self._connection.close()
@@ -244,7 +356,8 @@ class PhotoIndex:
             self._connection.execute(INCOMING)
             self._connection.execute("DELETE FROM incoming")
             self._connection.executemany(
-                "INSERT OR REPLACE INTO incoming (id, created) VALUES (?, ?)",
+                f"INSERT OR REPLACE INTO incoming (id, created, {DETAILS})"
+                f" VALUES ({ROW_MARKS})",
                 _rows(source, photos),
             )
             self._replace_from_incoming(source)
@@ -257,12 +370,15 @@ class PhotoIndex:
         for statement in (
             "DELETE FROM photos WHERE source = :source"
             " AND id NOT IN (SELECT id FROM incoming)",
-            "UPDATE photos SET created = incoming.created FROM incoming"
-            " WHERE photos.source = :source AND photos.id = incoming.id"
-            " AND photos.created != incoming.created",
-            "INSERT INTO photos (source, id, created)"
-            " SELECT :source, id, created FROM incoming WHERE true ORDER BY rowid"
-            " ON CONFLICT (source, id) DO NOTHING",
+            "UPDATE photos SET created = incoming.created, "
+            + ", ".join(f"{name} = incoming.{name}" for name in DETAIL_COLUMNS)
+            + " FROM incoming WHERE photos.source = :source"
+            " AND photos.id = incoming.id AND ("
+            + CHANGED.format(photos="photos.", new="incoming.")
+            + ")",
+            f"INSERT INTO photos (source, id, created, {DETAILS})"
+            f" SELECT :source, id, created, {DETAILS} FROM incoming"
+            " WHERE true ORDER BY rowid ON CONFLICT (source, id) DO NOTHING",
         ):
             self._connection.execute(statement, {"source": source})
 
@@ -273,7 +389,8 @@ class PhotoIndex:
         :meth:`apply_listing`)."""
         with self._write():
             self._connection.executemany(
-                "INSERT OR REPLACE INTO listing (source, id, created) VALUES (?, ?, ?)",
+                f"INSERT OR REPLACE INTO listing (source, id, created, {DETAILS})"
+                f" VALUES (?, {ROW_MARKS})",
                 ((source, *row) for row in _rows(source, photos)),
             )
 
@@ -288,7 +405,8 @@ class PhotoIndex:
             self._connection.execute(INCOMING)
             self._connection.execute("DELETE FROM incoming")
             self._connection.execute(
-                "INSERT INTO incoming (id, created) SELECT id, created FROM listing"
+                f"INSERT INTO incoming (id, created, {DETAILS})"
+                f" SELECT id, created, {DETAILS} FROM listing"
                 " WHERE source = ? ORDER BY rowid",
                 (source,),
             )
@@ -301,8 +419,7 @@ class PhotoIndex:
         """Add new photos (appended) and update the time of known ones."""
         with self._write():
             self._connection.executemany(
-                UPSERT,
-                ((photo.source, photo.id, _format(photo.created)) for photo in photos),
+                UPSERT, ((photo.source, *_row(photo)) for photo in photos)
             )
 
     def remove_photos(self, source: str, ids: Iterable[str]) -> None:
@@ -326,27 +443,38 @@ class PhotoIndex:
         )
         return {photo_id for (photo_id,) in rows}
 
-    def keep_folders(self, source: str, folders: Iterable[str]) -> None:
+    def keep_folders(
+        self, source: str, folders: Iterable[str], rows: int = SWEEP_ROWS
+    ) -> None:
         """Remove the photos of ``source`` (ids are paths) that are not directly
         in one of ``folders``.
 
         The folder of an id is cut in SQL: ``rtrim(id, <id without "/">)``
-        strips the characters after the last ``/``.
+        strips the characters after the last ``/``. It reads every photo, so it
+        goes through ``rows`` rowids per transaction: the other process can
+        write in between (it would wait for one long transaction).
         """
-        with self._write():
-            self._connection.execute(
-                "CREATE TEMP TABLE IF NOT EXISTS kept (folder TEXT PRIMARY KEY)"
-            )
+        self._connection.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS kept (folder TEXT PRIMARY KEY)"
+        )
+        with self._write():  # the temporary database: no lock of the index
             self._connection.execute("DELETE FROM kept")
             self._connection.executemany(
                 "INSERT OR IGNORE INTO kept (folder) VALUES (?)",
                 ((folder.rstrip("/") + "/",) for folder in folders),
             )
-            self._connection.execute(
-                "DELETE FROM photos WHERE source = ?"
-                " AND rtrim(id, replace(id, '/', '')) NOT IN (SELECT folder FROM kept)",
-                (source,),
-            )
+        low, high = self._connection.execute(
+            "SELECT (SELECT min(rowid) FROM photos), (SELECT max(rowid) FROM photos)"
+        ).fetchone()
+        for start in range(low or 0, (high or -1) + 1, rows):
+            with self._write():
+                self._connection.execute(
+                    "DELETE FROM photos WHERE rowid BETWEEN ? AND ? AND source = ?"
+                    " AND rtrim(id, replace(id, '/', '')) NOT IN"
+                    " (SELECT folder FROM kept)",
+                    (start, start + rows - 1, source),
+                )
+        with self._write():
             self._connection.execute("DELETE FROM kept")
 
     def source_state(self, source: str) -> dict[str, str]:
@@ -382,6 +510,66 @@ class PhotoIndex:
                     f"DELETE FROM {table} WHERE source NOT IN ({marks})",
                     tuple(sources),
                 )
+
+    # ------------------------------------------------------------------ details
+
+    def unchecked(
+        self, source: str, after: int = 0, limit: int = 100
+    ) -> list[tuple[int, Photo]]:
+        """Up to ``limit`` photos of ``source`` without details, after the place
+        (rowid) ``after``, with their places, in found order."""
+        rows = self._connection.execute(
+            "SELECT rowid, source, id, created FROM photos"
+            " WHERE source = ? AND checked = 0 AND rowid > ? ORDER BY rowid LIMIT ?",
+            (source, after, limit),
+        )
+        return [(int(position), _photo(row)) for position, *row in rows]
+
+    def has_unchecked(self, source: str) -> bool:
+        (found,) = self._connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM photos WHERE source = ? AND checked = 0)",
+            (source,),
+        ).fetchone()
+        return bool(found)
+
+    def count_unchecked(self, source: str) -> int:
+        (count,) = self._connection.execute(
+            "SELECT COUNT(*) FROM photos WHERE source = ? AND checked = 0", (source,)
+        ).fetchone()
+        return int(count)
+
+    def set_details(self, photos: Iterable[Photo]) -> None:
+        """Store the details of ``photos`` (``None``: nothing found, checked all
+        the same); a photo whose file changed in the meantime stays unchecked."""
+        with self._write():
+            self._connection.executemany(
+                SET_DETAILS,
+                (
+                    (
+                        *_detail_values(photo.details or Details()),
+                        photo.source,
+                        photo.id,
+                        _format(photo.created),
+                    )
+                    for photo in photos
+                ),
+            )
+
+    def details(self, photo: Photo) -> Details | None:
+        """The details of ``photo`` (``None``: not known yet or not indexed)."""
+        row = self._connection.execute(
+            "SELECT taken, width, height, latitude, longitude FROM photos"
+            " WHERE source = ? AND id = ? AND checked = 1",
+            (photo.source, photo.id),
+        ).fetchone()
+        return _details(row) if row else None
+
+    def has_photos(self, source: str) -> bool:
+        """Whether ``source`` has a photo (cheap: :meth:`count_source` reads all)."""
+        (found,) = self._connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM photos WHERE source = ?)", (source,)
+        ).fetchone()
+        return bool(found)
 
     def count_source(self, source: str) -> int:
         (count,) = self._connection.execute(
@@ -455,14 +643,15 @@ class PhotoIndex:
         """Order key of ``photo`` (or of the last shown photo)."""
         if photo is not None:
             row = self._connection.execute(
-                "SELECT created, rowid FROM photos WHERE source = ? AND id = ?",
+                "SELECT date, rowid FROM photos WHERE source = ? AND id = ?",
                 (photo.source, photo.id),
             ).fetchone()
-            created, position = row or (_format(photo.created), None)
+            date, position = row or (_date(photo), None)
         else:
-            created = self._state("last_created")
+            # an index of an older version remembered the time of the file
+            date = self._state("last_date") or self._state("last_created")
             position = self._state("last_position")
-        return {"last_created": created, "last_position": position}
+        return {"last_date": date, "last_position": position}
 
     def random_photo(
         self, selection: Selection, exclude: Photo | None = None
@@ -566,14 +755,19 @@ class PhotoIndex:
                 )
             row = self._connection.execute(
                 "UPDATE photos SET shown = 1 WHERE source = ? AND id = ?"
-                " RETURNING created, rowid",
+                " RETURNING created, date, rowid",
                 (photo.source, photo.id),
             ).fetchone()
-            created, position = row or (_format(photo.created), None)
+            created, date, position = row or (
+                _format(photo.created),
+                _date(photo),
+                None,
+            )
             self._set_state(
                 last_source=photo.source,
                 last_id=photo.id,
                 last_created=created,
+                last_date=date,
                 last_position=str(position) if position is not None else None,
             )
 
