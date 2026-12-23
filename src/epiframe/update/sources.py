@@ -12,6 +12,13 @@ The background indexing also reads the details of the local photos (the time
 taken, the size, the place; :mod:`epiframe.photos.details`) after the scans, a
 chunk at a time, so a stopped run goes on where it was. It is not done while the
 local folder is unavailable (every photo would be checked without details).
+
+A plugin source that fails (or lists no photos while the index has some) keeps
+its photos in the index: the error is logged and shown as the plugin's problem
+(diagnostics, Home Assistant, Telegram), the other sources go on. A plugin with
+``source_changes`` is synchronized like Google Drive
+(:mod:`epiframe.sources.plugin`): its whole listing is left to the background
+indexing.
 """
 
 import os
@@ -31,8 +38,9 @@ from epiframe.core.media_types import EXTENSIONS
 from epiframe.photos.details import read_details
 from epiframe.photos.index import PhotoIndex
 from epiframe.photos.model import Photo
-from epiframe.plugins.base import Plugin
+from epiframe.plugins.base import PLUGIN_PREFIX, Plugin
 from epiframe.plugins.manager import PluginManager
+from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.sources.drive import DRIVE_SOURCE, DriveClient, DriveSource, folder_ids
 from epiframe.sources.local import (
@@ -43,6 +51,7 @@ from epiframe.sources.local import (
     SETTINGS_KEY,
     LocalSource,
 )
+from epiframe.sources.plugin import PluginSource, SourceUnavailable
 from epiframe.update import UpdateError
 
 NO_SOURCES = "No photo sources picked! Check the configuration!"
@@ -131,7 +140,7 @@ class Sources:
             self._sync_drive(index, full_scans)
             sources.append(DRIVE_SOURCE)
         for plugin in self.plugins.sources():
-            self._sync_plugin(index, plugin)
+            self._sync_plugin(index, plugin, full_scans)
             sources.append(plugin.source)
         index.keep_sources(sources)
 
@@ -191,16 +200,33 @@ class Sources:
         scan = "full listing" if result.full else f"{result.changes} changes"
         log.info(f"Success! {result.photos} photos ({scan})")
 
-    @staticmethod
-    def _sync_plugin(index: PhotoIndex, plugin: Plugin) -> None:
+    def _sync_plugin(self, index: PhotoIndex, plugin: Plugin, full_scans: bool) -> None:
         log.info(f"Getting data from plugin '{plugin.name}' source...")
         try:
-            index.replace_source(plugin.source, plugin.source_photos())
+            if plugin.implements("source_changes"):
+                self._sync_changes(index, plugin, full_scans)
+            else:
+                _replace_photos(index, plugin)
         except Exception as error:
-            raise UpdateError(
-                f"Error getting data from plugin '{plugin.name}' source: {error!r}"
-            ) from error
-        log.info("Success!")
+            # e.g. its server can't be reached: the photos found before stay
+            _plugin_failed(
+                plugin,
+                f"Error getting data from plugin '{plugin.name}' source: {error!r}",
+            )
+            return
+        ProblemStore().succeeded(plugin, by_core=True)
+
+    def _sync_changes(
+        self, index: PhotoIndex, plugin: Plugin, full_scans: bool
+    ) -> None:
+        result = PluginSource(plugin).sync(index, full_scans=full_scans)
+        if result.deferred:
+            self._deferred(
+                f"plugin '{plugin.name}' source: its full listing", result.photos
+            )
+            return
+        scan = "full listing" if result.full else f"{result.changes} changes"
+        log.info(f"Success! {result.photos} photos ({scan})")
 
     # ------------------------------------------------------- background indexing
 
@@ -213,7 +239,21 @@ class Sources:
             (DRIVE_SOURCE, self.use_drive, self._drive_pending),
             (DETAILS, self.use_local, self._details_pending),
         )
-        return [name for name, used, due in checks if used and due(index, now)]
+        pending = [name for name, used, due in checks if used and due(index, now)]
+        return pending + self._plugins_pending(index, now)
+
+    def _plugins_pending(self, index: PhotoIndex, now: datetime) -> list[str]:
+        return [
+            plugin.source
+            for plugin in self._listed_plugins()
+            if PluginSource(plugin).full_scan_pending(
+                index.source_state(plugin.source), now
+            )
+        ]
+
+    def _listed_plugins(self) -> list[Plugin]:
+        """The plugin sources with ``source_changes`` (listed in the background)."""
+        return [p for p in self.plugins.sources() if p.implements("source_changes")]
 
     def _details_pending(self, index: PhotoIndex, now: datetime) -> bool:
         return index.has_unchecked(LOCAL_SOURCE) and not self.local().empty()
@@ -233,17 +273,36 @@ class Sources:
         the local photos; raise ``UpdateError``.
 
         An unavailable local folder doesn't stop the Google Drive listing; it is
-        raised after it (the service retries the indexing later).
+        raised after it (the service retries the indexing later). A failed plugin
+        listing doesn't stop the others nor the details; it is raised at the end.
         """
         pending = self.pending(index)
         if not pending:
             log.info("The photo index is up to date")
-        unavailable = self._index_local(index) if LOCAL_SOURCE in pending else None
-        if DRIVE_SOURCE in pending:
-            self._index_drive(index)
+        unavailable, failed = self._index_sources(index, pending)
         if unavailable:
             raise UpdateError(unavailable)
         self._index_details(index)
+        if failed:
+            raise UpdateError("; ".join(failed))
+
+    def _index_sources(
+        self, index: PhotoIndex, pending: list[str]
+    ) -> tuple[str | None, list[str]]:
+        """The due full scans: the error of an unavailable local folder and the
+        problems of the failed plugin listings."""
+        unavailable = self._index_local(index) if LOCAL_SOURCE in pending else None
+        if DRIVE_SOURCE in pending:
+            self._index_drive(index)
+        return unavailable, self._index_plugins(index, pending)
+
+    def _index_plugins(self, index: PhotoIndex, pending: list[str]) -> list[str]:
+        """The due whole listings of the plugins; the problems of failed ones."""
+        return [
+            problem
+            for plugin in self._listed_plugins()
+            if plugin.source in pending and (problem := _index_plugin(index, plugin))
+        ]
 
     def _index_local(self, index: PhotoIndex) -> str | None:
         """The full scan of the local folder; the error of an unavailable one."""
@@ -296,6 +355,41 @@ class Sources:
         )
 
 
+def _replace_photos(index: PhotoIndex, plugin: Plugin) -> None:
+    """The whole listing of a plugin with ``source_photos``."""
+    photos = list(plugin.source_photos())
+    if not photos and index.has_photos(plugin.source):
+        raise SourceUnavailable(
+            f"listed no photos: its {index.count_source(plugin.source)} photos"
+            " are kept in the index"
+        )
+    index.replace_source(plugin.source, photos)
+    log.info("Success!")
+
+
+def _plugin_failed(plugin: Plugin, problem: str) -> None:
+    log.error(problem)
+    ProblemStore().report(plugin, problem, by_core=True)
+
+
+def _index_plugin(index: PhotoIndex, plugin: Plugin) -> str | None:
+    """The whole listing of a plugin source; its problem, if it failed."""
+    log.info(f"Full listing of plugin '{plugin.name}' source...")
+
+    def progress(listed: int) -> None:
+        log.info(f"Plugin '{plugin.name}' source: {listed} photos listed")
+
+    try:
+        result = PluginSource(plugin).sync(index, progress=progress)
+    except Exception as error:
+        problem = f"Error listing plugin '{plugin.name}' source: {error!r}"
+        _plugin_failed(plugin, problem)
+        return problem
+    ProblemStore().succeeded(plugin, by_core=True)
+    log.info(f"Success! {result.photos} photos")
+    return None
+
+
 def run_indexing(config: ValueSource, plugins: PluginManager) -> None:
     """``epiframe index``: do the due full scans unless another process does."""
     with try_lock(index_lock_file(config)) as free:
@@ -308,7 +402,8 @@ def run_indexing(config: ValueSource, plugins: PluginManager) -> None:
 
 
 # progress of the background indexing, read without PhotoIndex (which writes the
-# schema when it opens the database): a running local full scan, a Drive listing
+# schema when it opens the database): a running local full scan, a Drive listing,
+# the listings of the plugins
 PROGRESS_QUERY = (
     "SELECT"
     " (SELECT count(*) FROM source_state WHERE source = :local AND key = :pass),"
@@ -318,8 +413,10 @@ PROGRESS_QUERY = (
     "  AND EXISTS (SELECT 1 FROM source_state AS done JOIN source_state AS pass"
     "   ON pass.source = done.source AND pass.key = :pass AND pass.value = done.value"
     "   WHERE done.source = :local AND done.key = :settings)),"
-    " (SELECT count(*) FROM listing WHERE source = :drive)"
+    " (SELECT count(*) FROM listing WHERE source = :drive),"
+    " (SELECT count(*) FROM listing WHERE source LIKE :plugins)"
 )
+Progress = tuple[int, int, int, int, int]
 
 
 def indexing_text(database: str) -> str:
@@ -329,15 +426,16 @@ def indexing_text(database: str) -> str:
     return _progress_text(*progress) if progress else ""
 
 
-def _read_progress(database: str) -> tuple[int, int, int, int] | None:
+def _read_progress(database: str) -> Progress | None:
     """A running local full scan, its seen and known folders, the photos of a
-    Drive listing; ``None`` without a (readable) index."""
+    Drive listing and of the plugins' listings; ``None`` without a (readable)
+    index."""
     if not Path(database).is_file():
         return None
     try:
         uri = f"{Path(database).absolute().as_uri()}?mode=ro"
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as connection:
-            row: tuple[int, int, int, int] = connection.execute(
+            row: Progress = connection.execute(
                 PROGRESS_QUERY,
                 {
                     "local": LOCAL_SOURCE,
@@ -346,6 +444,7 @@ def _read_progress(database: str) -> tuple[int, int, int, int] | None:
                     "seen": SEEN_KEY + "%",
                     "folder": FOLDER_KEY + "%",
                     "drive": DRIVE_SOURCE,
+                    "plugins": PLUGIN_PREFIX + "%",
                 },
             ).fetchone()
     except sqlite3.Error:  # e.g. an index of an older version, being written
@@ -353,14 +452,18 @@ def _read_progress(database: str) -> tuple[int, int, int, int] | None:
     return row
 
 
-def _progress_text(running: int, seen: int, folders: int, listed: int) -> str:
-    parts = []
-    if running:
-        estimate = f" of about {folders}" if folders and folders >= seen else ""
-        parts.append(f"Local: {seen}{estimate} folders")
-    if listed:
-        parts.append(f"Drive: {listed} photos listed")
+def _progress_text(
+    running: int, seen: int, folders: int, listed: int, plugins: int
+) -> str:
+    parts = [_local_text(seen, folders)] if running else []
+    listings = (("Drive", listed), ("Plugins", plugins))
+    parts += [f"{name}: {count} photos listed" for name, count in listings if count]
     return ", ".join(parts)
+
+
+def _local_text(seen: int, folders: int) -> str:
+    estimate = f" of about {folders}" if folders and folders >= seen else ""
+    return f"Local: {seen}{estimate} folders"
 
 
 def _local_progress(done: int, total: int | None) -> None:

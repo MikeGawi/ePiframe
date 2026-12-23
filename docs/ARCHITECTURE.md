@@ -85,7 +85,7 @@ sequenceDiagram
     S->>D: busy icon (partial refresh)
     S->>U: start, time limit = slide interval
     U->>U: PID file, verify the configuration
-    U->>Src: incremental scan / Drive changes / plugin source_photos
+    U->>Src: incremental scan / Drive changes / plugin source_photos or source_changes
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
@@ -104,7 +104,9 @@ sequenceDiagram
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
    incremental scan of the local folder (only the folders whose time changed are read, the others are only
    asked for their time), the changes of Google Drive since the last run (Changes API), the
-   `source_photos` of the plugins. A full scan that is due is left to the background indexing.
+   `source_photos` of the plugins (or their `source_changes` since the stored token). A full scan (a whole listing)
+   that is due is left to the background indexing. A plugin source that fails, or lists nothing while the index has
+   its photos, keeps them: the error is the plugin's problem, the other sources go on.
 4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
    one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)).
 5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
@@ -209,7 +211,8 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | Hook | Called by | When |
 |---|---|---|
 | `settings` | every process | when the plugins are loaded |
-| `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index |
+| `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index (an exception or an empty list while the index has its photos keeps them) |
+| `source_changes` | photo update, background indexing | instead of `source_photos` for a big library ([`sources/plugin.py`](../src/epiframe/sources/plugin.py)): the changes since the stored token at every photo change; the whole listing (`token=None`, in pages, resumable) in the background indexing when there is no token, the plugin's `config.cfg` changed, it raised `ListAgain` or a week passed |
 | `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
