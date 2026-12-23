@@ -69,6 +69,20 @@ def test_variants_of_a_driver(config: ConfigManager) -> None:
         assert model.color is color
 
 
+@pytest.mark.parametrize(
+    ("key", "tested"),
+    [
+        ("epd7in5_V2/800x480/BW", True),
+        ("epd7in3f/800x480/7 colors", True),
+        ("epd7in3e/800x480/7 colors", False),
+    ],
+)
+def test_tested_on_a_real_panel(key: str, *, tested: bool) -> None:
+    model = models.find(key)
+    assert model is not None
+    assert model.tested is tested
+
+
 def test_turned_size(config: ConfigManager) -> None:
     config.set("image_width", "480")
     config.set("image_height", "800")

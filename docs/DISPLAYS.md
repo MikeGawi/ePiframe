@@ -75,7 +75,7 @@ tables: `epaper_type` (the maker), `display` (the driver), `epaper_color`,
 | 5.83" (B) V2 | `epd5in83b_V2` | BW+Red | 648x480 |  |  |  |  |
 | 5.83" (C) | `epd5in83bc` | BW+Yellow | 600x448 |  |  |  |  |
 | 7.3" (E) | `epd7in3e` | 7 colors | 800x480 |  |  |  |  |
-| 7.3" (F) | `epd7in3f` | 7 colors | 800x480 |  |  |  |  |
+| 7.3" (F) | `epd7in3f` | 7 colors | 800x480 |  |  |  | yes |
 | 7.3" (G) | `epd7in3g` | 4 colors | 800x480 |  |  |  |  |
 | 7.5" | `epd7in5` | BW | 640x384 |  |  |  |  |
 | 7.5" V2 | `epd7in5_V2` | BW | 800x480 | yes | yes | yes | yes |
