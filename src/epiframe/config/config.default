@@ -544,6 +544,44 @@ font_color=white
 # Default: 0 (only with the photo change)
 weather_refresh=0
 
+[Photo info]
+
+# Show the information of the photo on it: when and where it was taken, its caption.
+# Default: 0 (off)
+show_photo_info=0
+
+# The date the photo was taken (from its EXIF data; nothing when it is unknown).
+# Default: 1 (on)
+info_date=1
+
+# The place where the photo was taken (from its GPS position), e.g. "Kraków, Poland",
+# in the language of [General]. The names come from OpenStreetMap (Nominatim,
+# place names © OpenStreetMap contributors): the position is sent to
+# nominatim.openstreetmap.org rounded to about 100 m, once for each place (the names
+# are kept in the photo index).
+# Default: 0 (off)
+info_place=0
+
+# The caption of the photo: its description in Google Drive or the comment of the image
+# file, without the hot word of interval_mult_hotword. Comments written by cameras and
+# programs are left out.
+# Default: 0 (off)
+info_caption=0
+
+# Corner of the photo info: 0 left-top, 1 right-top, 2 left-bottom, 3 right-bottom,
+# or 4: a tile of the grid (its size and place in Plugins -> Tiles of the WebUI).
+# Not in the corner of the weather stamp or of the status icons.
+# Default: 2 (left-bottom)
+info_position=2
+
+# Font size of the photo info.
+# Default: 20
+info_font=20
+
+# Font color of the photo info: white or black (the outline has the other color).
+# Default: white
+info_font_color=white
+
 [Telegram bot]
 
 ; Restart the service after changing the entries of this section.

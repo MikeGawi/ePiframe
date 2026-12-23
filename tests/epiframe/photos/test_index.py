@@ -652,3 +652,16 @@ def test_keep_folders_inside_a_batch(tmp_path: Path) -> None:
             index.keep_folders("Local", ["a"], rows=1)
 
         assert index.count() == 1
+
+
+def test_places(tmp_path: Path) -> None:
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert index.place(50061, 19937, "pl") is None
+
+        index.set_place(50061, 19937, "pl", "Kraków, Polska")
+        index.set_place(50061, 19937, "en", "")
+        index.set_place(50061, 19937, "pl", "Kraków")
+
+        assert index.place(50061, 19937, "pl") == "Kraków"
+        assert index.place(50061, 19937, "en") == ""
+        assert index.place(50061, 19938, "pl") is None
