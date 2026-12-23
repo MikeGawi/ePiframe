@@ -15,6 +15,7 @@
       * [Local Source](#local-source)
       * [Google Drive Source](#google-drive-source)
    * [Weather Stamp](#weather-stamp)
+   * [Photo Info Stamp](#photo-info-stamp)
    * [Telegram Bot](#telegram-bot)
       * [Problem Notifications](#problem-notifications)
       * [More notifications](#more-notifications)
@@ -299,8 +300,13 @@ ePiframe can pull photos from a local folder (and its subfolders) set in `[Sourc
 good for offline devices and when the folder is synced with external sources.
 
 Photos are recognized by their extension (case-insensitive, all formats including RAW; videos are skipped) and
-sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
-a full scan runs once a day.
+sorted / filtered by the time they were taken (EXIF), or by their modification time when it is unknown. New, changed
+and deleted photos are picked up on each photo change; a full scan runs once a day.
+
+The time taken (with the size and the place of the photo, for later features) is read from the files in the
+background, at the lowest priority, a little at a time: until a photo has been read, its modification time is used.
+On a Raspberry Pi Zero a big library takes hours the first time (much longer for HEIC and RAW files, which need
+ImageMagick); afterwards only new and changed photos are read.
 
 #### Network share or USB drive
 
@@ -372,6 +378,26 @@ To get the needed values:
   than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
 
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
+
+## Photo Info Stamp
+
+ePiframe can show the information of the photo on it, in a chosen corner, color and size like the weather stamp
+(`[Photo info]->info_position=4` makes it a [tile](#tiles)):
+* `info_date` - the date the photo was taken (EXIF), in the language of `[General]->language`, e.g. _14 July 2024_
+* `info_place` - the place it was taken (its GPS position), e.g. _Paris, France_ (off by default, see below)
+* `info_caption` - its description in Google Drive or the comment of the image file, without the
+  [hot word](#configuration) of `interval_mult_hotword`; comments written by cameras and programs
+  (e.g. _OLYMPUS DIGITAL CAMERA_) are left out
+
+Enable `[Photo info]->show_photo_info=1`; the stamp appears after the next photo change. A photo without the date or the
+GPS position in its EXIF data simply gets less (Google Drive gives both from its own photo data; local photos are read by
+the background indexing, a photo not read yet is read at the photo change).
+
+**_NOTE_** - The place names come from [OpenStreetMap](https://www.openstreetmap.org/copyright) (place names
+© OpenStreetMap contributors, by its [Nominatim](https://nominatim.org) service). The GPS position of the shown photo is
+sent to `nominatim.openstreetmap.org` rounded to about 100 m, once for each place and language: the names are kept in
+the photo index, so a photo shown again or taken nearby needs no request. Without the network a new place is left out
+and asked for again the next time.
 
 ## Telegram Bot
 
