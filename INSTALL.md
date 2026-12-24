@@ -31,6 +31,7 @@
    * [Plugins](#plugins)
       * [Overlays](#overlays)
       * [Tiles](#tiles)
+      * [Cadence of a Photo Source](#cadence-of-a-photo-source)
    * [Update](#update)
       * [Update the DEB package](#update-the-deb-package)
       * [Update from the WebUI, the bot or Home Assistant](#update-from-the-webui-the-bot-or-home-assistant)
@@ -890,6 +891,22 @@ white text outlined in black, right on the photo); a tile can have its own theme
 the display: what stands out (today, a count) is red on a red or a color e-Paper, yellow on a yellow one, gray on a
 4-gray one, and the tiles use only colors the display has (they are not dithered). Names of days and months (e.g. in a
 calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt` or `cs`.
+
+### Cadence of a Photo Source
+
+A plugin that is a photo source (e.g. a star map, a web camera, pictures of an art museum) has a *Cadence* tab on its
+*Plugins* page: when its pictures are shown.
+- `with` (default): among the other photos, picked like them.
+- `between`: one of its pictures after every `every_photos` other photos (e.g. `3`: every 4th picture is the star map).
+- `instead`: only its pictures while it may be shown, no other photos (e.g. the night sky after sunset).
+
+`cadence_from` and `cadence_to` set the hours when its pictures may be shown, in every mode (empty: at any time):
+`HH:MM`, `sunrise` or `sunset`, also with a shift (`sunset+0:30`), one time for every day or 7 separated with commas
+(Monday first, `-`: not that day), as the [working hours](#working-hours) of the frame. Outside its hours the source
+shows nothing. Its pictures are picked at random (each once per its cycle); the date filter of the settings and
+`sorting` are for the other photos, whose order goes on after a picture of the source. A source that has no pictures at
+its turn gives it to the other photos. A plugin that draws a new picture every time (one photo that it makes fresh in
+`fetch_photo`) gets it drawn at every turn. The settings are kept in `cadence_<plugin folder>.cfg` in the plugins folder.
 
 ## Update
 

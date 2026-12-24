@@ -17,6 +17,7 @@ from tests.epiframe.backup.conftest import (
 )
 
 SPOTIFY_CONFIG = "[Plugin]\nis_enabled=1\n"
+CADENCE = "[Cadence]\ncadence=between\n"
 
 
 def of(target: Target, logins: bool = False) -> Backup:
@@ -97,3 +98,11 @@ def test_save_where_not_allowed(
 def test_save_error(frame: Target, tmp_path: Path) -> None:
     with pytest.raises(BackupError, match="can't be saved"):
         save(of(frame), tmp_path / "missing" / "my.zip")
+
+
+def test_cadence_of_a_plugin(frame: Target) -> None:
+    (frame.plugins / "cadence_spotify.cfg").write_text(CADENCE)
+
+    assert of(frame).plugins[1] == PluginBackup(
+        "spotify", "", SPOTIFY_CONFIG, None, CADENCE
+    )
