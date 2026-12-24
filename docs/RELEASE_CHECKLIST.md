@@ -161,6 +161,10 @@ HDMI:
       and a Drive photo with GPS get the date and the place in Polish; a Drive description and a JPEG comment are the
       caption (the hot word left out); the same place again makes no request (log); offline: the photo is shown with
       the date only; `info_position=4` as a tile; `weather_refresh` keeps the stamp between the photo changes
+- [ ] Offline (Google Drive, `prefetch_photos=5`): after a few changes `cache/` has 5 queued files; Wi-Fi off: 5 more
+      changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
+      the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
+      `prefetch_photos=0` empties `cache/`
 - [ ] Cadence of a plugin source (*Plugins* → the plugin → *Cadence*): `between` with `every_photos=2` shows its picture
       every 3rd change and the other photos go on in order; `instead` with `cadence_from=sunset`, `cadence_to=sunrise`
       shows only its pictures after sunset; `with` within `8:00`-`18:00` hides it in the evening

@@ -35,7 +35,8 @@ from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles
 from epiframe.tiles.sources import tile_sources
 from epiframe.update import UpdateError
-from epiframe.weather.openweather import Weather, fetch_weather
+from epiframe.weather.current import current_weather
+from epiframe.weather.openweather import Weather
 from epiframe.weather.stamp import StampSettings, draw_stamp
 from epiframe.weather.tile import is_tile
 
@@ -257,12 +258,7 @@ class Pipeline:
             return None
         log.info("Getting weather data...")
         try:
-            weather = fetch_weather(
-                self.config.get("apikey"),
-                self.config.get("lat"),
-                self.config.get("lon"),
-                self.config.get("units"),
-            )
+            weather = current_weather(self.config)
         except Exception as error:
             log.error(f"Fail! {error}")
             return None

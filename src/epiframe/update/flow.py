@@ -1,8 +1,15 @@
-"""The photo update: sync the sources, pick, fetch, convert and show a photo."""
+"""The photo update: sync the sources, pick, fetch, convert and show a photo.
+
+With the prefetch queue (``prefetch_photos``) the usual photo is its first entry
+(:mod:`epiframe.update.queued`); without one it is picked and fetched here.
+When nothing can be fetched (no internet) a photo of the offline pool is shown
+again, else a local photo (the local folder, plugins without ``fetch_photo``).
+"""
 
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from enum import Enum
 
 from epiframe.config.property import ValueSource
@@ -15,11 +22,13 @@ from epiframe.photos.selection import Selection
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick, ImageMagickError
 from epiframe.sources.drive import DriveSource
+from epiframe.sources.local import LOCAL_SOURCE
 from epiframe.update import UpdateError
 from epiframe.update.cadence import Turn, plan_turn, turn_shown
 from epiframe.update.fetch import Fetched, Fetcher, Originals
 from epiframe.update.info import stamp_info
 from epiframe.update.pipeline import Pipeline
+from epiframe.update.queued import QueuedPhotos, Taken
 from epiframe.update.sources import Sources, drive_source, index_lock_file
 from epiframe.update.times import Step, StepTimes
 
@@ -62,6 +71,7 @@ class PhotoUpdate:
         self.sources = Sources(config, plugins, self.drive)
         self.originals = Originals(config, pipeline.magick)
         self.fetcher = Fetcher(self.originals, plugins, self.drive)
+        self.queue = QueuedPhotos(config, self.fetcher, self.originals)
 
     @property
     def magick(self) -> ImageMagick:
@@ -99,7 +109,8 @@ class PhotoUpdate:
         while True:
             with times.measure(Step.GETTING):
                 last = failed[-1] if failed else None
-                photo, fetched = self._get(index, turn, last)
+                taken = self._get(index, turn, last)
+                photo, fetched = taken.photo, taken.fetched
                 info = stamp_info(
                     self.config,
                     self.magick,
@@ -114,29 +125,46 @@ class PhotoUpdate:
                 break
             except UpdateError as error:
                 failed.append(photo)
+                self._not_converted(index, taken)
                 if len(failed) >= min(ATTEMPTS, index.count(turn.selection)):
                     raise
                 log.error(str(error))
         # the photos are broken, not the settings: this one was converted
         index.converted(photo, {*failed} - {photo})
-        self._turn_shown(index, turn)
+        self._shown(index, turn, taken)
 
-    def _get(
-        self, index: PhotoIndex, turn: Turn, failed: Photo | None
-    ) -> tuple[Photo, Fetched]:
+    def _not_converted(self, index: PhotoIndex, taken: Taken) -> None:
+        """Its cached file (of the queue or the pool) isn't kept."""
+        if taken.entry is not None:
+            self.queue.forget(index, taken.entry)
+
+    def _shown(self, index: PhotoIndex, turn: Turn, taken: Taken) -> None:
+        if self.mode is Mode.NO_SKIP:
+            return
+        index.set_on_frame(taken.photo)
+        if not taken.pooled:
+            turn_shown(index, turn)
+
+    def _get(self, index: PhotoIndex, turn: Turn, failed: Photo | None) -> Taken:
         """Pick the next photo (after the ``failed`` one) and get its file."""
-        photo, fetched = self._fetch(index, turn, failed)
-        self._multiplier(fetched)
-        self._mark_shown(index, turn, photo)  # the next update goes on from it
-        return photo, fetched
+        self.originals.remove()
+        taken = self._from_queue(index, turn) or self._fetch(index, turn, failed)
+        self._multiplier(taken.fetched)
+        if not taken.pooled:  # the next update goes on from it
+            self._mark_shown(index, turn, taken.photo)
+        return taken
+
+    def _from_queue(self, index: PhotoIndex, turn: Turn) -> Taken | None:
+        if not (turn.usual and self.queue.on):
+            return None
+        taken = self.queue.take(index, turn.selection)
+        if taken is not None:
+            log.info(f"Photo to show:\n{taken.photo}")
+        return taken
 
     def _mark_shown(self, index: PhotoIndex, turn: Turn, photo: Photo) -> None:
         if self.mode is not Mode.NO_SKIP:
             index.mark_shown(photo, turn.selection, remember=turn.usual)
-
-    def _turn_shown(self, index: PhotoIndex, turn: Turn) -> None:
-        if self.mode is not Mode.NO_SKIP:
-            turn_shown(index, turn)
 
     def _full_scans(self) -> AbstractContextManager[bool]:
         """Whether this update does due full scans: not the service's (its
@@ -207,25 +235,59 @@ class PhotoUpdate:
             raise UpdateError("No photos after filtering!")
         return photo
 
-    def _fetch(
-        self, index: PhotoIndex, turn: Turn, failed: Photo | None
-    ) -> tuple[Photo, Fetched]:
+    def _fetch(self, index: PhotoIndex, turn: Turn, failed: Photo | None) -> Taken:
         photo = failed
         for _ in range(ATTEMPTS):
             if photo is not None:
                 log.info("Retrying with the new photo...")
             photo = self._pick(index, turn, photo)
-            log.info(f"Photo to show:\n{photo}")
-            self.originals.remove()
-            log.info("Getting next photo...")
-            try:
-                fetched = self.fetcher.fetch(photo)
-            except Exception as error:
-                log.error(f"Fail! File was not retrieved! Error: {error}")
-                continue
-            log.info("Success!")
-            return photo, fetched
-        raise UpdateError(f"No photo retrieved in {ATTEMPTS} attempts!")
+            taken = self._fetch_one(photo)
+            if taken is not None:
+                return taken
+        taken = self._offline(index, turn)
+        if taken is None:
+            raise UpdateError(f"No photo retrieved in {ATTEMPTS} attempts!")
+        return taken
+
+    def _fetch_one(self, photo: Photo) -> Taken | None:
+        log.info(f"Photo to show:\n{photo}")
+        self.originals.remove()
+        log.info("Getting next photo...")
+        try:
+            fetched = self.fetcher.fetch(photo)
+        except Exception as error:
+            log.error(f"Fail! File was not retrieved! Error: {error}")
+            return None
+        log.info("Success!")
+        return Taken(photo, fetched)
+
+    def _offline(self, index: PhotoIndex, turn: Turn) -> Taken | None:
+        """Nothing could be fetched: a photo of the pool again, else a local one."""
+        taken = self.queue.from_pool(index) if self.queue.on else None
+        if taken is not None:
+            return taken
+        local = self._local_sources()
+        if not local:
+            return None
+        log.info("Trying a local photo...")
+        selection = replace(turn.selection, sources=local, excluded=frozenset())
+        try:
+            photo = self._pick(index, Turn(selection), None)
+        except UpdateError:  # no local photo
+            return None
+        return self._fetch_one(photo)
+
+    def _local_sources(self) -> frozenset[str]:
+        """The sources whose files are on the frame (none without a source that
+        fetches its files: the photos tried were local)."""
+        plugins = self.sources.plugins.sources()
+        on_frame = {p.source for p in plugins if not p.implements("fetch_photo")}
+        if not (self.sources.use_drive or len(on_frame) < len(plugins)):
+            return frozenset()
+        return frozenset(on_frame | self._local_folder())
+
+    def _local_folder(self) -> set[str]:
+        return {LOCAL_SOURCE} if self.sources.use_local else set()
 
     def _multiplier(self, fetched: Fetched) -> None:
         """Store the display time multiplier from the photo's hot word."""

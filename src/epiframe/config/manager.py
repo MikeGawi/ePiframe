@@ -21,6 +21,7 @@ from epiframe.display.options import (
 from epiframe.mqtt.settings import check_link, check_prefix
 from epiframe.photos import selection
 from epiframe.photos import stamp as info_stamp
+from epiframe.photos.queue import MAX_QUEUE
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import (
     SAFE_MARGIN_ENTRIES,
@@ -89,6 +90,7 @@ def _source_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("drive_key_file", PropertyType.FILE, dependency="use_drive"),
         ConfigProperty("drive_subfolders", BOOLEAN, dependency="use_drive"),
+        ConfigProperty("prefetch_photos", INTEGER, min_value=0, max_value=MAX_QUEUE),
     ]
 
 
@@ -97,6 +99,7 @@ def _general_settings() -> list[ConfigProperty]:
         ConfigProperty("units", possible=Units.values()),
         ConfigProperty("language", possible=list(names.LANGUAGES)),
         ConfigProperty("photo_convert_path", PropertyType.FILE),
+        ConfigProperty("cache_path", convert=create_directory),
         ConfigProperty("log_files", not_empty=False),
         ConfigProperty("convert_bin_path", PropertyType.FILE),
         ConfigProperty("fbi_bin_path", PropertyType.FILE),
