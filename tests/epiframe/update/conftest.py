@@ -78,6 +78,7 @@ def make_plugin(name: str = "Clock", **hooks: Any) -> MagicMock:
     """A plugin implementing ``hooks`` (callables or return values)."""
     plugin: MagicMock = create_autospec(Plugin, instance=True)
     plugin.name = name
+    plugin.folder = name.lower()
     plugin.source = f"plugin:{name.lower()}"
     plugin.implements.side_effect = lambda hook: hook in hooks
     for hook, value in hooks.items():

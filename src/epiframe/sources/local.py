@@ -2,10 +2,11 @@
 
 Scanning hundreds of thousands of files on a Raspberry Pi Zero is slow, mostly
 because of one ``stat`` call per file. The scan is therefore incremental: a
-folder's modification time changes when files are added to it, removed from it
-or renamed in it, so only the folders whose time changed are read file by file;
-the others are just listed to find their subfolders. Folder times are kept in
-the photo index (``source_state``).
+folder's modification time changes when files or folders are added to it,
+removed from it or renamed in it, so the known folders (their times are kept in
+the photo index, ``source_state``) are only asked for their time, and just the
+changed ones are read; new folders show up in them and are read whole. A known
+folder that can't be found anymore is gone, with its photos.
 
 A full scan (every file) is done on the first run, when the scan settings
 change, and once every ``FULL_SCAN_INTERVAL`` as a safety net: it catches photos
@@ -14,9 +15,12 @@ minutes for a big library on a Raspberry Pi Zero, so it is written folder by
 folder in small transactions (the photos of the scanned folders are usable at
 once) and resumes after the last written folder when it was stopped. Photos of
 folders that are gone are removed only when the whole pass is done (each folder
-of the pass is marked as seen), so a stopped scan never removes photos. The
-service runs full scans in the background (``epiframe index``); a photo change
-then skips the source while a full scan is due or running (``full_scans=False``).
+of the pass is marked as seen), so a stopped scan never removes photos. That end
+is written in small transactions too (the photos outside the seen folders, then
+the folder state; ``scan:swept`` marks the first part done), so the photo change
+of the other process isn't kept waiting. The service runs full scans in the
+background (``epiframe index``); a photo change then skips the source while a
+full scan is due or running (``full_scans=False``).
 
 A folder that is missing, unreadable or completely empty while the index has
 photos of it is **unavailable** (e.g. a NAS share or a USB drive not mounted:
@@ -51,6 +55,9 @@ FULL_SCAN_KEY = "scan:full"
 PASS_KEY = "scan:pass"  # noqa: S105 (not a password)
 RESUME_KEY = "scan:resume"
 SEEN_KEY = "seen:"
+SWEPT_KEY = "scan:swept"  # the photos outside the seen folders are removed
+# folder state keys removed in one transaction at the end of a full scan
+STATE_CHUNK = 500
 
 # progress of a full scan: folders written, folders of the last full scan with
 # the same settings (an estimate of the total; None without one, e.g. on the
@@ -98,6 +105,16 @@ def _keys(state: dict[str, str], prefix: str) -> set[str]:
     return {key.removeprefix(prefix) for key in state if key.startswith(prefix)}
 
 
+def _remove_state(index: PhotoIndex, keys: list[str]) -> None:
+    """Remove the state ``keys`` in transactions of ``STATE_CHUNK``."""
+    for start in range(0, len(keys), STATE_CHUNK):
+        index.remove_source_state(LOCAL_SOURCE, keys[start : start + STATE_CHUNK])
+
+
+def _folder_id(status: os.stat_result) -> tuple[int, int]:
+    return status.st_dev, status.st_ino
+
+
 class LocalSource:
     """Photos with one of ``extensions`` in ``directory`` (and its subfolders)."""
 
@@ -131,8 +148,14 @@ class LocalSource:
         Unreadable folders are skipped; symbolic links to folders are followed
         once (no loops).
         """
-        pending = [self.directory]
-        visited: set[tuple[int, int]] = set()
+        return self._walk(self.directory, set(), set())
+
+    def _walk(
+        self, start: str, visited: set[tuple[int, int]], known: Collection[str]
+    ) -> Iterator[Folder]:
+        """``start`` and its subfolders in pre-order, except the ``known`` ones
+        (with theirs) and those ``visited`` (already found by another path)."""
+        pending = [start]
         while pending:
             path = pending.pop()
             folder = self._read_folder(path, visited)
@@ -140,7 +163,7 @@ class LocalSource:
                 continue
             entries, mtime_ns = folder
             subfolders, files = self._split(entries)
-            pending.extend(reversed(subfolders))
+            pending.extend(reversed([sub for sub in subfolders if sub not in known]))
             yield Folder(path, mtime_ns, files)
 
     def _split(
@@ -157,9 +180,9 @@ class LocalSource:
     ) -> tuple[list[os.DirEntry[str]], int] | None:
         try:
             status = os.stat(path)
-            if (status.st_dev, status.st_ino) in visited:
+            if _folder_id(status) in visited:
                 return None
-            visited.add((status.st_dev, status.st_ino))
+            visited.add(_folder_id(status))
             with os.scandir(path) as iterator:
                 entries = sorted(iterator, key=lambda entry: entry.name)
         except OSError:
@@ -205,16 +228,16 @@ class LocalSource:
         unavailable folder changes nothing (``ScanResult.unavailable``).
         """
         now = now or datetime.now()
-        known = index.count_source(LOCAL_SOURCE)
-        if known and self.empty():
-            return ScanResult(0, 0, known, full=False, unavailable=True)
-        return self._scan(index, now, known, full_scans, progress)
+        # not counted: a count reads every photo of the source (a second on a Zero)
+        if index.has_photos(LOCAL_SOURCE) and self.empty():
+            count = index.count_source(LOCAL_SOURCE)
+            return ScanResult(0, 0, count, full=False, unavailable=True)
+        return self._scan(index, now, full_scans, progress)
 
     def _scan(
         self,
         index: PhotoIndex,
         now: datetime,
-        known: int,
         full_scans: bool,
         progress: Progress | None,
     ) -> ScanResult:
@@ -222,7 +245,8 @@ class LocalSource:
         state = index.source_state(LOCAL_SOURCE)
         if self.full_scan_pending(state, now):
             if not full_scans:
-                return ScanResult(0, 0, known, full=True, deferred=True)
+                count = index.count_source(LOCAL_SOURCE)
+                return ScanResult(0, 0, count, full=True, deferred=True)
             folders = self._full_scan(index, state, now, progress)
             return ScanResult(folders, folders, index.count_source(LOCAL_SOURCE), True)
         with index.batch():
@@ -293,7 +317,7 @@ class LocalSource:
             return state.get(RESUME_KEY)
         with index.batch():
             seen = (SEEN_KEY + path for path in _keys(state, SEEN_KEY))
-            index.remove_source_state(LOCAL_SOURCE, [*seen, RESUME_KEY])
+            index.remove_source_state(LOCAL_SOURCE, [*seen, RESUME_KEY, SWEPT_KEY])
             index.set_source_state(LOCAL_SOURCE, {PASS_KEY: self.settings})
         return None
 
@@ -316,21 +340,23 @@ class LocalSource:
 
     def _finish_pass(self, index: PhotoIndex, now: datetime) -> int:
         """Remove the photos outside the folders the pass saw (gone folders, old
-        settings, photos without folder state); return the number of folders."""
-        with index.batch():
-            state = index.source_state(LOCAL_SOURCE)
-            seen = _keys(state, SEEN_KEY)
-            gone = _keys(state, FOLDER_KEY) - seen
+        settings, photos without folder state) and the state of the pass, in
+        small transactions; return the number of folders.
+
+        Stopped midway, it is done again: the sweep and the removal of the gone
+        folders need every seen folder, so the seen marks go only after
+        ``SWEPT_KEY`` is written.
+        """
+        state = index.source_state(LOCAL_SOURCE)
+        seen = _keys(state, SEEN_KEY)
+        if SWEPT_KEY not in state:
             index.keep_folders(LOCAL_SOURCE, seen)
-            index.remove_source_state(
-                LOCAL_SOURCE,
-                [
-                    *(FOLDER_KEY + path for path in gone),
-                    *(SEEN_KEY + path for path in seen),
-                    PASS_KEY,
-                    RESUME_KEY,
-                ],
-            )
+            gone = _keys(state, FOLDER_KEY) - seen
+            _remove_state(index, sorted(FOLDER_KEY + path for path in gone))
+            index.set_source_state(LOCAL_SOURCE, {SWEPT_KEY: ""})
+        _remove_state(index, sorted(SEEN_KEY + path for path in seen))
+        with index.batch():
+            index.remove_source_state(LOCAL_SOURCE, [PASS_KEY, RESUME_KEY, SWEPT_KEY])
             index.set_source_state(
                 LOCAL_SOURCE,
                 {SETTINGS_KEY: self.settings, FULL_SCAN_KEY: now.isoformat()},
@@ -342,18 +368,42 @@ class LocalSource:
     def _incremental_scan(
         self, index: PhotoIndex, known: dict[str, str]
     ) -> tuple[int, int]:
-        found: set[str] = set()
+        """Read the changed folders and the new ones in them; return the number
+        of folders and of the folders read."""
+        changed, gone, visited = self._check(known)
         scanned = 0
-        for folder in self.folders():
-            found.add(folder.path)
-            if known.get(folder.path) != str(folder.mtime_ns):
+        for path in changed:
+            # the changed folder first, then the new folders found in it
+            visited.discard(changed[path])
+            for folder in self._walk(path, visited, known):
                 self._sync_folder(index, folder)
                 scanned += 1
-        gone = known.keys() - found
         for path in gone:
             index.remove_photos(LOCAL_SOURCE, index.child_ids(LOCAL_SOURCE, path + "/"))
         index.remove_source_state(LOCAL_SOURCE, (FOLDER_KEY + path for path in gone))
-        return len(found), scanned
+        new = scanned - len(changed)
+        return len(known) - len(gone) + new, scanned
+
+    @staticmethod
+    def _check(
+        known: dict[str, str],
+    ) -> tuple[dict[str, tuple[int, int]], list[str], set[tuple[int, int]]]:
+        """Ask the ``known`` folders for their time (no listing): the changed
+        ones in walk order (with their ids), the gone ones and the ids of all
+        found (a new folder reached by another path is not read twice)."""
+        changed: dict[str, tuple[int, int]] = {}
+        gone: list[str] = []
+        visited: set[tuple[int, int]] = set()
+        for path in sorted(known, key=_order):
+            try:
+                status = os.stat(path)
+            except OSError:  # removed, renamed, unreadable
+                gone.append(path)
+                continue
+            visited.add(_folder_id(status))
+            if known[path] != str(status.st_mtime_ns):
+                changed[path] = _folder_id(status)
+        return changed, gone, visited
 
     def _sync_folder(self, index: PhotoIndex, folder: Folder) -> None:
         photos = list(self._photos(folder))

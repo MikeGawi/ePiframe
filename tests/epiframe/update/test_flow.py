@@ -10,20 +10,24 @@ from epiframe.core.files import try_lock
 from epiframe.core.interval import IntervalMultiplier
 from epiframe.core.media_types import EXTENSIONS
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
+from epiframe.photos.info import PhotoInfo
+from epiframe.photos.model import Details, Photo
 from epiframe.photos.selection import Selection
+from epiframe.plugins.cadence import CadenceConfig, cadence_file
 from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.sources.drive import DRIVE_SOURCE, DriveSource
 from epiframe.sources.local import LocalSource
 from epiframe.update import UpdateError
 from epiframe.update import flow as flow_module
+from epiframe.update.cadence import Turn
 from epiframe.update.flow import ATTEMPTS, INDEX_POLL, INDEX_WAIT, Mode, PhotoUpdate
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import NO_SOURCES, index_lock_file
-from tests.epiframe.update.conftest import add_photo, fake_convert
+from tests.epiframe.update.conftest import add_photo, fake_convert, make_plugin
 from tests.helpers.fake_drive import FakeDrive, photo
 
 MakeUpdate = Callable[..., PhotoUpdate]
+CREATED = datetime(2024, 5, 1)
 
 
 @pytest.fixture
@@ -135,7 +139,7 @@ def test_photo_removed_meanwhile(make_update: MakeUpdate) -> None:
     index.next_photo.return_value = None
 
     with pytest.raises(UpdateError, match="No photos after filtering!"):
-        make_update()._next(index, Selection(), None)
+        make_update()._next(index, Turn(Selection()), None)
 
 
 def test_failed_photo_is_skipped(
@@ -326,6 +330,35 @@ def test_drive_photo(
     assert len(created) == 1
 
 
+def test_photo_info_of_the_drive_photo(
+    make_update: MakeUpdate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = FakeDrive()
+    drive.files["p1"] = photo("p1")
+    drive.descriptions["p1"] = "Frame 2 Beach"
+    monkeypatch.setattr(
+        flow_module,
+        "drive_source",
+        lambda config: DriveSource(drive, ["root"], True, ["jpg"]),
+    )
+    update = make_update(
+        Mode.PREPARE,
+        use_local="0",
+        use_drive="1",
+        show_photo_info="1",
+        info_caption="1",
+    )
+    update.sources.sync = lambda index, **_: None  # type: ignore[method-assign]
+    taken = datetime(2023, 8, 1, 9)
+    with PhotoIndex("photos.db") as index:
+        details = Details(taken, 40, 30)
+        index.add_photos([Photo("p1", DRIVE_SOURCE, datetime(2024, 5, 1), details)])
+
+    update.run()
+
+    assert update.pipeline.stored_info() == PhotoInfo(taken, caption="Beach")
+
+
 # ------------------------------------------------------- background indexing
 
 
@@ -382,3 +415,34 @@ def test_update_leaves_full_scans_to_a_running_indexing(
         update.run()
 
     assert update.sources.deferred
+
+
+# ------------------------------------------------------------------- cadence
+
+
+@pytest.mark.usefixtures("photos")
+def test_picture_of_a_plugin_between_the_photos(
+    make_update: MakeUpdate,
+    plugins: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    star = add_photo(tmp_path / "stars", "star.png")
+    plugin = make_plugin(
+        "Stars", source_photos=[Photo(str(star), "plugin:stars", CREATED)]
+    )
+    plugin.path = tmp_path / "plugins" / "stars"
+    plugin.path.mkdir(parents=True)
+    config = CadenceConfig(cadence_file(plugin))
+    config.set("cadence", "between")
+    config.set("every_photos", "1")
+    config.save()
+    plugins.sources.return_value = [plugin]
+    turns = []
+    for _ in range(4):
+        caplog.clear()
+        make_update(Mode.PREPARE, sorting="asc").run()
+        turns.append("The turn of the plugin source: plugin:stars" in caplog.messages)
+
+    assert turns == [False, True, False, True]
+    assert shown(tmp_path) == ["b.jpg"]  # the usual order went on: a, (star), b
