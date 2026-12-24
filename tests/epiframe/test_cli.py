@@ -342,6 +342,19 @@ def test_index(
 
 
 @pytest.mark.usefixtures("plugins")
+def test_prefetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs: list[object] = []
+    monkeypatch.setattr(
+        cli, "run_prefetch", lambda config, plugins: runs.append(config)
+    )
+
+    assert cli.main(["prefetch"]) == 0
+
+    assert len(runs) == 1
+    assert not Path("pid").exists()
+
+
+@pytest.mark.usefixtures("plugins")
 def test_update_error(update: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
     update.return_value.run.side_effect = UpdateError("No photos in sources!")
 

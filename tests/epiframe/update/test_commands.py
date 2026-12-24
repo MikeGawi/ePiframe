@@ -8,12 +8,14 @@ import pytest
 from PIL import Image
 
 from epiframe.config import paths
+from epiframe.photos.info import PhotoInfo
 from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.processing.orientation import SafeMargins
 from epiframe.temporary.model import Content, ContentFile, Kind, Layout
 from epiframe.update import UpdateError
 from epiframe.update.commands import FileCommands
 from epiframe.update.pipeline import Pipeline
+from tests.epiframe.photos.test_details import write_photo
 from tests.epiframe.update.conftest import add_photo
 
 MakeCommands = Callable[..., FileCommands]
@@ -48,6 +50,25 @@ def test_test_convert_of_the_original(
     make_commands().test_convert()
 
     assert Path("photo.bmp").read_bytes() == original.read_bytes()
+
+
+def test_test_convert_with_the_photo_info(
+    make_commands: MakeCommands, magick: MagicMock, tmp_path: Path
+) -> None:
+    file = tmp_path / "photos" / "a.jpg"
+    file.parent.mkdir()
+    write_photo(file, original="2021:03:04 05:06:07")
+    magick.comment.return_value = "Grandma"
+    commands = make_commands(show_photo_info="1", info_caption="1")
+
+    commands.test_convert(file)
+
+    info = PhotoInfo(datetime(2021, 3, 4, 5, 6, 7), caption="Grandma")
+    assert commands.pipeline.stored_info() == info
+    assert Path("photos.db").exists()  # the place names are kept there
+
+    make_commands(show_photo_info="0").test_convert(file)  # off: the old info goes
+    assert not commands.pipeline.info_file.exists()
 
 
 def test_test_convert_without_original(make_commands: MakeCommands) -> None:
@@ -205,6 +226,17 @@ def test_overlays(make_commands: MakeCommands, magick: MagicMock) -> None:
 
     assert commands.pipeline.target.read_bytes() == b"clean"
     magick.convert.assert_not_called()
+
+
+def test_overlays_with_the_photo_info(make_commands: MakeCommands) -> None:
+    commands = make_commands(show_photo_info="1", info_font_color="black")
+    Image.new("RGB", (400, 200), "white").save(commands.pipeline.clean, format="BMP")
+    commands.pipeline.keep_info(PhotoInfo(caption="Grandma"))
+
+    commands.overlays()
+
+    with Image.open(commands.pipeline.target) as shown:
+        assert sum(shown.convert("L").histogram()[:128]) > 0
 
 
 def test_calibrate_without_visible_area(make_commands: MakeCommands) -> None:

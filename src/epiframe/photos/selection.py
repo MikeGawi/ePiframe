@@ -27,13 +27,20 @@ class Selection:
     """Photos created strictly between ``after`` and ``before`` (both optional).
 
     ``limit`` keeps only the first photos in the order they were found (applied
-    before sorting, as in 1.x).
+    before sorting, as in 1.x). ``sources``: only the photos of these sources
+    (``None``: of all); ``excluded``: not the photos of these sources (the
+    cadence of the plugin sources, :mod:`epiframe.update.cadence`).
+    ``unqueued``: not the photos waiting in the prefetch queue
+    (:mod:`epiframe.photos.queue`).
     """
 
     after: datetime | None = None
     before: datetime | None = None
     limit: int | None = None
     sorting: Sorting = Sorting.NONE
+    sources: frozenset[str] | None = None
+    excluded: frozenset[str] = frozenset()
+    unqueued: bool = False  # without the photos in the prefetch queue
 
     def __post_init__(self) -> None:
         for name in ("after", "before"):

@@ -14,7 +14,9 @@
    * [Photo sources](#photo-sources)
       * [Local Source](#local-source)
       * [Google Drive Source](#google-drive-source)
+      * [Without the Internet](#without-the-internet)
    * [Weather Stamp](#weather-stamp)
+   * [Photo Info Stamp](#photo-info-stamp)
    * [Telegram Bot](#telegram-bot)
       * [Problem Notifications](#problem-notifications)
       * [More notifications](#more-notifications)
@@ -30,6 +32,7 @@
    * [Plugins](#plugins)
       * [Overlays](#overlays)
       * [Tiles](#tiles)
+      * [Cadence of a Photo Source](#cadence-of-a-photo-source)
    * [Update](#update)
       * [Update the DEB package](#update-the-deb-package)
       * [Update from the WebUI, the bot or Home Assistant](#update-from-the-webui-the-bot-or-home-assistant)
@@ -299,8 +302,13 @@ ePiframe can pull photos from a local folder (and its subfolders) set in `[Sourc
 good for offline devices and when the folder is synced with external sources.
 
 Photos are recognized by their extension (case-insensitive, all formats including RAW; videos are skipped) and
-sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
-a full scan runs once a day.
+sorted / filtered by the time they were taken (EXIF), or by their modification time when it is unknown. New, changed
+and deleted photos are picked up on each photo change; a full scan runs once a day.
+
+The time taken (with the size and the place of the photo, for later features) is read from the files in the
+background, at the lowest priority, a little at a time: until a photo has been read, its modification time is used.
+On a Raspberry Pi Zero a big library takes hours the first time (much longer for HEIC and RAW files, which need
+ImageMagick); afterwards only new and changed photos are read.
 
 #### Network share or USB drive
 
@@ -329,9 +337,7 @@ another computer) with the `epiframe convert` [command](#command-line); then swi
 
 ### Google Drive Source
 
-ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos is kept on the frame; a photo is downloaded when it is about to be shown.
-
-**_NOTE_** - When the frame is offline, photos found before are still listed, but only local ones can be shown.
+ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos and a few photos fetched ahead are kept on the frame (see [Without the Internet](#without-the-internet)).
 
 The easiest way is the setup tool, which shows the steps below with direct links, stores the key file (readable only by its owner), checks that every folder can be read (explaining what is wrong if not) and saves the configuration:
 
@@ -354,6 +360,19 @@ Photos are recognized by their type (or extension, for RAW files) and sorted/fil
 
 **_NOTE_** - Google Photos doesn't sync to Google Drive anymore, so upload the photos straight to the shared Drive folder.
 
+### Without the Internet
+
+The service fetches the next `[Sources]->prefetch_photos` photos (5 by default) ahead in the background, after every
+photo change and as soon as the internet is back: a photo change then takes the first of them and doesn't wait for a
+download. Without the internet the frame shows them, then the last 10 shown photos again (round, never the same one
+twice in a row; this doesn't count as their turn in the random order), then the local photos. The photos fetched ahead
+are originals of Google Drive and of plugin sources with their own files (not of the local folder) and follow the
+order and the filters of the settings; changed settings drop the ones that don't fit anymore. They are kept in
+`[General]->cache_path` (`cache` by default), at most 300 MB together with the shown ones. `prefetch_photos=0` fetches
+only the photo to show at its change (as before 2.6) and empties the cache. `epiframe prefetch` fetches them by hand.
+
+Offline the [weather stamp](#weather-stamp) shows the stored forecast.
+
 ## Weather Stamp
 
 <img align="right" src="docs/assets/weather.webp" width="400">
@@ -371,7 +390,31 @@ To get the needed values:
   only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)), not more often
   than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
 
+Without the internet the stamp shows the weather forecast stored while the frame was online (OpenWeather's 5 days in
+3-hour steps, fetched again every 3 hours, `forecast.json` in `[General]->cache_path`), with `~` before the temperature
+(`~21°C`); after its 5 days there is no stamp.
+
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
+
+## Photo Info Stamp
+
+ePiframe can show the information of the photo on it, in a chosen corner, color and size like the weather stamp
+(`[Photo info]->info_position=4` makes it a [tile](#tiles)):
+* `info_date` - the date the photo was taken (EXIF), in the language of `[General]->language`, e.g. _14 July 2024_
+* `info_place` - the place it was taken (its GPS position), e.g. _Paris, France_ (off by default, see below)
+* `info_caption` - its description in Google Drive or the comment of the image file, without the
+  [hot word](#configuration) of `interval_mult_hotword`; comments written by cameras and programs
+  (e.g. _OLYMPUS DIGITAL CAMERA_) are left out
+
+Enable `[Photo info]->show_photo_info=1`; the stamp appears after the next photo change. A photo without the date or the
+GPS position in its EXIF data simply gets less (Google Drive gives both from its own photo data; local photos are read by
+the background indexing, a photo not read yet is read at the photo change).
+
+**_NOTE_** - The place names come from [OpenStreetMap](https://www.openstreetmap.org/copyright) (place names
+© OpenStreetMap contributors, by its [Nominatim](https://nominatim.org) service). The GPS position of the shown photo is
+sent to `nominatim.openstreetmap.org` rounded to about 100 m, once for each place and language: the names are kept in
+the photo index, so a photo shown again or taken nearby needs no request. Without the network a new place is left out
+and asked for again the next time.
 
 ## Telegram Bot
 
@@ -864,6 +907,22 @@ white text outlined in black, right on the photo); a tile can have its own theme
 the display: what stands out (today, a count) is red on a red or a color e-Paper, yellow on a yellow one, gray on a
 4-gray one, and the tiles use only colors the display has (they are not dithered). Names of days and months (e.g. in a
 calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt` or `cs`.
+
+### Cadence of a Photo Source
+
+A plugin that is a photo source (e.g. a star map, a web camera, pictures of an art museum) has a *Cadence* tab on its
+*Plugins* page: when its pictures are shown.
+- `with` (default): among the other photos, picked like them.
+- `between`: one of its pictures after every `every_photos` other photos (e.g. `3`: every 4th picture is the star map).
+- `instead`: only its pictures while it may be shown, no other photos (e.g. the night sky after sunset).
+
+`cadence_from` and `cadence_to` set the hours when its pictures may be shown, in every mode (empty: at any time):
+`HH:MM`, `sunrise` or `sunset`, also with a shift (`sunset+0:30`), one time for every day or 7 separated with commas
+(Monday first, `-`: not that day), as the [working hours](#working-hours) of the frame. Outside its hours the source
+shows nothing. Its pictures are picked at random (each once per its cycle); the date filter of the settings and
+`sorting` are for the other photos, whose order goes on after a picture of the source. A source that has no pictures at
+its turn gives it to the other photos. A plugin that draws a new picture every time (one photo that it makes fresh in
+`fetch_photo`) gets it drawn at every turn. The settings are kept in `cadence_<plugin folder>.cfg` in the plugins folder.
 
 ## Update
 

@@ -39,6 +39,7 @@ from epiframe.update.commands import FileCommands
 from epiframe.update.flow import Mode, PhotoUpdate
 from epiframe.update.lock import update_lock
 from epiframe.update.pipeline import Pipeline
+from epiframe.update.prefetch import run_prefetch
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, run_indexing
 from epiframe.users.console import USERS_ACTIONS_TAG, UsersConsole
 from epiframe.users.store import Users
@@ -254,6 +255,13 @@ def index(
     run_indexing(config, plugins)
 
 
+def prefetch(
+    arguments: argparse.Namespace, config: ConfigManager, plugins: PluginManager
+) -> None:
+    """The background prefetch of the service: the next photos fetched ahead."""
+    run_prefetch(config, plugins)
+
+
 def frame_command(action: Action, locked: bool, arguments: argparse.Namespace) -> int:
     """A command working on the frame: the configuration must be valid."""
     start = time.monotonic()
@@ -349,6 +357,13 @@ def _frame_parsers(
         "Drive take minutes for big libraries; the service runs them at a low "
         "priority, photo changes use the photos indexed so far.",
     ).set_defaults(handler=partial(frame_command, index, False))
+    commands.add_parser(
+        "prefetch",
+        help="fetch the next photos ahead (the service runs it in the background)",
+        description="The next photos are picked and their files (Google Drive, "
+        "plugins) fetched into cache_path, prefetch_photos of them, so the photo "
+        "changes go on without the internet.",
+    ).set_defaults(handler=partial(frame_command, prefetch, False))
     for name, help_text in (
         ("test-convert", "convert FILE (default: the original photo) for the display"),
         ("test-display", "show FILE (default: the converted photo) on the display"),

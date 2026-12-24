@@ -157,6 +157,17 @@ HDMI:
 - [ ] Google Drive: `epiframe setup-drive` (console) and the WebUI setup (`--web` or *Settings → Sources*);
       photos shown, a new photo in Drive picked up
 - [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner
+- [ ] Photo info stamp (`show_photo_info=1`, `info_place=1`, `info_caption=1`, `language=pl`): a local phone photo
+      and a Drive photo with GPS get the date and the place in Polish; a Drive description and a JPEG comment are the
+      caption (the hot word left out); the same place again makes no request (log); offline: the photo is shown with
+      the date only; `info_position=4` as a tile; `weather_refresh` keeps the stamp between the photo changes
+- [ ] Offline (Google Drive, `prefetch_photos=5`): after a few changes `cache/` has 5 queued files; Wi-Fi off: 5 more
+      changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
+      the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
+      `prefetch_photos=0` empties `cache/`
+- [ ] Cadence of a plugin source (*Plugins* → the plugin → *Cadence*): `between` with `every_photos=2` shows its picture
+      every 3rd change and the other photos go on in order; `instead` with `cadence_from=sunset`, `cadence_to=sunrise`
+      shows only its pictures after sunset; `with` within `8:00`-`18:00` hides it in the evening
 - [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
       `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
@@ -266,6 +277,12 @@ HDMI:
       file): the first photo within seconds, "Indexing:" progress in the WebUI status bar, the full scan
       finishes in the background (low priority, the photo changes keep going), a restart in the middle continues
       the scan
+- [ ] The details of the same library after the full scan (`photo details` in the log of the background indexing):
+      the time it takes (written below), the photo changes keep going, a restart in the middle goes on with the
+      photos not read yet; a few HEIC photos (ImageMagick) among them; the sorting by date uses the EXIF time of
+      photos copied without their file times; a frame with an old index (2.5) opens it and is migrated
+- [ ] Google Drive after the update from 2.5: one full listing, then a vertical phone photo (EXIF orientation 6)
+      has a portrait size in the index (`sqlite3 photos.db "SELECT width, height FROM photos WHERE ..."`)
 - [ ] Benchmark on the Zero, numbers written below and compared with the previous release:
       `~/ePiframe/.venv/bin/python ~/ePiframe/scripts/benchmark_photo_index.py --photos 300000`
 
@@ -277,6 +294,9 @@ HDMI:
 | Count | 20 ms | |
 | First photo after the service start (local, 300 000 files) | ~10 s | |
 | Full local scan in the background | ~4.5 min | |
+| Incremental local scan, nothing changed (part of every photo change) | 13-19 s (2.0) | |
+| The end of a full local scan (longest write of one transaction) | 22 s (2.0, one transaction) | |
+| Details of the local photos in the background (first time) | - | |
 
 ## 5. Release
 
