@@ -14,7 +14,9 @@
    * [Photo sources](#photo-sources)
       * [Local Source](#local-source)
       * [Google Drive Source](#google-drive-source)
+      * [Without the Internet](#without-the-internet)
    * [Weather Stamp](#weather-stamp)
+   * [Photo Info Stamp](#photo-info-stamp)
    * [Telegram Bot](#telegram-bot)
       * [Problem Notifications](#problem-notifications)
       * [More notifications](#more-notifications)
@@ -30,6 +32,7 @@
    * [Plugins](#plugins)
       * [Overlays](#overlays)
       * [Tiles](#tiles)
+      * [Cadence of a Photo Source](#cadence-of-a-photo-source)
    * [Update](#update)
       * [Update the DEB package](#update-the-deb-package)
       * [Update from the WebUI, the bot or Home Assistant](#update-from-the-webui-the-bot-or-home-assistant)
@@ -43,6 +46,7 @@
       * [Display](#display)
       * [Times of the photo changes](#times-of-the-photo-changes)
       * [Hold the photo](#hold-the-photo)
+      * [Order of the photos](#order-of-the-photos)
       * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
@@ -299,8 +303,13 @@ ePiframe can pull photos from a local folder (and its subfolders) set in `[Sourc
 good for offline devices and when the folder is synced with external sources.
 
 Photos are recognized by their extension (case-insensitive, all formats including RAW; videos are skipped) and
-sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
-a full scan runs once a day.
+sorted / filtered by the time they were taken (EXIF), or by their modification time when it is unknown. New, changed
+and deleted photos are picked up on each photo change; a full scan runs once a day.
+
+The time taken (with the size and the place of the photo, for later features) is read from the files in the
+background, at the lowest priority, a little at a time: until a photo has been read, its modification time is used.
+On a Raspberry Pi Zero a big library takes hours the first time (much longer for HEIC and RAW files, which need
+ImageMagick); afterwards only new and changed photos are read.
 
 #### Network share or USB drive
 
@@ -329,9 +338,7 @@ another computer) with the `epiframe convert` [command](#command-line); then swi
 
 ### Google Drive Source
 
-ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos is kept on the frame; a photo is downloaded when it is about to be shown.
-
-**_NOTE_** - When the frame is offline, photos found before are still listed, but only local ones can be shown.
+ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos and a few photos fetched ahead are kept on the frame (see [Without the Internet](#without-the-internet)).
 
 The easiest way is the setup tool, which shows the steps below with direct links, stores the key file (readable only by its owner), checks that every folder can be read (explaining what is wrong if not) and saves the configuration:
 
@@ -354,6 +361,19 @@ Photos are recognized by their type (or extension, for RAW files) and sorted/fil
 
 **_NOTE_** - Google Photos doesn't sync to Google Drive anymore, so upload the photos straight to the shared Drive folder.
 
+### Without the Internet
+
+The service fetches the next `[Sources]->prefetch_photos` photos (5 by default) ahead in the background, after every
+photo change and as soon as the internet is back: a photo change then takes the first of them and doesn't wait for a
+download. Without the internet the frame shows them, then the last 10 shown photos again (round, never the same one
+twice in a row; this doesn't count as their turn in the random order), then the local photos. The photos fetched ahead
+are originals of Google Drive and of plugin sources with their own files (not of the local folder) and follow the
+order and the filters of the settings; changed settings drop the ones that don't fit anymore. They are kept in
+`[General]->cache_path` (`cache` by default), at most 300 MB together with the shown ones. `prefetch_photos=0` fetches
+only the photo to show at its change (as before 2.6) and empties the cache. `epiframe prefetch` fetches them by hand.
+
+Offline the [weather stamp](#weather-stamp) shows the stored forecast.
+
 ## Weather Stamp
 
 <img align="right" src="docs/assets/weather.webp" width="400">
@@ -371,7 +391,31 @@ To get the needed values:
   only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)), not more often
   than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
 
+Without the internet the stamp shows the weather forecast stored while the frame was online (OpenWeather's 5 days in
+3-hour steps, fetched again every 3 hours, `forecast.json` in `[General]->cache_path`), with `~` before the temperature
+(`~21°C`); after its 5 days there is no stamp.
+
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
+
+## Photo Info Stamp
+
+ePiframe can show the information of the photo on it, in a chosen corner, color and size like the weather stamp
+(`[Photo info]->info_position=4` makes it a [tile](#tiles)):
+* `info_date` - the date the photo was taken (EXIF), in the language of `[General]->language`, e.g. _14 July 2024_
+* `info_place` - the place it was taken (its GPS position), e.g. _Paris, France_ (off by default, see below)
+* `info_caption` - its description in Google Drive or the comment of the image file, without the
+  [hot word](#configuration) of `interval_mult_hotword`; comments written by cameras and programs
+  (e.g. _OLYMPUS DIGITAL CAMERA_) are left out
+
+Enable `[Photo info]->show_photo_info=1`; the stamp appears after the next photo change. A photo without the date or the
+GPS position in its EXIF data simply gets less (Google Drive gives both from its own photo data; local photos are read by
+the background indexing, a photo not read yet is read at the photo change).
+
+**_NOTE_** - The place names come from [OpenStreetMap](https://www.openstreetmap.org/copyright) (place names
+© OpenStreetMap contributors, by its [Nominatim](https://nominatim.org) service). The GPS position of the shown photo is
+sent to `nominatim.openstreetmap.org` rounded to about 100 m, once for each place and language: the names are kept in
+the photo index, so a photo shown again or taken nearby needs no request. Without the network a new place is left out
+and asked for again the next time.
 
 ## Telegram Bot
 
@@ -401,6 +445,7 @@ original - Show current original photo
 stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
+previous - Show the photo shown before (again: one further back)
 longer - Show the current photo # times longer
 hold - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
 resume - Change the photos again after a hold
@@ -422,7 +467,7 @@ sleep - Show or change the sleep hours (# = 23 6, or off)
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
 
-The photos of `current` and `original` come with buttons: *Next*, *Longer ×2* and *Original* (or *Current*). A button does
+The photos of `current` and `original` come with buttons: *Previous*, *Next*, *Longer ×2* and *Original* (or *Current*). A button does
 what its command does (also the log line of who did it) and answers with a short popup. `stats` sends one picture with the
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
@@ -690,7 +735,7 @@ to write in YAML.
 | Problem | On while the photo change or the background indexing fails or a plugin reports a problem; its attributes say what failed and why. Off again after the next good one |
 | Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. With `mqtt_level=admin` its *Install* starts the [update](#update-from-the-webui-the-bot-or-home-assistant) and it shows *in progress* until the frame tells the result |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
-| Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Next Photo, Previous Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
 | Message | A text: what is set is shown on the frame for `message_minutes` (`30m Dinner is ready`: for 30 minutes), see [Message on the frame](#message-on-the-frame) (`control`) |
 | Clean Display | A button, only for an e-Paper display (`control`) |
@@ -754,7 +799,7 @@ and choose what each button does. Changes of this section are used within a minu
 | `button_d`, `button_d_pin` | empty (not used), `24` | |
 
 * A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
-  `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
+  `previous`, `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
   display on and off), `interval 30m`, `weather off`, `restart`,
   `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
 * `restart`, `reboot`, `poweroff` and `storage` need the button held for 3 seconds, so nobody does it by accident
@@ -864,6 +909,22 @@ white text outlined in black, right on the photo); a tile can have its own theme
 the display: what stands out (today, a count) is red on a red or a color e-Paper, yellow on a yellow one, gray on a
 4-gray one, and the tiles use only colors the display has (they are not dithered). Names of days and months (e.g. in a
 calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt` or `cs`.
+
+### Cadence of a Photo Source
+
+A plugin that is a photo source (e.g. a star map, a web camera, pictures of an art museum) has a *Cadence* tab on its
+*Plugins* page: when its pictures are shown.
+- `with` (default): among the other photos, picked like them.
+- `between`: one of its pictures after every `every_photos` other photos (e.g. `3`: every 4th picture is the star map).
+- `instead`: only its pictures while it may be shown, no other photos (e.g. the night sky after sunset).
+
+`cadence_from` and `cadence_to` set the hours when its pictures may be shown, in every mode (empty: at any time):
+`HH:MM`, `sunrise` or `sunset`, also with a shift (`sunset+0:30`), one time for every day or 7 separated with commas
+(Monday first, `-`: not that day), as the [working hours](#working-hours) of the frame. Outside its hours the source
+shows nothing. Its pictures are picked at random (each once per its cycle); the date filter of the settings and
+`sorting` are for the other photos, whose order goes on after a picture of the source. A source that has no pictures at
+its turn gives it to the other photos. A plugin that draws a new picture every time (one photo that it makes fresh in
+`fetch_photo`) gets it drawn at every turn. The settings are kept in `cadence_<plugin folder>.cfg` in the plugins folder.
 
 ## Update
 
@@ -1071,6 +1132,28 @@ Times out of the [working hours](#working-hours) are skipped; there must be at l
 * After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
 * *Next update* in the status bar says *on hold*
 
+### Order of the photos
+
+The `[Filtering]` section chooses which photos are shown and in which order: random (`randomize`, every photo once per
+cycle, never the same one twice in a row) or by the time taken (`sorting`). Two more rules work on top of it:
+
+* **New photos first** (`new_photos_first=1`, on by default): a photo added to a source after its first scan and
+  taken in the last 30 days (the time in its EXIF, else the time of its file) is shown before the others, the first
+  found first, in both orders. It doesn't move the order: then the photos go on where they were. Copying an old
+  folder in brings no new photos (their EXIF time is old); local photos count once the background indexing has read
+  their EXIF. With the prefetch queue (see [Without the Internet](#without-the-internet)) a new photo comes after
+  the photos already queued
+* **No series** (`no_series_minutes=10`, random order only): photos taken a few minutes apart (a burst, ten shots of
+  the same view) don't follow each other: a photo taken less than that many minutes from the one before it is drawn
+  again (a few times). Photos without the time taken in their EXIF are not compared; `0` turns it off
+
+*Previous Photo* shows the photo shown before the current one; each time one further back, up to the last 20 shown
+photos. It is on the *Tools* page of the WebUI, in the Telegram bot (`/previous`, a button under `/current`), in the
+API (`action=previous`), a button in [Home Assistant](#home-assistant) and can be put on a
+[button](#buttons-on-the-frame). The file comes from the cache of the shown photos when it is there, else it is
+fetched again; photos removed from their source are passed over. It doesn't change the order or the random cycle:
+the next photo change goes on as before, and *Previous Photo* after it starts from the end again.
+
 ### Message on the frame
 
 A message or a picture can be shown on the frame for a time instead of the photo: "Dinner is ready", "Dentist at
@@ -1140,7 +1223,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --previous | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--previous`: the [photo shown before](#order-of-the-photos) instead; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), make API keys, delete, etc.

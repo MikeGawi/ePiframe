@@ -2,7 +2,8 @@
 
 ``backup.json``: the format, the ePiframe version, the time and the plugins (their
 folders and the repositories they were installed from); ``config.cfg``;
-``plugins/order.cfg`` and ``plugins/tiles.cfg``; ``plugins/<folder>/config.cfg``.
+``plugins/order.cfg`` and ``plugins/tiles.cfg``; ``plugins/<folder>/config.cfg``
+and ``plugins/cadence_<folder>.cfg``.
 With the logins also ``users.db``, ``drive_key.json`` and
 ``plugins/<folder>/oauth_token.json``. The plugins' code isn't in it.
 
@@ -18,6 +19,7 @@ from typing import Any
 
 from epiframe.backup import BackupError
 from epiframe.backup.crypto import decrypt, encrypt
+from epiframe.plugins.cadence import cadence_name
 from epiframe.plugins.installer import CONFIG
 from epiframe.plugins.manager import ORDER_FILE
 from epiframe.plugins.oauth import TOKEN_FILE
@@ -35,12 +37,14 @@ PLUGINS = "plugins"
 @dataclass(frozen=True)
 class PluginBackup:
     """A plugin folder; ``url``: the repository the installer got it from (empty:
-    copied by hand), ``token``: its login to a service."""
+    copied by hand), ``token``: its login to a service, ``cadence``: the cadence
+    of its photo source (in the plugins folder)."""
 
     folder: str
     url: str = ""
     config: str | None = None
     token: str | None = None
+    cadence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,7 @@ def files(backup: Backup) -> dict[str, str | bytes | None]:
     for plugin in backup.plugins:
         files[f"{PLUGINS}/{plugin.folder}/{CONFIG}"] = plugin.config
         files[f"{PLUGINS}/{plugin.folder}/{TOKEN_FILE}"] = plugin.token
+        files[f"{PLUGINS}/{cadence_name(plugin.folder)}"] = plugin.cadence
     return files
 
 
@@ -137,6 +142,7 @@ def _plugin(reader: _Reader, item: dict[str, Any]) -> PluginBackup:
         str(item["url"]),
         reader.text(f"{PLUGINS}/{folder}/{CONFIG}"),
         reader.text(f"{PLUGINS}/{folder}/{TOKEN_FILE}"),
+        reader.text(f"{PLUGINS}/{cadence_name(folder)}"),
     )
 
 

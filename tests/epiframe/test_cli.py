@@ -315,6 +315,15 @@ def test_busy_icon(
 
 
 @pytest.mark.usefixtures("plugins")
+def test_prepare_the_previous_photo(update: MagicMock) -> None:
+    assert cli.main(Trigger.PREVIOUS.arguments) == 0
+
+    assert update.call_args.args[3] is Mode.PREPARE
+    update.return_value.previous.assert_called_once_with()
+    update.return_value.run.assert_not_called()
+
+
+@pytest.mark.usefixtures("plugins")
 def test_prepare_of_the_service_defers_full_scans(
     update: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -339,6 +348,19 @@ def test_index(
     assert len(indexed) == 1
     assert not Path("pid").exists()  # not a photo change: no PID file
     assert " : Done in 00:00:0" in output(capsys)
+
+
+@pytest.mark.usefixtures("plugins")
+def test_prefetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs: list[object] = []
+    monkeypatch.setattr(
+        cli, "run_prefetch", lambda config, plugins: runs.append(config)
+    )
+
+    assert cli.main(["prefetch"]) == 0
+
+    assert len(runs) == 1
+    assert not Path("pid").exists()
 
 
 @pytest.mark.usefixtures("plugins")

@@ -198,7 +198,13 @@ class PluginManager:
         return [plugin for plugin in self.enabled() if plugin.implements(hook)]
 
     def sources(self) -> list[Plugin]:
-        return self.with_hook("source_photos")
+        """Enabled plugins with a photo source (``source_photos`` or
+        ``source_changes``), in the execution order."""
+        return [
+            plugin
+            for plugin in self.enabled()
+            if plugin.implements("source_photos") or plugin.implements("source_changes")
+        ]
 
     def source_of(self, photo: Photo) -> Plugin | None:
         """The enabled plugin whose source the photo comes from."""

@@ -197,11 +197,17 @@ class Plugin(Base):
         config=DEFAULT_CONFIG.replace("is_enabled=1", "is_enabled=0"),
     )
     write_plugin("plain")
+    write_plugin(
+        "changes",
+        source=source.replace(
+            "def source_photos(self):", "def source_changes(self, token):"
+        ),
+    )
 
     plugins = manager(plugins_dir)
 
-    assert [p.folder for p in plugins.enabled()] == ["plain", "source"]
-    assert [p.folder for p in plugins.sources()] == ["source"]
+    assert [p.folder for p in plugins.enabled()] == ["changes", "plain", "source"]
+    assert [p.folder for p in plugins.sources()] == ["changes", "source"]
     assert plugins.with_hook("postprocess_photo") == []
     found = plugins.source_of(Photo("a.jpg", "plugin:source", datetime(2024, 1, 1)))
     assert found is not None

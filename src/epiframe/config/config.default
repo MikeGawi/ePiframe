@@ -41,6 +41,14 @@ drive_key_file=drive_key.json
 # Default: 1 (on)
 drive_subfolders=1
 
+# Photos fetched ahead in the background (Google Drive, plugins), so the photo
+# changes go on without the internet for a while; then the last 10 shown photos
+# are shown again, then the local photos. Kept in cache_path ([General]), at most
+# 300 MB with the shown ones. 0: only the photo to show is fetched, at its change.
+# Value 0-20.
+# Default: 5
+prefetch_photos=5
+
 [General]
 
 # Temperature units: metric (Celsius) or imperial (Fahrenheit).
@@ -86,6 +94,12 @@ convert_bin_path=/usr/bin/convert
 # Path and name of the FBI image viewer binary (HDMI displays).
 # Default: /usr/bin/fbi
 fbi_bin_path=/usr/bin/fbi
+
+# Folder of the photos fetched ahead (prefetch_photos, [Sources]), the last shown
+# ones kept for a frame without the internet and the stored weather forecast
+# (created if it doesn't exist).
+# Default: cache
+cache_path=cache
 
 # Path and name of the photo index database (photos of all sources, the last
 # shown photo and the random cycle).
@@ -481,12 +495,14 @@ pimoroni_saturation=0.8
 # Default: 0 (off)
 randomize=0
 
-# Show only photos taken (or changed) from this date and time on,
+# Show only photos taken from this date and time on (the time in the photo's
+# EXIF, else the time the file was changed),
 # as YYYY-MM-DD hh:mm:ss (e.g. 2020-05-01 10:01:17). Empty: no limit.
 # Default: empty
 photos_from=
 
-# Show only photos taken (or changed) until this date and time,
+# Show only photos taken until this date and time (the time in the photo's
+# EXIF, else the time the file was changed),
 # as YYYY-MM-DD hh:mm:ss (e.g. 2020-05-01 10:01:17). Empty: no limit.
 # Default: empty
 photos_to=
@@ -500,6 +516,18 @@ no_photos=
 # first) or desc (newest first). Not with the random order.
 # Default: none
 sorting=none
+
+# In the random order, no series: a photo taken less than this many minutes
+# before or after the previous photo is drawn again (a few times). Photos
+# without the time taken in their EXIF are not compared. 0: off.
+# Default: 10
+no_series_minutes=10
+
+# Show the new photos first: those added to a source after its first scan and
+# taken (else their file changed) in the last 30 days, in both orders. An old
+# folder copied in is not new. They are queued like the others (prefetch_photos).
+# Default: 1 (on)
+new_photos_first=1
 
 [Weather]
 
@@ -541,6 +569,44 @@ font_color=white
 # ([Display]).
 # Default: 0 (only with the photo change)
 weather_refresh=0
+
+[Photo info]
+
+# Show the information of the photo on it: when and where it was taken, its caption.
+# Default: 0 (off)
+show_photo_info=0
+
+# The date the photo was taken (from its EXIF data; nothing when it is unknown).
+# Default: 1 (on)
+info_date=1
+
+# The place where the photo was taken (from its GPS position), e.g. "Kraków, Poland",
+# in the language of [General]. The names come from OpenStreetMap (Nominatim,
+# place names © OpenStreetMap contributors): the position is sent to
+# nominatim.openstreetmap.org rounded to about 100 m, once for each place (the names
+# are kept in the photo index).
+# Default: 0 (off)
+info_place=0
+
+# The caption of the photo: its description in Google Drive or the comment of the image
+# file, without the hot word of interval_mult_hotword. Comments written by cameras and
+# programs are left out.
+# Default: 0 (off)
+info_caption=0
+
+# Corner of the photo info: 0 left-top, 1 right-top, 2 left-bottom, 3 right-bottom,
+# or 4: a tile of the grid (its size and place in Plugins -> Tiles of the WebUI).
+# Not in the corner of the weather stamp or of the status icons.
+# Default: 2 (left-bottom)
+info_position=2
+
+# Font size of the photo info.
+# Default: 20
+info_font=20
+
+# Font color of the photo info: white or black (the outline has the other color).
+# Default: white
+info_font_color=white
 
 [Telegram bot]
 
