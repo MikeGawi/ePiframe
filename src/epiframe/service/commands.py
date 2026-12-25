@@ -34,6 +34,7 @@ log = get_logger("service")
 
 OK = "OK"
 BUSY = "The frame is changing the photo: try again when it is shown"
+NO_PREVIOUS = "No photo shown before to go back to"
 NOT_EPAPER = "Only for an e-Paper display"
 LONGER_OFF = "Interval multiplication is disabled in configuration"
 INVALID_NUMBER = "Invalid number"
@@ -213,6 +214,11 @@ class Frame(Protocol):
 
     def next_photo(self) -> None: ...
 
+    def previous_photo(self) -> None: ...
+
+    @property
+    def has_previous(self) -> bool: ...
+
     def hold(self, until: datetime) -> None: ...
 
     def release(self) -> None: ...
@@ -240,6 +246,15 @@ def next_photo(frame: Frame, _argument: str) -> str:
     if frame.busy:  # it would change the photo twice
         raise Refused(BUSY)
     frame.next_photo()
+    return OK
+
+
+def previous_photo(frame: Frame, _argument: str) -> str:
+    if frame.busy:
+        raise Refused(BUSY)
+    if not frame.has_previous:
+        raise Refused(NO_PREVIOUS)
+    frame.previous_photo()
     return OK
 
 
@@ -342,6 +357,13 @@ def frame_commands(frame: Frame) -> list[Command]:
             Level.CONTROL,
             partial(next_photo, frame),
             button=Button("Next Photo", "bi bi-skip-end"),
+        ),
+        Command(
+            "previous",
+            "Show the photo shown before (again: one further back)",
+            Level.CONTROL,
+            partial(previous_photo, frame),
+            button=Button("Previous Photo", "bi bi-skip-start"),
         ),
         Command(
             "longer",

@@ -517,6 +517,18 @@ no_photos=
 # Default: none
 sorting=none
 
+# In the random order, no series: a photo taken less than this many minutes
+# before or after the previous photo is drawn again (a few times). Photos
+# without the time taken in their EXIF are not compared. 0: off.
+# Default: 10
+no_series_minutes=10
+
+# Show the new photos first: those added to a source after its first scan and
+# taken (else their file changed) in the last 30 days, in both orders. An old
+# folder copied in is not new. They are queued like the others (prefetch_photos).
+# Default: 1 (on)
+new_photos_first=1
+
 [Weather]
 
 # Show the weather (icon and temperature) on the photo, from OpenWeather.

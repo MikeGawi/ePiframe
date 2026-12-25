@@ -46,6 +46,7 @@
       * [Display](#display)
       * [Times of the photo changes](#times-of-the-photo-changes)
       * [Hold the photo](#hold-the-photo)
+      * [Order of the photos](#order-of-the-photos)
       * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
@@ -444,6 +445,7 @@ original - Show current original photo
 stats - Show statistics charts (# = day, week, month or year)
 log - Show the last lines of the log (# = how many)
 next - Show the next photo
+previous - Show the photo shown before (again: one further back)
 longer - Show the current photo # times longer
 hold - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
 resume - Change the photos again after a hold
@@ -465,7 +467,7 @@ sleep - Show or change the sleep hours (# = 23 6, or off)
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
 
-The photos of `current` and `original` come with buttons: *Next*, *Longer ×2* and *Original* (or *Current*). A button does
+The photos of `current` and `original` come with buttons: *Previous*, *Next*, *Longer ×2* and *Original* (or *Current*). A button does
 what its command does (also the log line of who did it) and answers with a short popup. `stats` sends one picture with the
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
@@ -733,7 +735,7 @@ to write in YAML.
 | Problem | On while the photo change or the background indexing fails or a plugin reports a problem; its attributes say what failed and why. Off again after the next good one |
 | Software | An update entity: *Update available* when the daily check (`check_new_version`) finds a new release, with a link to its notes. With `mqtt_level=admin` its *Install* starts the [update](#update-from-the-webui-the-bot-or-home-assistant) and it shows *in progress* until the frame tells the result |
 | Full panel refreshes, Partial panel refreshes | Only for an e-Paper display, see [e-Paper care](#e-paper-care) |
-| Next Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
+| Next Photo, Previous Photo, Show Longer ×2 | Buttons (`mqtt_level=control`); also the actions of the plugins |
 | Hold Photo | A switch: on = the photo stays until it is switched off, see [Hold the photo](#hold-the-photo) (`control`) |
 | Message | A text: what is set is shown on the frame for `message_minutes` (`30m Dinner is ready`: for 30 minutes), see [Message on the frame](#message-on-the-frame) (`control`) |
 | Clean Display | A button, only for an e-Paper display (`control`) |
@@ -797,7 +799,7 @@ and choose what each button does. Changes of this section are used within a minu
 | `button_d`, `button_d_pin` | empty (not used), `24` | |
 
 * A button runs a command of the [Telegram bot](#telegram-bot) that changes something, with its argument: `next`,
-  `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
+  `previous`, `longer 2`, `hold toggle` ([keeps the photo](#hold-the-photo) and lets it go again), `display toggle` (turns an HDMI
   display on and off), `interval 30m`, `weather off`, `restart`,
   `reboot`, `poweroff`, or an action of a plugin (its id). The bot itself doesn't have to be on
 * `restart`, `reboot`, `poweroff` and `storage` need the button held for 3 seconds, so nobody does it by accident
@@ -1130,6 +1132,28 @@ Times out of the [working hours](#working-hours) are skipped; there must be at l
 * After the hold a photo whose time has passed changes right away, with `change_times` at the next of the times
 * *Next update* in the status bar says *on hold*
 
+### Order of the photos
+
+The `[Filtering]` section chooses which photos are shown and in which order: random (`randomize`, every photo once per
+cycle, never the same one twice in a row) or by the time taken (`sorting`). Two more rules work on top of it:
+
+* **New photos first** (`new_photos_first=1`, on by default): a photo added to a source after its first scan and
+  taken in the last 30 days (the time in its EXIF, else the time of its file) is shown before the others, the first
+  found first, in both orders. It doesn't move the order: then the photos go on where they were. Copying an old
+  folder in brings no new photos (their EXIF time is old); local photos count once the background indexing has read
+  their EXIF. With the prefetch queue (see [Without the Internet](#without-the-internet)) a new photo comes after
+  the photos already queued
+* **No series** (`no_series_minutes=10`, random order only): photos taken a few minutes apart (a burst, ten shots of
+  the same view) don't follow each other: a photo taken less than that many minutes from the one before it is drawn
+  again (a few times). Photos without the time taken in their EXIF are not compared; `0` turns it off
+
+*Previous Photo* shows the photo shown before the current one; each time one further back, up to the last 20 shown
+photos. It is on the *Tools* page of the WebUI, in the Telegram bot (`/previous`, a button under `/current`), in the
+API (`action=previous`), a button in [Home Assistant](#home-assistant) and can be put on a
+[button](#buttons-on-the-frame). The file comes from the cache of the shown photos when it is there, else it is
+fetched again; photos removed from their source are passed over. It doesn't change the order or the random cycle:
+the next photo change goes on as before, and *Previous Photo* after it starts from the end again.
+
 ### Message on the frame
 
 A message or a picture can be shown on the frame for a time instead of the photo: "Dinner is ready", "Dentist at
@@ -1199,7 +1223,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --previous | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--previous`: the [photo shown before](#order-of-the-photos) instead; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), make API keys, delete, etc.

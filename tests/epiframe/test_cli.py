@@ -315,6 +315,15 @@ def test_busy_icon(
 
 
 @pytest.mark.usefixtures("plugins")
+def test_prepare_the_previous_photo(update: MagicMock) -> None:
+    assert cli.main(Trigger.PREVIOUS.arguments) == 0
+
+    assert update.call_args.args[3] is Mode.PREPARE
+    update.return_value.previous.assert_called_once_with()
+    update.return_value.run.assert_not_called()
+
+
+@pytest.mark.usefixtures("plugins")
 def test_prepare_of_the_service_defers_full_scans(
     update: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

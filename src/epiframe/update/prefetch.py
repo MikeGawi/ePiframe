@@ -35,7 +35,8 @@ from epiframe.photos.selection import Selection
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.sources.drive import DriveSource
-from epiframe.update.cadence import not_usual
+from epiframe.update import order
+from epiframe.update.cadence import Turn, not_usual
 from epiframe.update.fetch import Fetcher, Originals
 from epiframe.update.sources import drive_source
 
@@ -88,15 +89,22 @@ def _valid(index: PhotoIndex, entry: Entry, selection: Selection) -> bool:
     return index.selects(entry.photo, selection)
 
 
-def _last(index: PhotoIndex) -> tuple[Photo | None, Photo | None]:
-    """The photo the order goes on from (the last queued or the last usual one)
-    and the one the pick must differ from (the last queued, or on the frame: e.g.
-    a picture of a cadence source)."""
-    queued = index.queued()
-    if queued:
-        return queued[-1].photo, queued[-1].photo
-    last = index.last_shown()
-    return last, index.on_frame() or last
+def _last(config: ValueSource, index: PhotoIndex) -> tuple[Photo | None, Photo | None]:
+    """The photo the order goes on from (the last queued or the last usual one;
+    a new photo queued first is out of the order) and the one the pick must
+    differ from (the last queued, or on the frame: e.g. a picture of a cadence
+    source)."""
+    queued = [entry.photo for entry in index.queued()]
+    last = _last_in_order(config, index, queued) or index.last_shown()
+    return last, queued[-1] if queued else index.on_frame() or last
+
+
+def _last_in_order(
+    config: ValueSource, index: PhotoIndex, queued: list[Photo]
+) -> Photo | None:
+    """The last of the ``queued`` photos that isn't a new one (shown first)."""
+    in_order = [photo for photo in queued if not order.is_new(config, index, photo)]
+    return in_order[-1] if in_order else None
 
 
 class Prefetch:
@@ -174,11 +182,10 @@ class Prefetch:
     def _pick(self, index: PhotoIndex, selection: Selection) -> Photo | None:
         """The photo after the last queued one (or the one on the frame);
         ``None``: no other photo can follow it."""
-        last, before = _last(index)
-        if bool(self.config.getint("randomize")):
-            photo = index.random_photo(selection, exclude=before)
-        else:
-            photo = index.next_photo(selection, after=last)
+        last, before = _last(self.config, index)
+        photo = order.pick(
+            self.config, index, Turn(selection), after=last, exclude=before
+        )
         return None if photo is None or same(photo, before) else photo
 
     def _add(self, index: PhotoIndex, photo: Photo) -> bool:

@@ -169,3 +169,19 @@ def test_forget(index: PhotoIndex, queue: QueuedPhotos) -> None:
 
     assert index.pooled() == []
     assert not Path("cache", f"photo_{entry}.jpg").exists()
+
+
+def test_pooled_file_of_a_photo_shown_before(
+    index: PhotoIndex, queue: QueuedPhotos
+) -> None:
+    cached(index, A, shown=True)
+    entry = cached(index, B, shown=True)
+    Path("cache", f"photo_{entry}.jpg").unlink()  # gone
+
+    assert queue.pooled_file(index, A) == Fetched(Path("origphoto.jpg"), "#hot")
+    assert Path("origphoto.jpg").read_bytes() == b"a.jpg"
+    assert [pooled.photo for pooled in index.pooled()] == [A, B]  # the same order
+    assert queue.pooled_file(index, B) is None
+    assert queue.pooled_file(index, C) is None
+    changed = Photo(A.id, A.source, datetime(2024, 6, 1))
+    assert queue.pooled_file(index, changed) is None  # another version of it

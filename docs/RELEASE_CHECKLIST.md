@@ -165,6 +165,10 @@ HDMI:
       changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
       the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
       `prefetch_photos=0` empties `cache/`
+- [ ] Photo order: a few photos copied into a new folder of the local photos (taken this month) are shown next, after the
+      queued ones, then the order goes on where it was; an old folder copied in is not; with `randomize=1` a burst of
+      shots (seconds apart) doesn't come one after another; *Previous Photo* (WebUI, `/previous`, Home Assistant) goes
+      back one photo each time, offline too for the cached ones, and *Next Photo* then goes on with the order
 - [ ] Cadence of a plugin source (*Plugins* → the plugin → *Cadence*): `between` with `every_photos=2` shows its picture
       every 3rd change and the other photos go on in order; `instead` with `cadence_from=sunset`, `cadence_to=sunrise`
       shows only its pictures after sunset; `with` within `8:00`-`18:00` hides it in the evening

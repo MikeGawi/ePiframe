@@ -265,6 +265,13 @@ def _filtering_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("no_photos", INTEGER, min_value=1, not_empty=False),
         ConfigProperty("sorting", possible=selection.Sorting.values()),
+        ConfigProperty(
+            "no_series_minutes",
+            INTEGER,
+            min_value=0,
+            max_value=selection.MAX_SERIES_MINUTES,
+        ),
+        ConfigProperty("new_photos_first", BOOLEAN),
     ]
 
 
