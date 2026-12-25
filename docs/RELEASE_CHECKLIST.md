@@ -165,6 +165,9 @@ HDMI:
       changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
       the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
       `prefetch_photos=0` empties `cache/`
+- [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
+      (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
+      photos stand one above the other; the info stamp shows both; *Original* in the WebUI shows the pair
 - [ ] Photo order: a few photos copied into a new folder of the local photos (taken this month) are shown next, after the
       queued ones, then the order goes on where it was; an old folder copied in is not; with `randomize=1` a burst of
       shots (seconds apart) doesn't come one after another; *Previous Photo* (WebUI, `/previous`, Home Assistant) goes

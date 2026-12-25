@@ -14,9 +14,10 @@ from enum import Enum
 
 from epiframe.config.property import ValueSource
 from epiframe.core.files import try_lock
-from epiframe.core.interval import IntervalMultiplier
+from epiframe.core.interval import NO_MULTIPLIER, IntervalMultiplier, multiplier_of
 from epiframe.core.logs import get_logger
 from epiframe.photos.index import PhotoIndex
+from epiframe.photos.info import PhotoInfo
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection
 from epiframe.plugins.manager import PluginManager
@@ -27,6 +28,7 @@ from epiframe.update import UpdateError, order
 from epiframe.update.cadence import Turn, plan_turn, turn_shown
 from epiframe.update.fetch import Fetched, Fetcher, Originals
 from epiframe.update.info import stamp_info
+from epiframe.update.pairs import Pairs
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.queued import QueuedPhotos, Taken
 from epiframe.update.sources import Sources, drive_source, index_lock_file
@@ -41,6 +43,12 @@ INDEX_POLL = 5
 NO_PREVIOUS = "No photo shown before to go back to"
 
 log = get_logger("update")
+
+
+def _with_second(info: PhotoInfo | None, second: PhotoInfo | None) -> PhotoInfo | None:
+    """The photo info of a pair (of the first photo only when the second has
+    none)."""
+    return replace(info, second=second) if info and second else info
 
 
 class Mode(Enum):
@@ -73,6 +81,7 @@ class PhotoUpdate:
         self.originals = Originals(config, pipeline.magick)
         self.fetcher = Fetcher(self.originals, plugins, self.drive)
         self.queue = QueuedPhotos(config, self.fetcher, self.originals)
+        self.pairs = Pairs(config, pipeline, self.fetcher, self.queue, self.originals)
 
     @property
     def magick(self) -> ImageMagick:
@@ -151,16 +160,8 @@ class PhotoUpdate:
         while True:
             with times.measure(Step.GETTING):
                 last = failed[-1] if failed else None
-                taken = self._get(index, turn, last)
+                taken, info = self._paired(index, turn, self._get(index, turn, last))
                 photo, fetched = taken.photo, taken.fetched
-                info = stamp_info(
-                    self.config,
-                    self.magick,
-                    index,
-                    fetched.path,
-                    photo=photo,
-                    description=fetched.description,
-                )
             try:
                 with times.measure(Step.CONVERSION):
                     self.pipeline.prepare(fetched.path, photo, info)
@@ -174,6 +175,39 @@ class PhotoUpdate:
         # the photos are broken, not the settings: this one was converted
         index.converted(photo, {*failed} - {photo})
         self._shown(index, turn, taken)
+
+    def _paired(
+        self, index: PhotoIndex, turn: Turn, taken: Taken
+    ) -> tuple[Taken, PhotoInfo | None]:
+        """``taken`` with its second photo joined to it (``photo_pairs``) and the
+        photo info of both."""
+        pair = self.pairs.second(index, turn, taken, mark=self.mode is not Mode.NO_SKIP)
+        if pair is None:
+            return taken, self._info(index, taken)
+        info, second = self._info(index, pair.first), self._info(index, pair.second)
+        multiplier = self._multiplier_of(pair.second.fetched)
+        joined = self.pairs.join(pair)
+        if joined is None:
+            return taken, info
+        self._longer(multiplier)
+        self._mark_second(index, turn, pair.second.photo)
+        return joined, _with_second(info, second)
+
+    def _mark_second(self, index: PhotoIndex, turn: Turn, photo: Photo) -> None:
+        """The second photo of a pair counts as shown; the order goes on after
+        the first one."""
+        if self.mode is not Mode.NO_SKIP:
+            index.mark_shown(photo, turn.selection, remember=False)
+
+    def _info(self, index: PhotoIndex, taken: Taken) -> PhotoInfo | None:
+        return stamp_info(
+            self.config,
+            self.magick,
+            index,
+            taken.fetched.path,
+            photo=taken.photo,
+            description=taken.fetched.description,
+        )
 
     def _not_converted(self, index: PhotoIndex, taken: Taken) -> None:
         """Its cached file (of the queue or the pool) isn't kept."""
@@ -342,6 +376,19 @@ class PhotoUpdate:
             self.config.get("interval_mult_hotword"),
             self.config.getint("interval_max_mult"),
         )
+
+    def _multiplier_of(self, fetched: Fetched) -> int:
+        """The display time multiplier of the hot word of ``fetched``."""
+        if not bool(self.config.getint("interval_mult")) or self.mode is Mode.NO_SKIP:
+            return NO_MULTIPLIER
+        text = fetched.description or self._comment(fetched)
+        return multiplier_of(text, self.config.get("interval_mult_hotword"))
+
+    def _longer(self, multiplier: int) -> None:
+        """The longer of the stored multiplier and ``multiplier`` (a pair)."""
+        stored = IntervalMultiplier(self.config.get("interval_mult_file"))
+        if multiplier > stored.read():
+            stored.save(min(multiplier, self.config.getint("interval_max_mult")))
 
     def _comment(self, fetched: Fetched) -> str:
         try:

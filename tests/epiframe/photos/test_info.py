@@ -37,6 +37,33 @@ def test_lines() -> None:
     assert PhotoInfo(TAKEN).tile_lines("en") == ["15 December 2024"]
 
 
+def test_lines_of_a_pair() -> None:
+    other = PhotoInfo(datetime(2023, 7, 1), "Gdańsk", "")
+    pair = PhotoInfo(TAKEN, "Kraków", "Wigilia", second=other)
+
+    assert pair.stamp_lines("en") == [
+        "Wigilia",
+        "15 December 2024 · Kraków | 1 July 2023 · Gdańsk",
+    ]
+    assert pair.tile_lines("en") == [
+        "15 December 2024 | 1 July 2023",
+        "Kraków | Gdańsk",
+        "Wigilia",
+    ]
+    same_day = PhotoInfo(TAKEN, "Kraków", second=PhotoInfo(TAKEN, "Kraków", "Sanki"))
+    assert same_day.stamp_lines("en") == ["Sanki", "15 December 2024 · Kraków"]
+    assert PhotoInfo(second=PhotoInfo(caption="x"))
+
+
+def test_file_of_a_pair(tmp_path: Path) -> None:
+    path = tmp_path / "info_photo.json"
+    pair = PhotoInfo(TAKEN, "Kraków", second=PhotoInfo(TAKEN, caption="Sanki"))
+
+    pair.write(path)
+
+    assert PhotoInfo.read(path) == pair
+
+
 def test_file(tmp_path: Path) -> None:
     path = tmp_path / "info_photo.json"
 

@@ -441,6 +441,13 @@ background_color=white
 # Default: medium
 background_blur=medium
 
+# Two portrait photos side by side on a horizontal frame (two landscape ones
+# stacked on a vertical frame), each filling its half as set by background_color.
+# The second is the next photo of the same shape; without one (or its size not
+# known yet) the photo is shown alone. The photo info shows both.
+# Default: 0 (off)
+photo_pairs=0
+
 # Rotate the photo according to its EXIF orientation (set by the camera's
 # orientation sensor). The original photo file stays as it is.
 # Default: 0 (off)

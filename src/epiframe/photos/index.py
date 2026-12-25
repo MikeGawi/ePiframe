@@ -217,6 +217,9 @@ RANDOM_OFFSET = (
 PROBES = 64
 # the skipped photo by its rowid (in every index: the pick reads only the index)
 SKIP = "position IS NOT :skip"
+# the shapes of the photos (the size known: the upright photo)
+PORTRAIT = "height > width"
+LANDSCAPE = "width > height"
 MAX_ROWID = 2**63 - 1
 # picks drawn again when a random photo is of the series of the previous one
 SERIES_TRIES = 5
@@ -276,8 +279,8 @@ def _marks(prefix: str, sources: Iterable[str]) -> str:
 
 
 def _source_conditions(selection: Selection) -> list[str]:
-    """The conditions of the sources of the selection (none: all of them), and
-    of the queue."""
+    """The conditions of the sources of the selection (none: all of them), of
+    the queue and of the shape."""
     conditions = {
         f"source IN ({_marks('source', selection.sources or ())})": (
             selection.sources is not None
@@ -286,6 +289,8 @@ def _source_conditions(selection: Selection) -> list[str]:
             selection.excluded
         ),
         UNQUEUED: selection.unqueued,
+        PORTRAIT: selection.portrait is True,
+        LANDSCAPE: selection.portrait is False,
     }
     return [condition for condition, needed in conditions.items() if needed]
 
@@ -887,6 +892,14 @@ class PhotoIndex(QueueTable, HistoryTable):
             parameters,
         ).fetchone()
         return _photo(row) if row else None
+
+    def is_shown(self, photo: Photo) -> bool:
+        """Whether ``photo`` was shown in this random cycle."""
+        row = self._connection.execute(
+            "SELECT shown FROM photos WHERE source = ? AND id = ?",
+            (photo.source, photo.id),
+        ).fetchone()
+        return bool(row and row[0])
 
     def is_new(
         self, photo: Photo, since: datetime, unread: Collection[str] = ()

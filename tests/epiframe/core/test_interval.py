@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from epiframe.core.interval import NO_MULTIPLIER, IntervalMultiplier
+from epiframe.core.interval import NO_MULTIPLIER, IntervalMultiplier, multiplier_of
 
 
 @pytest.fixture
@@ -61,3 +61,11 @@ def test_save_from_description(
     multiplier.save_from_description(description, "HOTWORD", 10)
 
     assert multiplier.read() == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [("Frame 3", 3), ("frame", NO_MULTIPLIER), ("no word", NO_MULTIPLIER)],
+)
+def test_multiplier_of(description: str, expected: int) -> None:
+    assert multiplier_of(description, "Frame") == expected

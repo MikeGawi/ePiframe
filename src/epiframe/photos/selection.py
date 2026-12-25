@@ -32,7 +32,9 @@ class Selection:
     (``None``: of all); ``excluded``: not the photos of these sources (the
     cadence of the plugin sources, :mod:`epiframe.update.cadence`).
     ``unqueued``: not the photos waiting in the prefetch queue
-    (:mod:`epiframe.photos.queue`).
+    (:mod:`epiframe.photos.queue`). ``portrait``: only the photos higher than
+    wide (``True``) or wider than high (``False``), their size known (the
+    second photo of a pair).
     """
 
     after: datetime | None = None
@@ -42,6 +44,7 @@ class Selection:
     sources: frozenset[str] | None = None
     excluded: frozenset[str] = frozenset()
     unqueued: bool = False  # without the photos in the prefetch queue
+    portrait: bool | None = None  # only of this shape (None: any)
 
     def __post_init__(self) -> None:
         for name in ("after", "before"):

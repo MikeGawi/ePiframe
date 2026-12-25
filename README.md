@@ -32,6 +32,7 @@ from a web interface, a Telegram bot or a REST API.
 * **Scheduling:** change the photo every N minutes or at fixed times (e.g. every morning), show some photos
   longer (a *hot word* in the photo comment or description), hold a photo, off hours per day of the week (also
   by the sunrise and sunset) with HDMI display power control.
+* **Two portrait photos side by side** on a horizontal frame (two landscape ones stacked on a vertical frame).
 * **Selection:** random (every photo once per cycle, never the same one twice in a row, no series of shots taken
   minutes apart), newest or oldest first, new photos first, the previous photo again, filters by date and number of
   photos.
