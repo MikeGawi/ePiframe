@@ -12,7 +12,7 @@ import requests_mock
 from google.auth.transport.requests import AuthorizedSession
 
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
+from epiframe.photos.model import Details, Photo
 from epiframe.photos.selection import Selection
 from epiframe.sources import drive
 from epiframe.sources import drive as drive_module
@@ -184,6 +184,33 @@ def test_drive_file_defaults() -> None:
 
     assert file == DriveFile("f1", "", "")
     assert file.extension == ""
+    assert file.details() == Details()
+
+
+@pytest.mark.parametrize(
+    ("rotation", "size"), [(0, (4000, 3000)), (1, (3000, 4000)), (2, (4000, 3000))]
+)
+def test_drive_file_details(rotation: int, size: tuple[int, int]) -> None:
+    file = DriveFile.from_json(
+        {
+            "id": "f1",
+            "imageMediaMetadata": {
+                "time": TAKEN,
+                "width": 4000,
+                "height": 3000,
+                "rotation": rotation,
+                "location": {"latitude": 50.06, "longitude": -19.94, "altitude": 220},
+            },
+        }
+    )
+
+    assert file.details() == Details(datetime(2024, 5, 1, 10), *size, 50.06, -19.94)
+
+
+def test_drive_file_details_without_a_place() -> None:
+    file = DriveFile("f1", "a.jpg", "image/jpeg", latitude=0.0, longitude=0.0)
+
+    assert file.details() == Details()
 
 
 @pytest.mark.parametrize("taken", ["", "0000:00:00 00:00:00", "garbage"])
@@ -340,7 +367,8 @@ def test_settings(fake: FakeDrive) -> None:
     source = DriveSource(fake, [ROOT, "second", ROOT], False, ["JPG", "png"])
 
     assert source.roots == (ROOT, "second")
-    assert source.settings == f"{ROOT},second|0|jpg,png"
+    # the listing version: a new one lists the tree again once
+    assert source.settings == f"{ROOT},second|0|jpg,png|{drive.LISTING_VERSION}"
 
 
 def test_photos_recursive(source: DriveSource) -> None:
@@ -527,6 +555,8 @@ def test_sync_applies_changes(
         "x", DRIVE_SOURCE, datetime(2023, 1, 1)
     )
     assert index.source_state(DRIVE_SOURCE)[PAGE_TOKEN_KEY] == str(len(fake.log))
+    taken = Details(datetime(2025, 1, 1, 8))
+    assert index.details(Photo("new", DRIVE_SOURCE, datetime(2025, 1, 1, 8))) == taken
 
 
 def test_sync_change_of_a_photo_that_is_no_photo_anymore(
@@ -634,6 +664,20 @@ def test_sync_full_listing_after_settings_change(
 
     assert result == drive.SyncResult(changes=0, photos=2, full=True)
     assert index_folders(index) == {ROOT}
+
+
+def test_frames_of_an_older_listing_list_their_tree_again(
+    fake: FakeDrive, source: DriveSource, index: PhotoIndex
+) -> None:
+    source.sync(index, NOW)
+    old = source.settings.removesuffix(f"|{drive.LISTING_VERSION}")
+    index.set_source_state(DRIVE_SOURCE, {drive.SETTINGS_KEY: old})
+    index.set_details([Photo("a", DRIVE_SOURCE, datetime(2024, 5, 1, 10))])
+    fake.files["a"] = photo("a", width=40, height=30)
+
+    assert source.sync(index, NOW + timedelta(hours=1)).full
+    details = index.details(Photo("a", DRIVE_SOURCE, datetime(2024, 5, 1, 10)))
+    assert details == Details(datetime(2024, 5, 1, 10), 40, 30)
 
 
 def test_sync_without_token_is_a_full_listing(

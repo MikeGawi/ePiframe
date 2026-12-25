@@ -53,7 +53,7 @@
 				{% set key = row.source.key %}
 				{% set placed = row.placement %}
 				<tr id="tile-{{ key | replace('.', '-') }}">
-					<th scope="row" class="fw-semibold">{{ row.source.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% endif %}</th>
+					<th scope="row" class="fw-semibold">{{ row.source.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% elif key == info_key %} <span class="small text-body-secondary fw-normal">(the shown photo or a sample)</span>{% endif %}</th>
 					<td>
 						<select class="form-select form-select-sm" name="size-{{ key }}" aria-label="Size of the tile of {{ row.source.name }}">
 							<option value=""{{ ' selected' if not placed }}>no tile</option>

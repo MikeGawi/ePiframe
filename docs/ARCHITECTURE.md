@@ -19,7 +19,8 @@ work in short-lived child processes, so a hang or a crash there never takes the 
   picks, fetches and converts the next photo;
 * a **display process** (`python -m epiframe.display.process`) for every change of the display: the photo and
   the status icons;
-* the **background indexing** (`epiframe index`) when a full scan of a source is due.
+* the **background indexing** (`epiframe index`) when a full scan of a source is due, or local photos wait for
+  their details (the time taken, the size, the place: read from the files a chunk at a time).
 
 The service copies their output into its own log (`logs/ePiframe.log`), so one process writes and rotates it.
 Manual commands (`epiframe`, `epiframe test`, `epiframe test-display`, ...) run the same code in the terminal.
@@ -61,6 +62,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | `cleaning` | Asks the scheduler for the nightly cleaning of an e-Paper panel (`nightly_cleaning`). ([`cleaning.py`](../src/epiframe/service/cleaning.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
+| `prefetch` | While online and the queue has room (`prefetch_photos`): after every photo change, when the internet is back and every 10 minutes it runs `epiframe prefetch` at the lowest priority, the next photos picked and their files fetched into `cache_path` ([`update/prefetch.py`](../src/epiframe/update/prefetch.py)). |
 | `releases` | Looks for a new ePiframe release once a day (`check_new_version`). ([`core/releases.py`](../src/epiframe/core/releases.py)) |
 | `plugin <folder>` | The `service_thread` of each plugin that has one. |
 | `watchdog` | Only under systemd: tells systemd the service is alive while the other threads run and no photo change hangs past its time limit, so systemd restarts a stuck service. ([`watchdog.py`](../src/epiframe/service/watchdog.py)) |
@@ -84,7 +86,7 @@ sequenceDiagram
     S->>D: busy icon (partial refresh)
     S->>U: start, time limit = slide interval
     U->>U: PID file, verify the configuration
-    U->>Src: incremental scan / Drive changes / plugin source_photos
+    U->>Src: incremental scan / Drive changes / plugin source_photos or source_changes
     Src-->>I: new, changed and removed photos
     U->>I: filter, pick (random or next), mark shown
     U->>Src: fetch the photo (copy / download / plugin fetch_photo)
@@ -101,20 +103,43 @@ sequenceDiagram
 2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
    show "Busy" while its process runs) and verifies the configuration.
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
-   incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
-   `source_photos` of the plugins. A full scan that is due is left to the background indexing.
-4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
-   one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)).
+   incremental scan of the local folder (only the folders whose time changed are read, the others are only
+   asked for their time), the changes of Google Drive since the last run (Changes API), the
+   `source_photos` of the plugins (or their `source_changes` since the stored token). A full scan (a whole listing)
+   that is due is left to the background indexing. A plugin source that fails, or lists nothing while the index has
+   its photos, keeps them: the error is the plugin's problem, the other sources go on.
+4. It filters the photos (dates, number of photos) and picks one ([`update/order.py`](../src/epiframe/update/order.py)):
+   a new photo first (found after the first whole scan of its source, `fresh` in the index, taken in the last 30
+   days; it doesn't move the order), else random (each photo once per cycle, never the one on the frame, no series:
+   one taken minutes from it is drawn again) or the next one in order ([`photos/`](../src/epiframe/photos/)). The cadence of the plugin
+   sources ([`update/cadence.py`](../src/epiframe/update/cadence.py), settings in
+   [`plugins/cadence.py`](../src/epiframe/plugins/cadence.py)) can give the turn to a source instead: a random
+   picture of a source `between` the photos whose wait (`cadence:waited` in its source state) came, or only the
+   pictures of the sources `instead` within their hours; such a picture doesn't move the order of the photos.
+   With the prefetch queue ([`photos/queue.py`](../src/epiframe/photos/queue.py), a table of the index) the usual
+   photo is its first entry that still fits ([`update/queued.py`](../src/epiframe/update/queued.py)); the background
+   prefetch ([`update/prefetch.py`](../src/epiframe/update/prefetch.py), `epiframe prefetch`, run by the service)
+   picked it before and fetched its file into `cache_path`. When nothing can be fetched, a shown photo of the pool is
+   shown again (the cycle isn't touched), else a local one. Every shown photo goes to the history of the index
+   ([`photos/history.py`](../src/epiframe/photos/history.py), the last 20): `prepare --previous` (the `previous`
+   command) shows the one before the photo on the frame, from the pool or fetched again, without the sync and
+   without touching the order.
 5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
    ([`update/fetch.py`](../src/epiframe/update/fetch.py)). A photo that can't be fetched is skipped, three
-   tries at most. The hot word of the photo's description sets how much longer it stays.
+   tries at most. The hot word of the photo's description sets how much longer it stays. With `photo_pairs` a
+   photo of the paired shape gets a second one of that shape (the queue first, else picked and fetched) and
+   ImageMagick joins both into the original file, each half like a whole photo
+   ([`update/pairs.py`](../src/epiframe/update/pairs.py)); the photo info then holds both.
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
    (`clean_photo.bmp`; a strip of tiles takes its edge from the photo), then the overlays on a copy of it: the
    plugins' `postprocess_photo`, the tiles ([`tiles/`](../src/epiframe/tiles/)), the weather stamp
-   ([`weather/`](../src/epiframe/weather/)). `prepare --overlays` repeats only this step (a plugin's picture
-   changed). After a failed conversion the
+   ([`weather/`](../src/epiframe/weather/)) and the photo info stamp (date taken, place, caption:
+   [`photos/stamp.py`](../src/epiframe/photos/stamp.py)). The photo info is made before the conversion
+   ([`update/info.py`](../src/epiframe/update/info.py); the place name by Nominatim, kept in the photo index) and kept
+   in `info_photo.json` next to the converted photo. `prepare --overlays` repeats only this step (a plugin's picture
+   changed) and draws the kept photo info, without the network. After a failed conversion the
    next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
    settings: after two such failures the index skips them for 30 days or until their file changes.
 7. The service shows the converted photo through a display process, which also ends the busy and the error
@@ -141,7 +166,8 @@ flowchart LR
 
 Photo changes meanwhile use the photos indexed so far; on the very first start a photo change waits up to
 90 seconds for the first photos. The photo index is SQLite ([`photos/index.py`](../src/epiframe/photos/index.py)):
-both processes write it in short transactions, so neither blocks the other for long.
+both processes write it in short transactions, so neither blocks the other for long. Filters and the sorting use
+the time a photo was taken when it is known, else the time of its file.
 
 ## The display
 
@@ -203,8 +229,9 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | Hook | Called by | When |
 |---|---|---|
 | `settings` | every process | when the plugins are loaded |
-| `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index |
-| `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
+| `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index (an exception or an empty list while the index has its photos keeps them) |
+| `source_changes` | photo update, background indexing | instead of `source_photos` for a big library ([`sources/plugin.py`](../src/epiframe/sources/plugin.py)): the changes since the stored token at every photo change; the whole listing (`token=None`, in pages, resumable) in the background indexing when there is no token, the plugin's `config.cfg` changed, it raised `ListAgain` or a week passed |
+| `fetch_photo` | photo update, prefetch | when a photo of the plugin is picked, or queued ahead into `cache_path` (without it the photo id is a file path); `cache_photos = False`: a new picture every time, fetched only at the change |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
 | `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`) |
