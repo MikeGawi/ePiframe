@@ -4,8 +4,10 @@ tile, with a preview of the real tiles on the current photo.
 *Preview* draws the values of the form without saving them; *Save* checks them
 (declared sizes, inside the grid, no two tiles on one cell), writes ``tiles.cfg``
 and puts them on the photo: the overlays again, or a new conversion when a strip
-changed (the photo is fitted into the rest). Saved entries of sources that are
-not offered now (a plugin turned off) are kept.
+or the photo area changed (the photo is fitted into the rest). Saved entries of
+sources that are not offered now (a plugin turned off) are kept. The photo area
+is kept in the settings (``[Display] photo_area``, ``photo_area_cells``,
+``photo_area_color``).
 """
 
 import base64
@@ -15,13 +17,23 @@ from typing import Any
 
 from flask import Flask, flash, redirect, render_template, request, url_for
 
+from epiframe.config.changes import UnsavedSettings
+from epiframe.config.property import ConfigError, ValueSource
 from epiframe.core.audit import audit
 from epiframe.photos.info import PhotoInfo, info_file
 from epiframe.photos.stamp import TILE_KEY as INFO_KEY
 from epiframe.service.frame import Frame
+from epiframe.tiles.area import AreaColor, area_color
 from epiframe.tiles.compose import FrameTiles, TileSource
 from epiframe.tiles.layout import LAYOUT_FILE, read_layout, write_layout
-from epiframe.tiles.model import Edge, Placement, TileSize
+from epiframe.tiles.model import (
+    AreaKind,
+    Edge,
+    PhotoArea,
+    Placement,
+    TileSize,
+    parse_cells,
+)
 from epiframe.tiles.preview import SAMPLE_INFO, SAMPLE_WEATHER, preview_png
 from epiframe.tiles.sources import tile_sources
 from epiframe.tiles.theme import ThemeName
@@ -36,6 +48,67 @@ from epiframe.web.forms import ACTION
 
 SAVE = "save"
 PHOTO = "photo_convert_filename"
+
+
+AREA_SETTINGS = ("photo_area", "photo_area_cells", "photo_area_color")
+
+
+@dataclass(frozen=True)
+class AreaForm:
+    """The photo area of the form: the values of its settings."""
+
+    kind: str
+    cells: str
+    color: str
+
+    @classmethod
+    def of(cls, config: ValueSource) -> "AreaForm":
+        return cls(*(config.get(name) for name in AREA_SETTINGS))
+
+    @classmethod
+    def from_form(cls, form: Mapping[str, str], saved: "AreaForm") -> "AreaForm":
+        """The values of ``form`` (the ``saved`` ones where it has none)."""
+        parts = [form.get(f"area-{part}", "") for part in AREA_PARTS]
+        cells = ",".join(parts) if all(parts) else saved.cells
+        return cls(
+            form.get("area", saved.kind), cells, form.get("area-color", saved.color)
+        )
+
+    @property
+    def values(self) -> dict[str, str]:
+        return dict(
+            zip(AREA_SETTINGS, (self.kind, self.cells, self.color), strict=True)
+        )
+
+    def area(self) -> PhotoArea:
+        return PhotoArea.from_config(_Values(self.values))
+
+    def numbers(self) -> list[int]:
+        """First column, first row, columns, rows (from 1) for the form."""
+        try:
+            column, row, columns, rows = parse_cells(self.cells)
+        except ValueError:
+            return [1, 1, 1, 1]
+        return [column + 1, row + 1, columns, rows]
+
+    def problems(self) -> list[str]:
+        wrong = []
+        if self.kind not in AreaKind.values():
+            wrong.append("photo area: an unknown place")
+        if self.color not in AreaColor.values():
+            wrong.append("photo area: an unknown color")
+        return wrong
+
+
+AREA_PARTS = ("column", "row", "columns", "rows")
+
+
+@dataclass(frozen=True)
+class _Values:
+    values: dict[str, str]
+
+    def get(self, name: str) -> str:
+        return self.values[name]
 
 
 @dataclass(frozen=True)
@@ -82,19 +155,51 @@ def _strips(placements: list[Placement]) -> set[tuple[str, Edge]]:
     return {(strip.source, strip.edge) for strip in strips}
 
 
+@dataclass(frozen=True)
+class Arrangement:
+    """The tiles and the photo area (saved or of the form)."""
+
+    layout: list[Placement]
+    area: AreaForm
+
+    def fits_again(self, other: "Arrangement") -> bool:
+        """Whether the photo is fitted again for ``other`` (another strip or
+        photo area)."""
+        return _strips(self.layout) != _strips(other.layout) or self.area != other.area
+
+
 def _save(
-    frame: Frame, offered: set[str], saved: list[Placement], new: list[Placement]
-) -> None:
-    folder = frame.plugins.directory
-    kept = [placement for placement in saved if placement.source not in offered]
-    write_layout(folder / LAYOUT_FILE, new + kept)
+    frame: Frame, offered: set[str], saved: Arrangement, new: Arrangement
+) -> bool:
+    """Save the tiles and the photo area; whether they are saved."""
+    if new.area != saved.area and not _save_area(frame, new.area):
+        return False
+    kept = [one for one in saved.layout if one.source not in offered]
+    write_layout(frame.plugins.directory / LAYOUT_FILE, new.layout + kept)
     audit(who(), "tiles saved")
-    if _strips(saved) != _strips(new):
-        frame.redisplay()  # the photo is fitted again
-        flash("Saved. The frame converts the photo again for the strip.", "success")
+    _show_saved(frame, fitted=saved.fits_again(new))
+    return True
+
+
+def _show_saved(frame: Frame, *, fitted: bool) -> None:
+    """Show the saved tiles: the photo ``fitted`` again or only the overlays."""
+    if fitted:
+        frame.redisplay()
+        flash("Saved. The frame converts the photo again for its new place.", "success")
     else:
         frame.overlays()
         flash("Saved. The frame shows the tiles after its refresh.", "success")
+
+
+def _save_area(frame: Frame, area: AreaForm) -> bool:
+    """Save the settings of the photo ``area``; whether they are saved."""
+    try:
+        frame.change_settings(area.values)
+    except (ConfigError, UnsavedSettings) as error:
+        flash(f"Not saved: {error}")
+        return False
+    audit(who(), f"photo area set: {area.kind}")
+    return True
 
 
 @level_required(Level.ADMIN)
@@ -104,17 +209,29 @@ def tiles_page() -> Any:
     sources = tile_sources(
         frame.config, frame.plugins, SAMPLE_WEATHER, _info_lines(frame)
     )
-    saved = read_layout(frame.plugins.directory / LAYOUT_FILE)
+    saved = Arrangement(
+        read_layout(frame.plugins.directory / LAYOUT_FILE), AreaForm.of(frame.config)
+    )
     if request.method != "POST":
         return _page(frame, sources, saved, None)
     check_csrf()
+    return _posted(frame, sources, saved)
+
+
+def _posted(frame: Frame, sources: list[TileSource], saved: Arrangement) -> Any:
+    """Preview or save the form."""
     layout, problems = placements_from(sources, request.form)
-    tiles = FrameTiles(frame.config, sources, frame.plugins.directory, layout)
+    new = Arrangement(layout, AreaForm.from_form(request.form, saved.area))
+    problems += new.area.problems()
+    tiles = FrameTiles(
+        frame.config, sources, frame.plugins.directory, layout, new.area.area()
+    )
     problems += tiles.problems
-    if request.form.get(ACTION) == SAVE and not problems:
-        _save(frame, {source.key for source in sources}, saved, layout)
+    offered = {source.key for source in sources}
+    saving = request.form.get(ACTION) == SAVE and not problems
+    if saving and _save(frame, offered, saved, new):
         return redirect(url_for("tiles_page"))
-    return _page(frame, sources, layout, problems)
+    return _page(frame, sources, new, problems)
 
 
 def _info_lines(frame: Frame) -> list[str]:
@@ -126,14 +243,18 @@ def _info_lines(frame: Frame) -> list[str]:
 def _page(
     frame: Frame,
     sources: list[TileSource],
-    layout: list[Placement],
+    shown: Arrangement,
     problems: list[str] | None,
 ) -> Any:
-    """The page with ``layout``; ``problems`` of the form (``None``: of the saved
-    layout)."""
-    tiles = FrameTiles(frame.config, sources, frame.plugins.directory, layout)
+    """The page with the tiles and the photo area ``shown``; ``problems`` of the
+    form (``None``: of the saved layout)."""
+    layout, area = shown.layout, shown.area
+    tiles = FrameTiles(
+        frame.config, sources, frame.plugins.directory, layout, area.area()
+    )
     by_source = {placement.source: placement for placement in layout}
-    preview = preview_png(tiles, clean_file(frame.path(PHOTO)))
+    rest = area_color(frame.config, area.color)
+    preview = preview_png(tiles, clean_file(frame.path(PHOTO)), rest)
     return render_template(
         "tiles.html",
         plugins=frame.plugins.plugins,
@@ -148,6 +269,10 @@ def _page(
         edges=Edge,
         themes=ThemeName,
         theme=frame.config.get("tile_theme"),
+        area=area,
+        area_numbers=dict(zip(AREA_PARTS, area.numbers(), strict=True)),
+        area_kinds=AreaKind.values(),
+        area_colors=AreaColor.values(),
     )
 
 

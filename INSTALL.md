@@ -32,6 +32,7 @@
    * [Plugins](#plugins)
       * [Overlays](#overlays)
       * [Tiles](#tiles)
+      * [The photo in a part of the display](#the-photo-in-a-part-of-the-display)
       * [Cadence of a Photo Source](#cadence-of-a-photo-source)
    * [Update](#update)
       * [Update the DEB package](#update-the-deb-package)
@@ -911,6 +912,23 @@ the display: what stands out (today, a count) is red on a red or a color e-Paper
 4-gray one, and the tiles use only colors the display has (they are not dithered). Names of days and months (e.g. in a
 calendar) are in `[General]->language`: `en`, `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt` or `cs`.
 
+### The photo in a part of the display
+
+The photo can take only a part of the display, the rest free for tiles of any size (e.g. half photo, half calendar and
+weather). Set it at the top of *Plugins → Tiles* in the WebUI (kept in `[Display]`):
+* `photo_area`: `whole` (default, as before), `left`, `right`, `top` or `bottom` (a half, rounded to whole cells of the
+  grid: with 5 columns the photo gets 3) or `cells`: the rectangle of `photo_area_cells` (first column, first row,
+  columns, rows, from 1: `2,1,3,2` is three columns and two rows from the second column)
+* `photo_area_color`: the rest of the display, `white` (default), `black` or `accent` (the third color of the display:
+  red or yellow on such an e-Paper, a gray on a 4-gray one)
+
+The photo is fitted into its area with all its settings (`background_color`, the
+[two photos side by side](#two-photos-side-by-side) of a half); where the area reaches the edge of the grid it goes on to
+the edge of the display. A strip takes its edge from the photo only where it touches the area. The photo info, the
+weather stamp, the status icons, the message strip and the plugins' `postprocess_photo` (`PhotoFile.margins`) keep inside
+the area as they keep inside the [safe margins](#safe-margins); tiles may lie on the photo or beside it. *Preview* shows
+the area in green with the rest in its color; *Save* converts the photo again for its new place.
+
 ### Cadence of a Photo Source
 
 A plugin that is a photo source (e.g. a star map, a web camera, pictures of an art museum) has a *Cadence* tab on its
@@ -1222,7 +1240,8 @@ A frame's mount (passe-partout) often hides a few pixels at the edges of the dis
 
 To find the margins, open *Settings → Display → Calibrate display margins* in the WebUI: *Save and show on the frame* saves the margins and shows a border around the safe area instead of the photo; change them until all four lines are visible, then *Done* shows the photo again (the next photo change does it too). The same pattern comes from `epiframe prepare --calibrate` (it becomes the converted photo; show it with `epiframe test-display`).
 
-Plugins get the margins in `PhotoFile.margins` (see the [plugin documentation](https://github.com/MikeGawi/ePiframe_plugin/blob/master/docs/SETUP.md)).
+Plugins get the margins (with a [photo area](#the-photo-in-a-part-of-the-display): the edges outside it too) in
+`PhotoFile.margins` (see the [plugin documentation](https://github.com/MikeGawi/ePiframe_plugin/blob/master/docs/SETUP.md)).
 
 ## Command line
 

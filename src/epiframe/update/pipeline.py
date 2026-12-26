@@ -32,6 +32,7 @@ from epiframe.processing.imagemagick import (
     Thumbnails,
 )
 from epiframe.processing.orientation import SafeMargins
+from epiframe.tiles.area import photo_margins, rest_color
 from epiframe.tiles.compose import FrameTiles
 from epiframe.tiles.sources import tile_sources
 from epiframe.update import UpdateError
@@ -197,13 +198,13 @@ class Pipeline:
         reserved: SafeMargins | None = None,
     ) -> None:
         log.info("Processing the photo...")
-        if reserved is None:
-            reserved = self.tiles().reserved()
         try:
             self.magick.convert(
                 str(source),
                 str(target),
-                ConvertSettings.from_config(self.config, self.hdmi, reserved),
+                self.convert_settings()
+                if reserved is None
+                else ConvertSettings.from_config(self.config, self.hdmi, reserved),
                 Thumbnails.from_config(self.config) if thumbnails else None,
             )
         except ImageMagickError as error:
@@ -211,9 +212,10 @@ class Pipeline:
         log.info("Success!")
 
     def convert_settings(self) -> ConvertSettings:
-        """How a photo is converted now (the strips of tiles left out)."""
+        """How a photo is converted now (into the photo area, the strips of tiles
+        left out)."""
         return ConvertSettings.from_config(
-            self.config, self.hdmi, self.tiles().reserved()
+            self.config, self.hdmi, self.tiles().reserved(), rest_color(self.config)
         )
 
     def _photo_file(self, path: Path, photo: Photo | None) -> PhotoFile:
@@ -225,7 +227,7 @@ class Pipeline:
             horizontal=bool(self.config.getint("horizontal")),
             rotation=self.config.getint("rotation"),
             image_magick=self.magick,
-            margins=SafeMargins.from_config(self.config),
+            margins=photo_margins(self.config),
         )
 
     def _plugins(self, hook: str, path: Path, photo: Photo | None) -> None:

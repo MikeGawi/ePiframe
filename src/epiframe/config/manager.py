@@ -31,6 +31,9 @@ from epiframe.processing.orientation import (
 from epiframe.sources.local import create_directory
 from epiframe.temporary.model import Layout
 from epiframe.tiles import grid, names
+from epiframe.tiles.area import AreaColor
+from epiframe.tiles.model import AreaKind
+from epiframe.tiles.model import parse_cells as check_area_cells
 from epiframe.tiles.theme import ThemeName
 from epiframe.weather import tile as weather_tile
 from epiframe.weather.openweather import Units
@@ -164,6 +167,14 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
         ConfigProperty("tile_theme", possible=ThemeName.values()),
+        ConfigProperty("photo_area", possible=AreaKind.values()),
+        ConfigProperty(
+            "photo_area_cells",
+            dependency="photo_area",
+            dependency_value=AreaKind.CELLS.value,
+            check=check_area_cells,
+        ),
+        ConfigProperty("photo_area_color", possible=AreaColor.values()),
         ConfigProperty("message_layout", possible=Layout.values()),
         ConfigProperty(
             "message_strip_rows",

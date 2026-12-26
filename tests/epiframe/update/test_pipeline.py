@@ -577,3 +577,17 @@ def test_info_tile_instead_of_the_stamp(
     with Image.open(pipeline.target) as shown:
         tile = shown.convert("L").crop((0, 320, 320, 480))
         assert sum(tile.histogram()[:128]) > 0
+
+
+def test_the_photo_in_its_area(
+    make_pipeline: MakePipeline, magick: MagicMock, original: Path
+) -> None:
+    Path("plugins").mkdir()
+    pipeline = make_pipeline(photo_area="right", photo_area_color="black")
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    settings = magick.convert.call_args.args[2]
+    assert settings.margins == SafeMargins(left=320)
+    assert settings.rest == "#000000"
+    assert pipeline._photo_file(pipeline.target, PHOTO).margins == SafeMargins(320)

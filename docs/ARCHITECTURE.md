@@ -133,7 +133,8 @@ sequenceDiagram
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
-   (`clean_photo.bmp`; a strip of tiles takes its edge from the photo), then the overlays on a copy of it: the
+   (`clean_photo.bmp`; it fills the photo area of `[Display] photo_area`, the rest in `photo_area_color`, and a strip
+   of tiles that touches the area takes its edge from the photo: `Grid.reserved`), then the overlays on a copy of it: the
    plugins' `postprocess_photo`, the tiles ([`tiles/`](../src/epiframe/tiles/)), the weather stamp
    ([`weather/`](../src/epiframe/weather/)) and the photo info stamp (date taken, place, caption:
    [`photos/stamp.py`](../src/epiframe/photos/stamp.py)). The photo info is made before the conversion
@@ -328,5 +329,6 @@ a template and a tutorial.
 | `backup/` | Backup and restore of the frame: the archive (`archive.py`: known names and limits only), its encryption, making it, checking and restoring it, `epiframe backup` / `restore`. The page is `web/backup_page.py`. |
 | `diagnostics/` | `epiframe doctor`, the Diagnostics page and the support bundle. |
 | `plugins/` | The Plugin API v2 base class, the plugin manager and the schedule of the plugins' refresh. |
-| `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page; the drawing kit of the plugins: themes in the display's colors (`theme.py`), the painter (`paint.py`: cards, texts that fit, badges, icons), names of days and months (`names.py`). |
+| `tiles/` | The tiles: sizes, the grid of cells, the layout file (`tiles.cfg`), drawing them on the converted photo, the preview of the *Tiles* page; the drawing kit of the plugins: themes in the display's colors (`theme.py`), the painter (`paint.py`: cards, texts that fit, badges, icons), names of days and months (`names.py`); the photo area (`PhotoArea` in `model.py`, its cells and pixels in `grid.py`, the
+margins of the overlays and the color of the rest in `area.py`). |
 | `fonts/` | The bundled fonts (OFL): Noto Sans SemiCondensed regular and bold, Weather Icons. |

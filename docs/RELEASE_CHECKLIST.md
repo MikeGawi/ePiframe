@@ -165,6 +165,11 @@ HDMI:
       changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
       the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
       `prefetch_photos=0` empties `cache/`
+- [ ] The photo in a part of the display (*Plugins → Tiles*): `left` with a large tile and the weather on the right
+      half (`photo_area_color` white, black, accent on a color e-Paper); `cells` 2,1,3,2; *Preview* shows the area in
+      green, *Save* converts the photo again; the photo info, the status icons and the message strip stay on the photo;
+      a strip on the free side takes nothing from the photo; with `photo_pairs` two landscape photos in a `left` half
+      of a vertical frame
 - [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
       (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
       photos stand one above the other; the info stamp shows both; *Original* in the WebUI shows the pair
