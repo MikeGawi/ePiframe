@@ -25,10 +25,7 @@ from telebot.types import (
 
 from epiframe.bot.commands import (
     ERROR_REP,
-    LATER_REP,
     NOT_ALLOWED_REP,
-    PROGRESS_REP,
-    SENDING_REP,
     UNSUPPORTED_REP,
     Button,
     Commands,
@@ -38,6 +35,9 @@ from epiframe.core.audit import audit
 from epiframe.core.logs import get_logger
 from epiframe.core.media_types import EXTENSIONS, MIME_PREFIX, TYPE_TO_EXTENSION
 from epiframe.core.network import check_internet
+from epiframe.service.temporary_commands import is_time
+from epiframe.service.upload_commands import upload_answer
+from epiframe.uploads.queue import Options, options_of
 
 API_URL = "https://api.telegram.org"
 CONNECTION_TIMEOUT = 5
@@ -52,6 +52,8 @@ PHOTO_EXTENSION = "jpg"  # Telegram sends compressed photos as JPEG
 HIDDEN = "<token>"
 NOT_ALLOWED_PRESS = "This chat is not allowed to control the frame"
 POPUP_LIMIT = 200  # characters of a button press answer
+CAPTION_LIMIT = 1024  # characters of the caption of a photo (Telegram)
+ALBUMS = 50  # the albums whose caption the bot remembers
 
 log = get_logger("telegram")
 
@@ -162,10 +164,17 @@ class TelegramChat:
             self.chat_id, text, parse_mode=MARKDOWN if markdown else ""
         )
 
-    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None:
+    def send_photo(
+        self, path: Path, buttons: Sequence[Button] = (), caption: str = ""
+    ) -> None:
         self.bot.send_chat_action(self.chat_id, UPLOAD_PHOTO_ACTION)
         with path.open("rb") as photo:
-            self.bot.send_photo(self.chat_id, photo, reply_markup=keyboard(buttons))
+            self.bot.send_photo(
+                self.chat_id,
+                photo,
+                caption=caption[:CAPTION_LIMIT] or None,
+                reply_markup=keyboard(buttons),
+            )
 
     def send_image(self, data: bytes, caption: str) -> None:
         self.bot.send_chat_action(self.chat_id, UPLOAD_PHOTO_ACTION)
@@ -181,6 +190,9 @@ class TelegramBot:
         self.token = frame.token
         self.bot = bot or connect(self.token, threaded=True)
         self.commands = Commands(frame)
+        # the options of the albums (a Telegram album: one message a photo, the
+        # caption in one of them): for all its photos; answered once
+        self.albums: dict[str, Options] = {}
         self.bot.set_update_listener(self.handle)
         self.bot.register_callback_query_handler(self.handle_press, func=every_press)
         if not allowed_chats(frame.chat_id):
@@ -256,7 +268,7 @@ class TelegramBot:
         elif message.content_type == "text":
             self.commands.run(message.text or "", chat)
         elif found := attachment(message):
-            self.show_photo(*found, chat)
+            self.upload_photo(message, *found, chat)
         else:
             chat.send_text(UNSUPPORTED_REP)
 
@@ -266,16 +278,35 @@ class TelegramBot:
         if not whitelist:
             chat.send_text(NOT_ALLOWED_REP.format(chat.chat_id))
 
-    def show_photo(self, file_id: str, extension: str, chat: TelegramChat) -> None:
-        """Save the photo as the downloaded photo and send it to the display."""
-        if self.frame.busy:
-            chat.send_text(f"{PROGRESS_REP}\n{LATER_REP}")
-            return
+    def upload_photo(
+        self, message: Message, file_id: str, extension: str, chat: TelegramChat
+    ) -> None:
+        """Put the photo into the queue of the uploads (shown now when nothing
+        waits); its caption: the time, ``keep``, the caption of the photo."""
         info = self.bot.get_file(file_id)
         if not info.file_path:
             raise ValueError("Telegram gave no file to download")
         content = self.bot.download_file(info.file_path)
-        self.frame.download_file(extension).write_bytes(content)
+        group = message.media_group_id or ""
+        known = group in self.albums
+        options = self.options(message.caption or "", group)
+        added = self.frame.upload(
+            content, extension, options, sender=chat.name, group=group
+        )
         audit(chat.who, "photo uploaded")
-        self.frame.redisplay()
-        chat.send_text(SENDING_REP)
+        if not known:  # an album: one answer
+            chat.send_text(upload_answer(self.frame, added, options))
+
+    def options(self, caption: str, group: str) -> Options:
+        """The options of the caption; of an album: of the caption of any of
+        its photos (also for those that wait already)."""
+        if not group:
+            return options_of(caption, is_time)
+        if caption:
+            self.albums[group] = options_of(caption, is_time)
+            self.frame.uploads.apply(group, self.albums[group])
+        elif group not in self.albums:
+            self.albums[group] = Options()
+        while len(self.albums) > ALBUMS:
+            del self.albums[next(iter(self.albums))]
+        return self.albums.get(group, Options())

@@ -27,10 +27,12 @@ from epiframe.core.audit import audit
 from epiframe.core.first_setup import FirstSetup
 from epiframe.core.releases import deb_installed, install_url
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.cadence import CADENCE_SECTION, CadenceConfig, cadence_file
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES
 from epiframe.service.commands import Command, Commands
 from epiframe.service.frame import Frame
+from epiframe.service.upload_commands import upload_answer
 from epiframe.stats.metrics import GROUPS
 from epiframe.stats.store import Period
 from epiframe.users.store import UserError
@@ -40,7 +42,7 @@ from epiframe.web.api import ApiError, allowed, level_required, login_required
 from epiframe.web.context import context
 from epiframe.web.csrf import check_csrf, token_valid
 from epiframe.web.display_page import display_name
-from epiframe.web.endpoints import save_upload
+from epiframe.web.endpoints import save_upload, upload_options
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
 from epiframe.web.status import new_version
@@ -185,14 +187,24 @@ def stats() -> Any:
 def upload_photo_page() -> Any:
     """The upload form of the home page (the REST API answers JSON instead)."""
     check_csrf()
-    file = request.files.get("file")
     try:
-        if file is None:
-            raise ApiError("No file!")
-        save_upload(context().frame, file)
+        flash(_upload(context().frame), "success")
     except ApiError as error:
         flash(error.message)
     return redirect("/")
+
+
+def _upload(frame: Frame) -> str:
+    """Put the photos of the form into the queue; the answer to show."""
+    files = [file for file in request.files.getlist("file") if file.filename]
+    if not files:
+        raise ApiError("No file!")
+    options = upload_options(
+        request.form.get("time", ""),
+        request.form.get("keep") == "1",
+        request.form.get("caption", ""),
+    )
+    return upload_answer(frame, save_upload(frame, files, options), options)
 
 
 # -------------------------------------------------------------------- settings
@@ -403,6 +415,33 @@ def plugin_settings(folder: str, section: str | None = None) -> Any:
     )
 
 
+@admin_required
+def plugin_cadence(folder: str) -> Any:
+    """The cadence of a source plugin (:mod:`epiframe.plugins.cadence`)."""
+    loaded = _loaded()
+    plugin = _plugin(loaded, folder)
+    if plugin not in context().frame.plugins.sources():
+        abort(404)
+    config = CadenceConfig(cadence_file(plugin))
+    names = config.get_section_properties(CADENCE_SECTION)
+    if request.method == "POST":
+        check_csrf()
+        apply_settings(config, names, f"cadence of plugin {plugin.name}")
+        return redirect(url_for("plugin_cadence", folder=folder))
+    return render_template(
+        "plugins.html",
+        not_loaded=context().frame.plugins.not_loaded,
+        plugins=loaded,
+        plugin=plugin,
+        section=None,
+        sections=plugin.config.get_sections(),
+        cadence_page=True,
+        form=settings_form(config, names),
+        reset_needed=False,
+        unsaved=config.unsaved,
+    )
+
+
 def _change_order(manager: PluginManager, order: list[str]) -> None:
     """A move button (``move``) or "Reset order" (``action=defaults``)."""
     if move := request.form.get("move"):
@@ -450,6 +489,7 @@ def register(app: Flask) -> None:
         ("/plugins/order", plugin_order, GET_POST),
         ("/plugins/<folder>", plugin_settings, GET_POST),
         ("/plugins/<folder>/<section>", plugin_settings, GET_POST),
+        ("/plugins/<folder>/source/cadence", plugin_cadence, GET_POST),
         ("/export", export, ("GET",)),
         ("/import", import_settings, ("POST",)),
         ("/_upload_photo", upload_photo_page, ("POST",)),

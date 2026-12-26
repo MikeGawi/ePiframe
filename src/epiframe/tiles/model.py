@@ -10,10 +10,14 @@ content for each (:meth:`~epiframe.plugins.base.Plugin.draw_tile`):
 
 Each tile source (a plugin, the weather stamp) has one tile at most, and two
 tiles never share a cell.
+
+The photo area (``[Display] photo_area``): the photo fills the whole display, a
+half of it or a rectangle of cells; the rest is free for tiles.
 """
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Protocol
 
 from PIL import Image
 
@@ -72,6 +76,68 @@ class Placement:
         if self.size is TileSize.STRIP:
             return f"strip at the {self.edge}"
         return f"{self.size} at column {self.column + 1}, row {self.row + 1}"
+
+
+class AreaKind(StrEnum):
+    """Where the photo is: the whole display, a half (as the viewer sees it) or
+    the cells of ``photo_area_cells``."""
+
+    WHOLE = "whole"
+    LEFT = "left"
+    TOP = "top"
+    RIGHT = "right"
+    BOTTOM = "bottom"
+    CELLS = "cells"
+
+    @classmethod
+    def values(cls) -> list[str]:
+        return [member.value for member in cls]
+
+
+AREA_PARTS = 4  # photo_area_cells: column, row, columns, rows
+
+
+def parse_cells(value: str) -> tuple[int, int, int, int]:
+    """``photo_area_cells`` (first column, first row, columns, rows; from 1) as
+    the first cell from 0 and the size; raise ``ValueError`` when it is wrong."""
+    parts = [int(part) for part in value.replace(" ", "").split(",")]
+    if len(parts) != AREA_PARTS or min(parts) < 1:
+        raise ValueError(
+            "Four whole numbers from 1: first column, first row, columns, rows"
+        )
+    column, row, columns, rows = parts
+    return column - 1, row - 1, columns, rows
+
+
+@dataclass(frozen=True)
+class PhotoArea:
+    """The part of the display the photo takes (the whole display by default);
+    ``column`` and ``row`` from 0, the size in cells (``CELLS`` only)."""
+
+    kind: AreaKind = AreaKind.WHOLE
+    column: int = 0
+    row: int = 0
+    columns: int = 1
+    rows: int = 1
+
+    @classmethod
+    def from_config(cls, config: "AreaSettings") -> "PhotoArea":
+        """The area of ``photo_area``; a wrong value is the whole display."""
+        try:
+            kind = AreaKind(config.get("photo_area").strip().lower() or "whole")
+            if kind is not AreaKind.CELLS:
+                return cls(kind)
+            return cls(kind, *parse_cells(config.get("photo_area_cells")))
+        except ValueError:
+            return cls()
+
+    @property
+    def whole(self) -> bool:
+        return self.kind is AreaKind.WHOLE
+
+
+class AreaSettings(Protocol):
+    def get(self, name: str) -> str: ...
 
 
 @dataclass

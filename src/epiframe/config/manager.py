@@ -20,6 +20,8 @@ from epiframe.display.options import (
 )
 from epiframe.mqtt.settings import check_link, check_prefix
 from epiframe.photos import selection
+from epiframe.photos import stamp as info_stamp
+from epiframe.photos.queue import MAX_QUEUE
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import (
     SAFE_MARGIN_ENTRIES,
@@ -29,6 +31,9 @@ from epiframe.processing.orientation import (
 from epiframe.sources.local import create_directory
 from epiframe.temporary.model import Layout
 from epiframe.tiles import grid, names
+from epiframe.tiles.area import AreaColor
+from epiframe.tiles.model import AreaKind
+from epiframe.tiles.model import parse_cells as check_area_cells
 from epiframe.tiles.theme import ThemeName
 from epiframe.weather import tile as weather_tile
 from epiframe.weather.openweather import Units
@@ -88,6 +93,7 @@ def _source_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("drive_key_file", PropertyType.FILE, dependency="use_drive"),
         ConfigProperty("drive_subfolders", BOOLEAN, dependency="use_drive"),
+        ConfigProperty("prefetch_photos", INTEGER, min_value=0, max_value=MAX_QUEUE),
     ]
 
 
@@ -96,6 +102,7 @@ def _general_settings() -> list[ConfigProperty]:
         ConfigProperty("units", possible=Units.values()),
         ConfigProperty("language", possible=list(names.LANGUAGES)),
         ConfigProperty("photo_convert_path", PropertyType.FILE),
+        ConfigProperty("cache_path", convert=create_directory),
         ConfigProperty("log_files", not_empty=False),
         ConfigProperty("convert_bin_path", PropertyType.FILE),
         ConfigProperty("fbi_bin_path", PropertyType.FILE),
@@ -160,6 +167,14 @@ def _display_settings() -> list[ConfigProperty]:
         ConfigProperty("safe_margin_image", BOOLEAN),
         ConfigProperty("tile_cell", INTEGER, not_empty=False, check=grid.check_cell),
         ConfigProperty("tile_theme", possible=ThemeName.values()),
+        ConfigProperty("photo_area", possible=AreaKind.values()),
+        ConfigProperty(
+            "photo_area_cells",
+            dependency="photo_area",
+            dependency_value=AreaKind.CELLS.value,
+            check=check_area_cells,
+        ),
+        ConfigProperty("photo_area_color", possible=AreaColor.values()),
         ConfigProperty("message_layout", possible=Layout.values()),
         ConfigProperty(
             "message_strip_rows",
@@ -219,6 +234,7 @@ def _image_settings() -> list[ConfigProperty]:
             dependency_value=(Background.PHOTO, Background.AUTO),
             possible=Blur.values(),
         ),
+        ConfigProperty("photo_pairs", BOOLEAN),
         ConfigProperty("auto_orientation", BOOLEAN),
         ConfigProperty("horizontal", BOOLEAN),
         ConfigProperty("turned", BOOLEAN, dependency="horizontal"),
@@ -261,6 +277,13 @@ def _filtering_settings() -> list[ConfigProperty]:
         ),
         ConfigProperty("no_photos", INTEGER, min_value=1, not_empty=False),
         ConfigProperty("sorting", possible=selection.Sorting.values()),
+        ConfigProperty(
+            "no_series_minutes",
+            INTEGER,
+            min_value=0,
+            max_value=selection.MAX_SERIES_MINUTES,
+        ),
+        ConfigProperty("new_photos_first", BOOLEAN),
     ]
 
 
@@ -286,6 +309,27 @@ def _weather_settings() -> list[ConfigProperty]:
         ConfigProperty(
             "weather_refresh", INTEGER, dependency="show_weather", min_value=0
         ),
+    ]
+
+
+def _photo_info_settings() -> list[ConfigProperty]:
+    on = "show_photo_info"
+    return [
+        ConfigProperty("show_photo_info", BOOLEAN),
+        ConfigProperty("info_date", BOOLEAN, dependency=on),
+        ConfigProperty("info_place", BOOLEAN, dependency=on),
+        ConfigProperty("info_caption", BOOLEAN, dependency=on),
+        ConfigProperty(
+            "info_position",
+            INTEGER,
+            possible=[*Position.values(), info_stamp.TILE_POSITION],
+            cross_check=CrossCheck(
+                info_stamp.check_corner, info_stamp.CORNER_CHECK_ENTRIES, warning=True
+            ),
+            dependency=on,
+        ),
+        ConfigProperty("info_font", INTEGER, min_value=8, dependency=on),
+        ConfigProperty("info_font_color", possible=FontColor.values(), dependency=on),
     ]
 
 
@@ -439,6 +483,7 @@ class ConfigManager(ConfigBase):
             *_image_settings(),
             *_filtering_settings(),
             *_weather_settings(),
+            *_photo_info_settings(),
             *_telegram_settings(),
             *_notification_settings(),
             *_web_settings(),

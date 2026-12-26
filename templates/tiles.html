@@ -37,14 +37,51 @@
 			<ul class="mb-0">{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
 		</div>
 		{% endif %}
-		{% if not rows %}
-		<div class="alert alert-info py-2" role="status" id="tiles-none">
-			<i class="bi bi-info-circle me-1"></i>Nothing draws a tile now: an enabled plugin that supports tiles, or
-			the weather stamp with <code>position</code> 4 in <a href="{{ url_for('settings', section='Weather') }}">Settings → Weather</a>.
-		</div>
-		{% else %}
 		<form method="POST" action="" class="tiles-form mb-3">
 			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+			<fieldset class="tiles-area mb-3" id="photo-area">
+				<legend class="fs-6 fw-semibold mb-1">Photo area</legend>
+				<p class="small text-body-secondary mb-2">
+					Where the photo is: the whole display, a half (rounded to whole cells, the photo gets the bigger part)
+					or the cells from the first column and row. The rest of the display has the color below and is free for
+					tiles; the photo info, the weather stamp, the status icons and the message strip stay on the photo.
+				</p>
+				<div class="row g-2 align-items-end">
+					<div class="col-auto">
+						<label class="form-label small mb-0" for="area">Place</label>
+						<select class="form-select form-select-sm" name="area" id="area">
+							{% for kind in area_kinds %}
+							<option value="{{ kind }}"{{ ' selected' if area.kind == kind }}>{{ kind }}</option>
+							{% endfor %}
+						</select>
+					</div>
+					{% for part, limit in (('column', grid.columns), ('row', grid.rows), ('columns', grid.columns), ('rows', grid.rows)) %}
+					<div class="col-auto">
+						<label class="form-label small mb-0" for="area-{{ part }}">{{ 'First ' ~ part if part in ('column', 'row') else part | capitalize }} (cells)</label>
+						<select class="form-select form-select-sm" name="area-{{ part }}" id="area-{{ part }}">
+							{% for number in range(1, [limit, 1] | max + 1) %}
+							<option value="{{ number }}"{{ ' selected' if area_numbers[part] == number }}>{{ number }}</option>
+							{% endfor %}
+						</select>
+					</div>
+					{% endfor %}
+					<div class="col-auto">
+						<label class="form-label small mb-0" for="area-color">Color of the rest</label>
+						<select class="form-select form-select-sm" name="area-color" id="area-color">
+							{% for color in area_colors %}
+							<option value="{{ color }}"{{ ' selected' if area.color == color }}>{{ color }}</option>
+							{% endfor %}
+						</select>
+					</div>
+				</div>
+				<p class="small text-body-secondary mt-1 mb-0">The cells count only with the place <em>cells</em>.</p>
+			</fieldset>
+			{% if not rows %}
+			<div class="alert alert-info py-2" role="status" id="tiles-none">
+				<i class="bi bi-info-circle me-1"></i>Nothing draws a tile now: an enabled plugin that supports tiles, or
+				the weather stamp with <code>position</code> 4 in <a href="{{ url_for('settings', section='Weather') }}">Settings → Weather</a>.
+			</div>
+			{% else %}
 			<div class="table-responsive">
 			<table class="table table-sm align-middle mb-2">
 				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Strip edge</th><th scope="col">Theme</th></tr></thead>
@@ -53,7 +90,7 @@
 				{% set key = row.source.key %}
 				{% set placed = row.placement %}
 				<tr id="tile-{{ key | replace('.', '-') }}">
-					<th scope="row" class="fw-semibold">{{ row.source.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% endif %}</th>
+					<th scope="row" class="fw-semibold">{{ row.source.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% elif key == info_key %} <span class="small text-body-secondary fw-normal">(the shown photo or a sample)</span>{% endif %}</th>
 					<td>
 						<select class="form-select form-select-sm" name="size-{{ key }}" aria-label="Size of the tile of {{ row.source.name }}">
 							<option value=""{{ ' selected' if not placed }}>no tile</option>
@@ -98,18 +135,19 @@
 				</tbody>
 			</table>
 			</div>
+			{% endif %}
 			<div class="d-flex flex-wrap gap-2">
 				<button class="btn btn-outline-secondary" type="submit" name="action" value="preview"><i class="bi bi-eye me-1"></i>Preview</button>
 				<button class="btn btn-primary" type="submit" name="action" value="save">Save</button>
 			</div>
 		</form>
-		{% endif %}
 		<figure class="tiles-preview mb-0">
 			<img class="img-fluid border rounded" id="tiles-preview" alt="Preview of the tiles on the current photo"
 				src="data:image/png;base64,{{ preview }}"/>
 			<figcaption class="small text-body-secondary mt-1">
-				The current photo with the tiles{% if request.method == 'POST' %} of the form (not saved yet){% endif %} and the
-				grid in blue. A new strip fits the photo into the rest only on the frame.
+				The current photo with the tiles{% if request.method == 'POST' %} of the form (not saved yet){% endif %}, the
+				grid in blue and the photo area in green. A new strip or photo area fits the photo into the rest only on the
+				frame.
 			</figcaption>
 		</figure>
 	</div>

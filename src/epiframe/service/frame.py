@@ -30,6 +30,8 @@ from epiframe.core.rhythm import AtTimes, ByInterval, Rhythm, local, parse_times
 from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
+from epiframe.photos.index import PhotoIndex
+from epiframe.photos.info import PhotoInfo, info_file
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import (
     Command,
@@ -40,8 +42,10 @@ from epiframe.service.commands import (
 from epiframe.service.setting_commands import setting_commands
 from epiframe.service.temporary_commands import temporary_commands
 from epiframe.service.timetable import Timetable
+from epiframe.service.upload_commands import upload_commands
 from epiframe.temporary.model import Content, ContentFile, picture_file
 from epiframe.update.pipeline import clean_file
+from epiframe.uploads.queue import Added, Options, UploadQueue
 from epiframe.weather.openweather import Units
 
 BUSY = "Busy"
@@ -57,6 +61,7 @@ class Trigger(Enum):
     """A photo change asked for from outside the schedule (WebUI, bot, API)."""
 
     NEXT_PHOTO = ("prepare",)
+    PREVIOUS = ("prepare", "--previous")  # the photo shown before, again
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
     TEST_PATTERN = ("prepare", "--pattern")  # the test pattern of the display
@@ -163,6 +168,7 @@ class Frame:
         self._load()
         self.timetable = Timetable(paths.SCHEDULE_FILE)
         self.temporary_file = ContentFile(paths.TEMPORARY_FILE)
+        self.uploads = UploadQueue(paths.UPLOAD_DIR)
         self.next_update: datetime | None = None  # set by the photo scheduler
         self.plugins = PluginManager(Path(plugins_dir), self.config)
 
@@ -293,7 +299,10 @@ class Frame:
         the plugins' ``add_action`` runs once)."""
         with self._commands_lock:
             if self._commands is None:
-                own = _after_hold(frame_commands(self), temporary_commands(self))
+                own = _after_hold(
+                    frame_commands(self),
+                    [*temporary_commands(self), *upload_commands(self)],
+                )
                 commands = Commands([*own, *setting_commands(self)])
                 add_plugin_actions(commands, self.plugins.with_hook("add_action"), self)
                 self._commands = commands
@@ -349,9 +358,17 @@ class Frame:
         """Set :attr:`next_update`: a slide interval (times the multiplier) after
         the last photo change or the next of the ``change_times``, within the
         working hours."""
-        self.next_update = self.timetable.following(
-            now or _now(), self._rhythm(), self.schedule
-        )
+        now = now or _now()
+        following = self.timetable.following(now, self._rhythm(), self.schedule)
+        self.next_update = self._upload_end(following, now)
+
+    def _upload_end(self, following: datetime | None, now: datetime) -> datetime | None:
+        """An uploaded photo with its own time (``2h``, ``18:00``) changes at its
+        end, unless it is on hold."""
+        until = self.uploads.shown_until()
+        if until is None or following is None or self.timetable.held(now):
+            return following
+        return until
 
     def _rhythm(self) -> Rhythm:
         multiplier = self.multiplier.read() if self.interval_enabled else 1
@@ -440,6 +457,42 @@ class Frame:
 
     def next_photo(self) -> None:
         self._trigger(Trigger.NEXT_PHOTO)
+
+    def previous_photo(self) -> None:
+        """Show the photo shown before (each time one further back)."""
+        self._trigger(Trigger.PREVIOUS)
+
+    @property
+    def has_previous(self) -> bool:
+        """Whether a photo shown before can be shown again."""
+        path = Path(self.config.get("photo_db_file"))
+        if not path.is_file():
+            return False
+        with PhotoIndex(path) as index:
+            return index.previous(index.on_frame()) is not None
+
+    def upload(
+        self,
+        content: bytes,
+        extension: str,
+        options: Options,
+        *,
+        sender: str = "",
+        group: str = "",
+    ) -> Added:
+        """Put the uploaded photo ``content`` into the queue of the uploads: it is
+        shown now when no upload is on the frame and none waits (see
+        :mod:`epiframe.uploads.queue`)."""
+        added = self.uploads.add(content, extension, options, sender, group)
+        if added.at_once:
+            self.next_photo()
+        return added
+
+    def photo_caption(self) -> str:
+        """The caption of the photo on the frame for the bot (its date, place,
+        caption and source)."""
+        info = PhotoInfo.read(info_file(self.path("photo_convert_filename")))
+        return info.bot_caption(self.config.get("language"))
 
     def redisplay(self) -> None:
         """Convert and show the downloaded photo again (e.g. a new one uploaded)."""

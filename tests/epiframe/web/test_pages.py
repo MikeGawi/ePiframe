@@ -12,9 +12,10 @@ from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
 from epiframe.core.releases import Release
 from epiframe.service.frame import Frame, Trigger
+from epiframe.uploads.queue import Options
 from epiframe.version import VERSION
+from epiframe.web import pages
 from epiframe.web.app import WebUI
-from epiframe.web.endpoints import BUSY_ERROR
 from epiframe.web.forms import label
 from epiframe.web.pages import moved
 from tests.epiframe.web.conftest import PASSWORD, MakeWeb
@@ -31,7 +32,7 @@ def flashes(client: FlaskClient) -> list[str]:
 @pytest.mark.parametrize(
     ("url", "text"),
     [
-        ("/", "Drop a photo here"),
+        ("/", "Drop photos here"),
         ("/tools", "Restart Service"),
         ("/logs", "get_log"),
         ("/stats", 'data-url="/api/get_stats"'),
@@ -167,14 +168,23 @@ def test_failed_login(
 def test_upload_page(
     client: FlaskClient, frame: Frame, triggers: list[Trigger]
 ) -> None:
-    data = {"file": (BytesIO(b"png"), "a.png")}
+    data = {
+        "file": [(BytesIO(b"png"), "a.png"), (BytesIO(b"jpg"), "b.jpg")],
+        "time": "30m",
+        "caption": "Party",
+        "keep": "1",
+    }
 
     response = client.post("/_upload_photo", data=data)
 
     assert response.status_code == HTTPStatus.FOUND
     assert response.location == "/"
-    assert frame.download_file("png").read_bytes() == b"png"
-    assert triggers == [Trigger.REDISPLAY]
+    first, second = frame.uploads.waiting()
+    assert frame.uploads.path(first).read_bytes() == b"png"
+    assert frame.uploads.path(second).read_bytes() == b"jpg"
+    assert second.options == Options("30m", True, "Party")
+    assert triggers == [Trigger.NEXT_PHOTO]
+    assert flashes(client) == ["In the queue: number 2 (/next shows the next one now)"]
 
 
 @pytest.mark.parametrize(
@@ -182,6 +192,10 @@ def test_upload_page(
     [
         ({}, "No file!"),
         ({"file": (BytesIO(b"x"), "a.txt")}, "Unknown file type 'a.txt'!"),
+        (
+            {"file": (BytesIO(b"x"), "a.jpg"), "time": "later"},
+            "Wrong time 'later': use e.g. 30m, 2h, 1d or 18:00",
+        ),
     ],
 )
 def test_upload_page_errors(
@@ -196,14 +210,14 @@ def test_upload_page_errors(
 def test_upload_page_while_busy(
     client: FlaskClient, frame: Frame, triggers: list[Trigger]
 ) -> None:
-    with frame.changing():
+    with frame.changing():  # it waits for the change that runs
         response = client.post(
             "/_upload_photo", data={"file": (BytesIO(b"png"), "a.png")}
         )
 
     assert response.location == "/"
-    assert flashes(client) == [BUSY_ERROR]
-    assert triggers == []
+    assert flashes(client) == ["Sending photo to display"]
+    assert triggers == [Trigger.NEXT_PHOTO]
 
 
 # ------------------------------------------------------------------------ API docs
@@ -744,3 +758,37 @@ def test_calibration_done(
 def test_calibration_unknown_action(client: FlaskClient) -> None:
     response = client.post("/calibrate-display", data={"action": "invalid"})
     assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_plugin_cadence(
+    plugin_client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cadence_plugin1.cfg"  # not in the test plugins folder
+    monkeypatch.setattr(pages, "cadence_file", lambda plugin: path)
+    url = "/plugins/plugin1/source/cadence"
+
+    page = plugin_client.get(url).text
+    response = plugin_client.post(
+        url,
+        data={
+            "action": "save",
+            "cadence": "between",
+            "every_photos": "4",
+            "cadence_from": "sunset",
+            "cadence_to": "-",
+        },
+    )
+
+    assert 'href="/plugins/plugin1/source/cadence" aria-current="page"' in page
+    assert "Every Photos" in page
+    assert response.location == url
+    assert "cadence=between" in path.read_text()
+
+
+def test_cadence_of_a_plugin_that_isnt_a_source(
+    plugin_web: WebUI, plugin_client: FlaskClient
+) -> None:
+    with patch.object(type(plugin_web.frame.plugins), "sources", return_value=[]):
+        response = plugin_client.get("/plugins/plugin1/source/cadence")
+
+    assert response.status_code == HTTPStatus.NOT_FOUND

@@ -157,6 +157,39 @@ HDMI:
 - [ ] Google Drive: `epiframe setup-drive` (console) and the WebUI setup (`--web` or *Settings → Sources*);
       photos shown, a new photo in Drive picked up
 - [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner
+- [ ] Photo info stamp (`show_photo_info=1`, `info_place=1`, `info_caption=1`, `language=pl`): a local phone photo
+      and a Drive photo with GPS get the date and the place in Polish; a Drive description and a JPEG comment are the
+      caption (the hot word left out); the same place again makes no request (log); offline: the photo is shown with
+      the date only; `info_position=4` as a tile; `weather_refresh` keeps the stamp between the photo changes
+- [ ] Offline (Google Drive, `prefetch_photos=5`): after a few changes `cache/` has 5 queued files; Wi-Fi off: 5 more
+      changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
+      the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
+      `prefetch_photos=0` empties `cache/`
+- [ ] Uploaded photos on the frame: a Telegram album of 3 with the caption `5m keep Test` (the first at once, the others
+      after 5 minutes each, one answer; *Uploads* folder in the local folder, the photo not shown again at once with
+      `new_photos_first`); `/queue`, `/next`, `/queue clear`; several files with a time on the WebUI *Home*; the API
+      with `time`; a restart of the service with photos waiting goes on with them; `/current` has the caption
+- [ ] Immich and Nextcloud on the frame (Pi Zero): both installed from *Plugins → Install*; the first listing in the
+      background (`epiframe index`), a photo of each shown; a new photo in Immich / Nextcloud comes at the next change
+      (Nextcloud: listed again in the background); a HEIC photo comes as the preview; with the server stopped the frame
+      goes on with the photos it has, the problem on *Diagnostics*
+- [ ] SMB share as the local folder (INSTALL steps): mounted at the start, the frame starts with the NAS off
+      (`nofail`) and shows its photos once it is up
+- [ ] The photo in a part of the display (*Plugins → Tiles*): `left` with a large tile and the weather on the right
+      half (`photo_area_color` white, black, accent on a color e-Paper); `cells` 2,1,3,2; *Preview* shows the area in
+      green, *Save* converts the photo again; the photo info, the status icons and the message strip stay on the photo;
+      a strip on the free side takes nothing from the photo; with `photo_pairs` two landscape photos in a `left` half
+      of a vertical frame
+- [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
+      (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
+      photos stand one above the other; the info stamp shows both; *Original* in the WebUI shows the pair
+- [ ] Photo order: a few photos copied into a new folder of the local photos (taken this month) are shown next, after the
+      queued ones, then the order goes on where it was; an old folder copied in is not; with `randomize=1` a burst of
+      shots (seconds apart) doesn't come one after another; *Previous Photo* (WebUI, `/previous`, Home Assistant) goes
+      back one photo each time, offline too for the cached ones, and *Next Photo* then goes on with the order
+- [ ] Cadence of a plugin source (*Plugins* → the plugin → *Cadence*): `between` with `every_photos=2` shows its picture
+      every 3rd change and the other photos go on in order; `instead` with `cadence_from=sunset`, `cadence_to=sunrise`
+      shows only its pictures after sunset; `with` within `8:00`-`18:00` hides it in the evening
 - [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
       `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),
@@ -266,6 +299,12 @@ HDMI:
       file): the first photo within seconds, "Indexing:" progress in the WebUI status bar, the full scan
       finishes in the background (low priority, the photo changes keep going), a restart in the middle continues
       the scan
+- [ ] The details of the same library after the full scan (`photo details` in the log of the background indexing):
+      the time it takes (written below), the photo changes keep going, a restart in the middle goes on with the
+      photos not read yet; a few HEIC photos (ImageMagick) among them; the sorting by date uses the EXIF time of
+      photos copied without their file times; a frame with an old index (2.5) opens it and is migrated
+- [ ] Google Drive after the update from 2.5: one full listing, then a vertical phone photo (EXIF orientation 6)
+      has a portrait size in the index (`sqlite3 photos.db "SELECT width, height FROM photos WHERE ..."`)
 - [ ] Benchmark on the Zero, numbers written below and compared with the previous release:
       `~/ePiframe/.venv/bin/python ~/ePiframe/scripts/benchmark_photo_index.py --photos 300000`
 
@@ -277,6 +316,9 @@ HDMI:
 | Count | 20 ms | |
 | First photo after the service start (local, 300 000 files) | ~10 s | |
 | Full local scan in the background | ~4.5 min | |
+| Incremental local scan, nothing changed (part of every photo change) | 13-19 s (2.0) | |
+| The end of a full local scan (longest write of one transaction) | 22 s (2.0, one transaction) | |
+| Details of the local photos in the background (first time) | - | |
 
 ## 5. Release
 

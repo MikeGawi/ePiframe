@@ -11,6 +11,7 @@ from epiframe.config import paths
 from epiframe.config.property import ConfigError
 from epiframe.core import pidfile, system
 from epiframe.display.hdmi import HdmiPower
+from epiframe.photos.info import PhotoInfo, info_file
 from epiframe.service.frame import (
     HELD,
     NEVER,
@@ -23,6 +24,7 @@ from epiframe.service.frame import (
 )
 from epiframe.service.hold import FOREVER
 from epiframe.temporary.model import Content, Kind
+from epiframe.uploads.queue import Added, Options
 from tests.epiframe.service.conftest import MakeFrame, write_config
 
 # a Wednesday
@@ -337,6 +339,7 @@ def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:
     ("action", "trigger"),
     [
         ("next_photo", Trigger.NEXT_PHOTO),
+        ("previous_photo", Trigger.PREVIOUS),
         ("redisplay", Trigger.REDISPLAY),
         ("calibrate", Trigger.CALIBRATE),
         ("test_pattern", Trigger.TEST_PATTERN),
@@ -456,7 +459,7 @@ def test_commands_are_made_once(frame: Frame) -> None:
     commands = frame.commands
 
     assert frame.commands is commands
-    assert [command.name for command in commands][:2] == ["next", "longer"]
+    assert [command.name for command in commands][:3] == ["next", "previous", "longer"]
 
 
 def test_overlays_keep_the_display_time(
@@ -587,3 +590,69 @@ def test_temporary_commands_are_there(frame: Frame) -> None:
     # right after Hold Photo: on the Tools page under its button
     assert names.index("message") == names.index("hold") + 1
     assert names.index("image") == names.index("hold") + 2
+
+
+# ------------------------------------------------------------------- uploads
+
+
+def test_upload_shown_at_once(frame: Frame, triggers: list[Request]) -> None:
+    added = frame.upload(b"JPEG", "jpg", Options(), sender="Bob")
+
+    assert added == Added(1, at_once=True)
+    assert triggers == [Trigger.NEXT_PHOTO]
+    assert frame.uploads.waiting()[0].sender == "Bob"
+
+
+def test_upload_waits(frame: Frame, triggers: list[Request]) -> None:
+    frame.upload(b"1", "jpg", Options())
+    triggers.clear()
+
+    added = frame.upload(b"2", "jpg", Options(), group="a1")
+
+    assert added == Added(2, at_once=False)
+    assert triggers == []
+
+
+def test_schedule_next_at_the_end_of_an_upload(make_frame: MakeFrame) -> None:
+    frame = make_frame(slide_interval="600")
+    frame.timetable.changed = NOON
+    frame.uploads.add(b"1", "jpg", Options("30m"))
+    frame.uploads.take(NOON)
+
+    frame.schedule_next(NOON)
+
+    assert frame.next_update == NOON + timedelta(minutes=30)
+
+
+def test_schedule_next_upload_on_hold(make_frame: MakeFrame) -> None:
+    frame = make_frame(slide_interval="600")
+    frame.timetable.changed = NOON
+    frame.timetable.hold(NOON + timedelta(hours=3))
+    frame.uploads.add(b"1", "jpg", Options("30m"))
+    frame.uploads.take(NOON)
+
+    frame.schedule_next(NOON)
+
+    assert frame.next_update == NOON + timedelta(hours=3)  # the hold, not 30m
+
+
+def test_schedule_next_upload_of_the_usual_time(make_frame: MakeFrame) -> None:
+    frame = make_frame(slide_interval="600")
+    frame.timetable.changed = NOON
+    frame.uploads.add(b"1", "jpg", Options())
+    frame.uploads.take(NOON)
+
+    frame.schedule_next(NOON)
+
+    assert frame.next_update == NOON + timedelta(minutes=10)
+
+
+def test_photo_caption(frame: Frame, tmp_path: Path) -> None:
+    info = PhotoInfo(datetime(2019, 7, 1), "Kraków", "Rynek", source="Local folder")
+    info.write(info_file(tmp_path / "photo.bmp"))
+
+    assert frame.photo_caption() == "Rynek\n1 July 2019 · Kraków\nLocal folder"
+
+
+def test_photo_caption_without_info(frame: Frame) -> None:
+    assert frame.photo_caption() == ""

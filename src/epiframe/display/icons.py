@@ -16,6 +16,7 @@ from typing import Protocol, Self
 from PIL import Image, ImageColor, ImageDraw
 
 from epiframe.processing.orientation import Orientation, Position, SafeMargins
+from epiframe.tiles.area import photo_margins
 
 MARGIN = 10  # pixels from the edges, like the weather stamp
 SUPERSAMPLING = 8
@@ -86,7 +87,7 @@ class IconSettings:
             position=Position(config.getint("icons_position")),
             size=config.getint("icons_size"),
             orientation=Orientation.from_config(config),
-            margins=SafeMargins.from_config(config),
+            margins=photo_margins(config),
         )
 
 
