@@ -20,7 +20,7 @@ from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.tiles.grid import Box, Grid, Settings, problems, valid
 from epiframe.tiles.layout import LAYOUT_FILE, read_layout
-from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.model import Edge, PhotoArea, Placement, Tile, TileSize
 from epiframe.tiles.theme import Theme
 
 if TYPE_CHECKING:
@@ -79,21 +79,39 @@ class FrameTiles:
         sources: list[TileSource],
         folder: Path,
         layout: list[Placement] | None = None,
+        area: PhotoArea | None = None,
     ) -> None:
-        """``layout``: instead of the saved one (a preview)."""
+        """``layout`` and the photo ``area``: instead of the saved ones (a
+        preview)."""
         self.config = config
         self.grid = Grid.from_config(config)
         self.orientation = Orientation.from_config(config)
         self.sources = {source.key: source for source in sources}
         self.layout = read_layout(folder / LAYOUT_FILE) if layout is None else layout
-        sizes = {key: source.sizes for key, source in self.sources.items()}
+        self.area = area or PhotoArea.from_config(config)
+        self.problems = self._layout_problems() + self._area_problems()
+        self.placements = valid(self.grid, self.layout, self._sizes())
+
+    def _sizes(self) -> dict[str, list[TileSize]]:
+        return {key: source.sizes for key, source in self.sources.items()}
+
+    def _layout_problems(self) -> list[str]:
         names = {key: source.name for key, source in self.sources.items()}
-        self.problems = problems(self.grid, self.layout, sizes, names)
-        self.placements = valid(self.grid, self.layout, sizes)
+        return problems(self.grid, self.layout, self._sizes(), names)
+
+    def _area_problems(self) -> list[str]:
+        if self.grid.area_fits(self.area):
+            return []
+        grid = self.grid
+        return [
+            f"photo area: outside the grid of {grid.columns} x {grid.rows} cells"
+            " (the whole display)"
+        ]
 
     def reserved(self) -> SafeMargins:
-        """The edges of the display the strips take from the photo."""
-        return self.grid.reserved(self.placements)
+        """The edges of the display left out of the photo: outside the photo area
+        and the strips that touch it."""
+        return self.grid.reserved(self.placements, self.area)
 
     def draw(self, path: Path, photo: Photo | None) -> None:
         """Draw the tiles on the converted photo file ``path`` (in place)."""

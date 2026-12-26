@@ -14,7 +14,7 @@ PROC_DIR = Path("/proc")
 COMMAND_NAMES = frozenset({"epiframe"})
 # the commands that never hold the PID file: after a restart of the frame a left
 # file may name their PID (the service's above all: it would look busy for good)
-NOT_HOLDERS = frozenset({"service", "index", "convert"})
+NOT_HOLDERS = frozenset({"service", "index", "prefetch", "convert"})
 
 
 class PidFile:

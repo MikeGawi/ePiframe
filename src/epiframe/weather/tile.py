@@ -49,7 +49,7 @@ def draw_weather_tile(tile: Tile, weather: Weather, units: str) -> None:
     paint = Painter(tile)
     paint.card()
     glyph = ICONS.get(weather.icon, "")
-    text = temperature_text(weather.temperature, units)
+    text = temperature_text(weather.temperature, units, forecast=weather.forecast)
     width, height = tile.width, tile.height
     if tile.size is TileSize.WIDE:
         paint.icon((width * 0.3, height / 2), glyph, paint.scaled(WIDE_ICON))

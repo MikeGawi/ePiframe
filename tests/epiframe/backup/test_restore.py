@@ -338,3 +338,14 @@ def test_restored_in_part(backup: Backup, new: Target, before_restore: Path) -> 
     with pytest.raises(BackupError, match=f"only in part.*{before_restore}"):
         restore.restore(plan, new)
     assert settings(new).getint("slide_interval") != 777
+
+
+def test_restore_the_cadence(frame: Target) -> None:
+    cadence = "[Cadence]\ncadence=instead\n"
+    (frame.plugins / "cadence_spotify.cfg").write_text(cadence)
+    backup = collect(frame.config, frame.plugins, frame.users)
+    (frame.plugins / "cadence_spotify.cfg").unlink()
+
+    restore.restore(check(backup, frame), frame)
+
+    assert (frame.plugins / "cadence_spotify.cfg").read_text() == cadence

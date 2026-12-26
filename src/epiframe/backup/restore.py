@@ -28,6 +28,7 @@ from epiframe.config.property import ConfigError, ConfigProperty, ConfigWarning
 from epiframe.core.files import write_bytes_atomic, write_text_atomic
 from epiframe.core.first_setup import FirstSetup
 from epiframe.core.logs import get_logger
+from epiframe.plugins.cadence import cadence_name
 from epiframe.plugins.catalog import Catalog, Entry, read_catalog
 from epiframe.plugins.installer import CONFIG, Installer, InstallError
 from epiframe.plugins.manager import ORDER_FILE, PLUGIN_FILE, needs_newer
@@ -250,6 +251,8 @@ def _write_plugin(plugin: PluginBackup, directory: Path) -> None:
         write_text_atomic(folder / CONFIG, plugin.config)
     if plugin.token is not None:
         _write_private(folder / TOKEN_FILE, plugin.token.encode())
+    if plugin.cadence is not None:
+        write_text_atomic(directory / cadence_name(plugin.folder), plugin.cadence)
 
 
 def _write(plan: Plan, target: Target) -> None:

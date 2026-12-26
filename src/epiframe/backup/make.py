@@ -12,6 +12,7 @@ from epiframe.backup import BackupError
 from epiframe.backup.archive import Backup, PluginBackup, pack
 from epiframe.config.base import ConfigBase
 from epiframe.core.files import write_bytes_atomic
+from epiframe.plugins.cadence import cadence_name
 from epiframe.plugins.installer import CONFIG, installed_plugin
 from epiframe.plugins.manager import ORDER_FILE, PLUGIN_FILE
 from epiframe.plugins.oauth import TOKEN_FILE
@@ -39,6 +40,7 @@ def _plugin(folder: Path, logins: bool) -> PluginBackup:
         installed.url if installed else "",
         _text(folder / CONFIG),
         _text(folder / TOKEN_FILE) if logins else None,
+        _text(folder.parent / cadence_name(folder.name)),
     )
 
 
