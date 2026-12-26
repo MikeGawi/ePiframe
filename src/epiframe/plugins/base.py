@@ -10,6 +10,9 @@ overrides:
 
 - :meth:`Plugin.settings` — the validated configuration entries;
 - :meth:`Plugin.source_photos` / :meth:`Plugin.fetch_photo` — a photo source;
+  :meth:`Plugin.source_changes` instead of ``source_photos`` for a big remote
+  library (only the changes at the photo change, the whole listing in the
+  background);
 - :meth:`Plugin.preprocess_photo` / :meth:`Plugin.postprocess_photo` — editing
   the photo before / after the conversion for the display;
 - :meth:`Plugin.extend_api` / :meth:`Plugin.add_action` /
@@ -54,8 +57,10 @@ if TYPE_CHECKING:
 CONFIG_FILE = "config.cfg"
 DEFAULT_CONFIG_FILE = "default/config.default"
 ENABLED = "is_enabled"
+PLUGIN_PREFIX = "plugin:"  # of the source names of the plugins
 HOOKS = (
     "source_photos",
+    "source_changes",
     "fetch_photo",
     "preprocess_photo",
     "postprocess_photo",
@@ -69,6 +74,27 @@ HOOKS = (
     "service_thread",
     "oauth_login",
 )
+
+
+@dataclass(frozen=True)
+class SourceChanges:
+    """One answer of :meth:`Plugin.source_changes`.
+
+    ``photos``: new or changed photos (a page of the whole listing when asked
+    without a token); ``removed``: ids of the removed ones (not used in a whole
+    listing); ``token``: where the next call goes on: the next page when
+    ``more`` is set, else the changes after this answer (stored by ePiframe).
+    """
+
+    photos: Sequence[Photo] = ()
+    removed: Sequence[str] = ()
+    token: str = ""
+    more: bool = False
+
+
+class ListAgain(Exception):
+    """Raised by :meth:`Plugin.source_changes` when it can't go on from the
+    token (e.g. it expired): ePiframe lists the whole source again."""
 
 
 class Settings(Protocol):
@@ -100,8 +126,8 @@ class PhotoFile:
     rotation: int  # of a vertical frame: 90 or 270
     image_magick: ImageMagick
     # the edges hidden by the frame's mount, as the viewer sees them (safe_margin_*
-    # settings, all 0 by default): keep text and stamps inside margins.bounds() of
-    # the upright photo
+    # settings, all 0 by default), and those outside the photo area (photo_area):
+    # keep text and stamps inside margins.bounds() of the upright photo
     margins: SafeMargins = field(default_factory=SafeMargins)
 
 
@@ -139,6 +165,9 @@ class Plugin:
     # the oldest ePiframe the plugin works with, "MAJOR.MINOR" (e.g. "2.4" for the
     # tiles); an older ePiframe doesn't load the plugin and says why
     requires: ClassVar[str] = ""
+    # False: fetch_photo makes a new picture every time (a star map, a webcam):
+    # ePiframe neither fetches it ahead nor keeps it for the offline pool
+    cache_photos: ClassVar[bool] = True
     # renamed configuration entries (keep old config.cfg files working)
     LEGACY: ClassVar[Sequence[LegacyEntry]] = ()
 
@@ -173,7 +202,7 @@ class Plugin:
     @property
     def source(self) -> str:
         """The source name of this plugin's photos (``Photo.source``)."""
-        return f"plugin:{self.folder}"
+        return f"{PLUGIN_PREFIX}{self.folder}"
 
     def implements(self, hook: str) -> bool:
         """Whether the plugin overrides ``hook`` (ePiframe calls only those)."""
@@ -187,9 +216,27 @@ class Plugin:
         """All photos of the source: ``Photo(id, self.source, created)``.
 
         Called on every refresh; the photo index stores only the changes. The id
-        identifies the photo within the source (e.g. a path or a remote id).
+        identifies the photo within the source (e.g. a path or a remote id). An
+        exception or an empty list while the index has photos of the source
+        keeps them (the source is unavailable, e.g. a server that can't be
+        reached); the problem is shown in the diagnostics.
         """
         return ()
+
+    def source_changes(self, token: str | None) -> SourceChanges:
+        """The changes of the source since ``token``, for a big library that
+        can't be listed at every photo change (instead of :meth:`source_photos`).
+
+        ``token=None``: the whole listing, a page at a time (``more``), run by
+        the background indexing (nice 19, resumable: a stopped listing goes on
+        with the token of its last page) when there is no token yet, the
+        plugin's configuration changed, :class:`ListAgain` was raised or a week
+        has passed. With a token: the changes since it, at every photo change
+        (keep it quick). An exception keeps the photos of the source in the
+        index (an unreachable server is not "all photos removed"); so does an
+        empty whole listing while the index has photos of the source.
+        """
+        raise NotImplementedError
 
     def fetch_photo(self, photo: Photo, directory: Path, name: str) -> Path:
         """Put the file of ``photo`` into ``directory`` as ``name`` + extension.

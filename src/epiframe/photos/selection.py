@@ -8,6 +8,7 @@ from epiframe.photos.model import local_time
 
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 LEGACY_DATE_FORMAT = "%Y.%m.%d %H:%M:%S"
+MAX_SERIES_MINUTES = 24 * 60  # the largest no_series_minutes
 
 
 class Sorting(StrEnum):
@@ -27,13 +28,23 @@ class Selection:
     """Photos created strictly between ``after`` and ``before`` (both optional).
 
     ``limit`` keeps only the first photos in the order they were found (applied
-    before sorting, as in 1.x).
+    before sorting, as in 1.x). ``sources``: only the photos of these sources
+    (``None``: of all); ``excluded``: not the photos of these sources (the
+    cadence of the plugin sources, :mod:`epiframe.update.cadence`).
+    ``unqueued``: not the photos waiting in the prefetch queue
+    (:mod:`epiframe.photos.queue`). ``portrait``: only the photos higher than
+    wide (``True``) or wider than high (``False``), their size known (the
+    second photo of a pair).
     """
 
     after: datetime | None = None
     before: datetime | None = None
     limit: int | None = None
     sorting: Sorting = Sorting.NONE
+    sources: frozenset[str] | None = None
+    excluded: frozenset[str] = frozenset()
+    unqueued: bool = False  # without the photos in the prefetch queue
+    portrait: bool | None = None  # only of this shape (None: any)
 
     def __post_init__(self) -> None:
         for name in ("after", "before"):

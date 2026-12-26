@@ -43,6 +43,7 @@ class Config:
                 ),
                 "0",
             )
+            | {"photo_area": "whole"}
             | values
         )
 
@@ -270,3 +271,7 @@ def test_font_names_of_older_versions() -> None:
     )
     assert TEXT_FONT.is_file()
     assert WEATHER_FONT.is_file()
+
+
+def test_forecast_mark() -> None:
+    assert temperature_text(3.4, "metric", forecast=True) == "~3°C"

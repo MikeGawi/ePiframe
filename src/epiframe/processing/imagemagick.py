@@ -37,6 +37,8 @@ ROTATIONS = (90, 270)
 STRETCH = ("-contrast-stretch", "1%x1%")
 SHARPEN = ("-unsharp", "0x0.8+0.8+0.02")
 AUTO_CUT = 10  # percent of the photo the automatic background may cut off
+PAIR_GAP = 1  # percent of the longer side of a pair between its photos
+PAIR_QUALITY = 92  # JPEG quality of the joined pair (converted once more)
 # width (pixels) of the tiny copy that becomes the blurred background: less = blurrier
 BLUR_WIDTHS: dict[str, int] = {Blur.LIGHT: 48, Blur.MEDIUM: 24, Blur.STRONG: 14}
 TURNED = 180  # horizontal frame mounted upside down
@@ -110,12 +112,18 @@ class ConvertSettings:
     margins: SafeMargins = field(
         default_factory=SafeMargins
     )  # in stored photo orientation
+    rest: str | None = None  # color outside the photo area (None: as ``fill``)
 
     @classmethod
     def from_config(
-        cls, config: Settings, hdmi: bool, reserved: SafeMargins | None = None
+        cls,
+        config: Settings,
+        hdmi: bool,
+        reserved: SafeMargins | None = None,
+        rest: str | None = None,
     ) -> Self:
-        """``reserved``: the edges the strips of tiles take (the viewer's view)."""
+        """``reserved``: the edges outside the photo area and those the strips of
+        tiles take (the viewer's view); ``rest``: their color."""
         flag = config.getint
         return cls(
             width=flag("image_width"),
@@ -137,6 +145,7 @@ class ConvertSettings:
             bilevel=_shows(config, hdmi, ColorMode.BW),
             grays=_shows(config, hdmi, ColorMode.GRAY4),
             margins=_image_margins(config, reserved),
+            rest=rest,
         )
 
     @property
@@ -353,7 +362,10 @@ def convert_arguments(
         raise ImageMagickError("Safe margins leave no visible image area")
     visible = replace(settings, width=right - left, height=bottom - top)
     canvas = (
-        ["-gravity", "NorthWest", "-extent", f"{settings.size}{-left:+d}{-top:+d}"]
+        [
+            *("-background", settings.rest or settings.fill, "-gravity", "NorthWest"),
+            *("-extent", f"{settings.size}{-left:+d}{-top:+d}"),
+        ]
         if settings.margins != SafeMargins()
         else []
     )
@@ -368,6 +380,36 @@ def convert_arguments(
         *("-extent", visible.size, *canvas, *after, "-write", target, ")"),
         *converted_thumbnail,
         "NULL:",
+    ]
+
+
+def pair_arguments(
+    sources: Sequence[tuple[str, tuple[int, int]]],
+    target: str,
+    half: ConvertSettings,
+    stacked: bool,
+    gap: int,
+) -> list[str]:
+    """``convert`` arguments that join the two ``sources`` (with their upright
+    sizes) into ``target``: each fills a ``half`` of it as a whole photo fills the
+    display (its background), side by side or ``stacked``, ``gap`` pixels
+    between them."""
+    gap_size = f"{half.width}x{gap}" if stacked else f"{gap}x{half.height}"
+    parts = [
+        [
+            *("(", source, *_upright(half), *_scaling(half, size)),
+            *("-background", half.fill, "-gravity", "center"),
+            *("-extent", half.size, ")"),
+        ]
+        for source, size in sources
+    ]
+    longest = max(half.width, half.height)
+    return [
+        *("-define", f"jpeg:size={longest}x{longest}", "-limit", "thread", "1"),
+        *parts[0],
+        *("(", "-size", gap_size, f"xc:{half.fill}", ")"),
+        *parts[1],
+        *("-append" if stacked else "+append", "-quality", str(PAIR_QUALITY), target),
     ]
 
 
@@ -417,6 +459,11 @@ class ImageMagick:
         except ValueError:
             raise ImageMagickError(f"Unknown size of {file}: {text!r}") from None
 
+    def ping(self, file: str, pattern: str) -> str:
+        """``pattern`` (``-format``) of the first frame of ``file``, read without
+        decoding it; warnings of damaged metadata are left out."""
+        return self._info(file + FIRST_FRAME, pattern, "-quiet")
+
     def size(self, file: str) -> tuple[int, int]:
         """Width and height (of the first frame)."""
         width, height, _ = self._details(file)
@@ -450,6 +497,31 @@ class ImageMagick:
         self.run([file, "-auto-orient", file])
         return True
 
+    def upright_size(
+        self, source: str, settings: ConvertSettings
+    ) -> tuple[tuple[int, int], bool]:
+        """The size of ``source`` upright (as the conversion turns it) and whether
+        its EXIF orientation turns it sideways."""
+        width, height, orientation = self._details(source)
+        sideways = settings.auto_orient and orientation in SIDEWAYS
+        return ((height, width) if sideways else (width, height)), sideways
+
+    def pair(
+        self,
+        sources: tuple[str, str],
+        target: str,
+        half: ConvertSettings,
+        *,
+        stacked: bool,
+        gap: int,
+    ) -> None:
+        """Join two photos into ``target`` (see :func:`pair_arguments`)."""
+        sized = [
+            (source + FIRST_FRAME, self.upright_size(source, half)[0])
+            for source in sources
+        ]
+        self.run(pair_arguments(sized, target, half, stacked, gap))
+
     def convert(
         self,
         source: str,
@@ -458,9 +530,7 @@ class ImageMagick:
         thumbnails: Thumbnails | None = None,
     ) -> None:
         """Convert ``source`` (first frame) to ``target`` for the display."""
-        width, height, orientation = self._details(source)
-        sideways = settings.auto_orient and orientation in SIDEWAYS
-        size = (height, width) if sideways else (width, height)
+        size, sideways = self.upright_size(source, settings)
         arguments = convert_arguments(
             source + FIRST_FRAME, target, settings, size, thumbnails
         )

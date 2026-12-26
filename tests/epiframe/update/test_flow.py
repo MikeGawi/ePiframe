@@ -1,29 +1,37 @@
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from PIL import Image
 
 from epiframe.core.files import try_lock
 from epiframe.core.interval import IntervalMultiplier
 from epiframe.core.media_types import EXTENSIONS
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
-from epiframe.photos.selection import Selection
+from epiframe.photos.info import PhotoInfo
+from epiframe.photos.model import Details, Photo
+from epiframe.photos.queue import State
+from epiframe.photos.selection import Selection, Sorting
+from epiframe.plugins.cadence import CadenceConfig, cadence_file
 from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.sources.drive import DRIVE_SOURCE, DriveSource
 from epiframe.sources.local import LocalSource
 from epiframe.update import UpdateError
 from epiframe.update import flow as flow_module
+from epiframe.update.cadence import Turn
+from epiframe.update.fetch import Fetched
 from epiframe.update.flow import ATTEMPTS, INDEX_POLL, INDEX_WAIT, Mode, PhotoUpdate
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import NO_SOURCES, index_lock_file
-from tests.epiframe.update.conftest import add_photo, fake_convert
+from tests.epiframe.update.conftest import add_photo, fake_convert, make_plugin
 from tests.helpers.fake_drive import FakeDrive, photo
 
 MakeUpdate = Callable[..., PhotoUpdate]
+CREATED = datetime(2024, 5, 1)
 
 
 @pytest.fixture
@@ -133,9 +141,10 @@ def test_broken_filtering(make_update: MakeUpdate) -> None:
 def test_photo_removed_meanwhile(make_update: MakeUpdate) -> None:
     index: MagicMock = MagicMock(spec=PhotoIndex)
     index.next_photo.return_value = None
+    index.new_photo.return_value = None
 
     with pytest.raises(UpdateError, match="No photos after filtering!"):
-        make_update()._next(index, Selection(), None)
+        make_update()._next(index, Turn(Selection()), None)
 
 
 def test_failed_photo_is_skipped(
@@ -326,6 +335,35 @@ def test_drive_photo(
     assert len(created) == 1
 
 
+def test_photo_info_of_the_drive_photo(
+    make_update: MakeUpdate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = FakeDrive()
+    drive.files["p1"] = photo("p1")
+    drive.descriptions["p1"] = "Frame 2 Beach"
+    monkeypatch.setattr(
+        flow_module,
+        "drive_source",
+        lambda config: DriveSource(drive, ["root"], True, ["jpg"]),
+    )
+    update = make_update(
+        Mode.PREPARE,
+        use_local="0",
+        use_drive="1",
+        show_photo_info="1",
+        info_caption="1",
+    )
+    update.sources.sync = lambda index, **_: None  # type: ignore[method-assign]
+    taken = datetime(2023, 8, 1, 9)
+    with PhotoIndex("photos.db") as index:
+        details = Details(taken, 40, 30)
+        index.add_photos([Photo("p1", DRIVE_SOURCE, datetime(2024, 5, 1), details)])
+
+    update.run()
+
+    assert update.pipeline.stored_info() == PhotoInfo(taken, caption="Beach")
+
+
 # ------------------------------------------------------- background indexing
 
 
@@ -382,3 +420,251 @@ def test_update_leaves_full_scans_to_a_running_indexing(
         update.run()
 
     assert update.sources.deferred
+
+
+# ------------------------------------------------------------------- cadence
+
+
+@pytest.mark.usefixtures("photos")
+def test_picture_of_a_plugin_between_the_photos(
+    make_update: MakeUpdate,
+    plugins: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    star = add_photo(tmp_path / "stars", "star.png")
+    plugin = make_plugin(
+        "Stars", source_photos=[Photo(str(star), "plugin:stars", CREATED)]
+    )
+    plugin.path = tmp_path / "plugins" / "stars"
+    plugin.path.mkdir(parents=True)
+    config = CadenceConfig(cadence_file(plugin))
+    config.set("cadence", "between")
+    config.set("every_photos", "1")
+    config.save()
+    plugins.sources.return_value = [plugin]
+    turns = []
+    for _ in range(4):
+        caplog.clear()
+        make_update(Mode.PREPARE, sorting="asc").run()
+        turns.append("The turn of the plugin source: plugin:stars" in caplog.messages)
+
+    assert turns == [False, True, False, True]
+    assert shown(tmp_path) == ["b.jpg"]  # the usual order went on: a, (star), b
+
+
+# ------------------------------------------------------------- prefetch queue
+
+
+def album_plugin(plugins: MagicMock, tmp_path: Path, fetch: object) -> MagicMock:
+    """A plugin source of two photos whose files it fetches (as from a server)."""
+    photos = [Photo(f"{name}.jpg", "plugin:album", CREATED) for name in "pq"]
+    plugin = make_plugin("Album", source_photos=photos, fetch_photo=fetch)
+    plugin.path = tmp_path / "plugins" / "album"
+    plugin.cache_photos = True
+    plugins.sources.return_value = [plugin]
+    plugins.source_of.side_effect = lambda photo: (
+        plugin if photo.source == "plugin:album" else None
+    )
+    return plugin
+
+
+def server(photo: Photo, directory: Path, name: str) -> Path:
+    path = directory / f"{name}.jpg"
+    Image.new("RGB", (8, 6), "blue").save(path)
+    return path
+
+
+@pytest.mark.usefixtures("photos")
+def test_the_queued_photo_is_shown(
+    make_update: MakeUpdate, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    update = make_update(Mode.PREPARE, sorting="desc")
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        update.sources.sync(index)
+        a_jpg = next(photo for photo in PHOTOS_OF(index) if photo.id.endswith("a.jpg"))
+        index.enqueue(a_jpg, State.READY)  # not the next one in order
+
+    update.run()
+
+    assert shown(tmp_path) == ["a.jpg"]
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert index.queued() == []
+        assert index.on_frame() == a_jpg
+
+
+def PHOTOS_OF(index: PhotoIndex) -> list[Photo]:
+    first = index.next_photo(Selection(sorting=Sorting.ASC))
+    second = index.next_photo(Selection(sorting=Sorting.ASC), after=first)
+    return [photo for photo in (first, second) if photo is not None]
+
+
+def test_shown_again_from_the_pool_offline(
+    make_update: MakeUpdate,
+    plugins: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    album_plugin(plugins, tmp_path, OSError("no network"))
+    update = make_update(Mode.PREPARE, use_local="0")
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        update.sources.sync(index)
+        photo = Photo("p.jpg", "plugin:album", CREATED)
+        entry = index.enqueue(photo, State.PENDING)
+        Path("cache").mkdir(exist_ok=True)
+        server(photo, Path("cache"), "photo_1")
+        index.set_ready(entry, "cache/photo_1.jpg", "", 1)
+        index.set_shown(entry)
+
+    update.run()
+
+    assert "No new photo can be got: one shown before again" in caplog.text
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert index.last_shown() is None  # the order and the cycle not touched
+        assert index.on_frame() == photo
+
+
+@pytest.mark.usefixtures("photos")
+def test_a_local_photo_offline(
+    make_update: MakeUpdate,
+    plugins: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    album_plugin(plugins, tmp_path, OSError("no network"))
+    update = make_update(Mode.PREPARE, prefetch_photos="0")
+    monkeypatch_only_album(update)
+
+    update.run()
+
+    assert "Trying a local photo..." in caplog.messages
+    assert shown(tmp_path) in (["a.jpg"], ["b.jpg"])
+
+
+def monkeypatch_only_album(update: PhotoUpdate) -> None:
+    """The usual photos: of the album only (the local ones are the fallback)."""
+    plain = update._selection
+
+    def album_only(index: PhotoIndex) -> Selection:
+        return replace(plain(index), sources=frozenset({"plugin:album"}))
+
+    update._selection = album_only  # type: ignore[method-assign]
+
+
+def test_no_local_photo_offline(
+    make_update: MakeUpdate, plugins: MagicMock, tmp_path: Path
+) -> None:
+    album_plugin(plugins, tmp_path, OSError("no network"))
+    update = make_update(Mode.PREPARE, prefetch_photos="0")  # an empty local folder
+
+    with pytest.raises(UpdateError, match=f"No photo retrieved in {ATTEMPTS}"):
+        update.run()
+
+
+def test_a_queued_photo_that_cant_be_converted(
+    make_update: MakeUpdate,
+    plugins: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    album_plugin(plugins, tmp_path, server)
+    update = make_update(Mode.PREPARE, use_local="0")
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        update.sources.sync(index)
+        for name in "pq":
+            photo = Photo(f"{name}.jpg", "plugin:album", CREATED)
+            entry = index.enqueue(photo, State.PENDING)
+            Path("cache").mkdir(exist_ok=True)
+            server(photo, Path("cache"), f"photo_{entry}")
+            index.set_ready(entry, f"cache/photo_{entry}.jpg", "", 1)
+    prepare = update.pipeline.prepare
+    calls: list[Photo] = []
+
+    def first_fails(original: Path, photo: Photo, info: PhotoInfo | None) -> None:
+        calls.append(photo)
+        if len(calls) == 1:
+            raise UpdateError("broken file")
+        prepare(original, photo, info)
+
+    monkeypatch.setattr(update.pipeline, "prepare", first_fails)
+
+    update.run()
+
+    assert [photo.id for photo in calls] == ["p.jpg", "q.jpg"]
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert [entry.photo.id for entry in index.pooled()] == ["q.jpg"]
+    assert not Path("cache/photo_1.jpg").exists()
+
+
+@pytest.mark.usefixtures("photos")
+def test_no_skip_leaves_the_frame_photo(
+    make_update: MakeUpdate, tmp_path: Path
+) -> None:
+    make_update(Mode.NO_SKIP).run()
+
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert index.on_frame() is None
+
+
+# ------------------------------------------------------------- previous photo
+
+
+def test_no_photo_to_go_back_to(make_update: MakeUpdate) -> None:
+    with pytest.raises(UpdateError, match=flow_module.NO_PREVIOUS):
+        make_update().previous()
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo(
+    make_update: MakeUpdate, display: MagicMock, tmp_path: Path, magick: MagicMock
+) -> None:
+    make_update(sorting="asc").run()
+    make_update(sorting="asc").run()
+    display.reset_mock()
+    magick.comment.return_value = "Frame 2"
+
+    make_update(sorting="asc", interval_mult="1").previous()
+
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        on_frame = index.on_frame()
+        assert on_frame is not None
+        assert Path(on_frame.id).name == "a.jpg"
+        assert index.previous(on_frame) is None  # nothing before it
+    assert shown(tmp_path) == ["b.jpg"]  # the order goes on from it
+    display.show.assert_called_once_with(Path("photo.bmp"))
+    assert Path("time").read_text().strip() == "2"  # its hot word
+
+    make_update(sorting="asc").run()
+    assert shown(tmp_path) == ["a.jpg"]
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo_from_the_pool(
+    make_update: MakeUpdate, display: MagicMock, tmp_path: Path
+) -> None:
+    make_update(sorting="asc").run()
+    make_update(sorting="asc").run()
+    display.reset_mock()
+    update = make_update(Mode.PREPARE)
+    update.queue.pooled_file = MagicMock(  # type: ignore[method-assign]
+        return_value=Fetched(Path("pooled.jpg"), "")
+    )
+    update.pipeline.prepare = MagicMock()  # type: ignore[method-assign]
+
+    update.previous()
+
+    update.pipeline.prepare.assert_called_once()
+    assert update.pipeline.prepare.call_args.args[0] == Path("pooled.jpg")
+    display.show.assert_not_called()
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo_not_retrieved(
+    make_update: MakeUpdate, photos: list[Path]
+) -> None:
+    make_update(sorting="asc").run()
+    make_update(sorting="asc").run()
+    photos[1].unlink()  # a.jpg
+
+    with pytest.raises(UpdateError, match="The photo shown before wasn't retrieved"):
+        make_update(sorting="asc").previous()
