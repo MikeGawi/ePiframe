@@ -1,9 +1,12 @@
-"""Makes the photo info of the photo change (:mod:`epiframe.photos.info`).
+"""Makes the photo info of the photo change (:mod:`epiframe.photos.info`):
+for the photo info stamp and the captions of the photos sent by the bot.
 
 The details (the time taken, the GPS position) come from the photo index; a
 photo not checked by the background indexing yet (or a file without a photo
 of the index, ``epiframe test-convert``) is read itself. The caption is the
-Drive description or the image comment.
+description (Drive, a plugin, an upload) or the image comment. What needs the
+network (the place) or ImageMagick (the comment) is made only when the stamp
+shows it; the stamp leaves out what its settings don't show.
 """
 
 from pathlib import Path
@@ -29,15 +32,20 @@ def stamp_info(  # noqa: PLR0913 - what the info is made of
     *,
     photo: Photo | None = None,
     description: str = "",
+    source: str = "",
 ) -> PhotoInfo | None:
-    """:func:`photo_info` for the photo info stamp (``None``: off, or it
-    couldn't be made: logged, the photo is shown anyway)."""
-    if not info_stamp.is_on(config):
-        return None
+    """:func:`photo_info` of the photo change (``None``: it couldn't be made:
+    logged, the photo is shown anyway)."""
     log.info("Getting photo info...")
     try:
         info = photo_info(
-            config, magick, index, original, photo=photo, description=description
+            config,
+            magick,
+            index,
+            original,
+            photo=photo,
+            description=description,
+            source=source,
         )
     except Exception as error:
         log.error(f"Fail! {error}")
@@ -54,17 +62,23 @@ def photo_info(  # noqa: PLR0913 - what the info is made of
     *,
     photo: Photo | None = None,
     description: str = "",
+    source: str = "",
 ) -> PhotoInfo:
-    """The info of the ``original`` file of ``photo`` (``description``: its
-    Drive description) that the settings want shown."""
+    """The info of the ``original`` file of ``photo`` (``description``: of its
+    source; ``source``: its name for the bot): the date; the place and the image
+    comment only when the stamp shows them."""
     details = _details(index, original, photo, magick)
-    taken = details.taken if config.getint("info_date") else None
-    place = _place(config, index, details) if config.getint("info_place") else ""
-    caption = ""
-    if config.getint("info_caption"):
-        text = description or _comment(magick, original)
-        caption = caption_text(text, config.get("interval_mult_hotword"))
-    return PhotoInfo(taken, place, caption)
+    place = _place(config, index, details) if _stamps(config, "info_place") else ""
+    text = description
+    if not text and _stamps(config, "info_caption"):
+        text = _comment(magick, original)
+    caption = caption_text(text, config.get("interval_mult_hotword"))
+    return PhotoInfo(details.taken, place, caption, source=source)
+
+
+def _stamps(config: ValueSource, part: str) -> bool:
+    """Whether the stamp shows ``part`` (the setting of it)."""
+    return info_stamp.is_on(config) and bool(config.getint(part))
 
 
 def _place(config: ValueSource, index: PhotoIndex, details: Details) -> str:

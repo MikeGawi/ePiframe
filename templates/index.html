@@ -10,11 +10,22 @@
 	<div class="d-flex flex-wrap justify-content-center align-items-stretch gap-3 mt-4">
 		<form action="{{ url_for('upload_photo_page') }}" method="POST" enctype="multipart/form-data" class="drop-zone">
 			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-			<label class="d-flex flex-column align-items-center justify-content-center h-100 rounded-3 p-3 text-center">
+			<label class="d-flex flex-column align-items-center justify-content-center rounded-3 p-3 text-center">
 				<i class="bi bi-upload fs-3"></i>
-				<span>Drop a photo here or click to upload it</span>
-				<input type="file" name="file" onchange="this.form.submit()" aria-label="Upload a photo"/>
+				<span>Drop photos here or click to upload them</span>
+				<input type="file" name="file" multiple onchange="this.form.submit()" aria-label="Upload photos"/>
 			</label>
+			<details class="small mt-2">
+				<summary>Options of the upload</summary>
+				<div class="d-flex flex-column gap-2 mt-2">
+					<input class="form-control form-control-sm" type="text" name="time" placeholder="How long: 30m, 2h, 18:00" aria-label="How long the photo stays"/>
+					<input class="form-control form-control-sm" type="text" name="caption" maxlength="120" placeholder="Caption" aria-label="The caption of the photo"/>
+					<div class="form-check">
+						<input class="form-check-input" type="checkbox" name="keep" value="1" id="keep"/>
+						<label class="form-check-label" for="keep">Keep in the library</label>
+					</div>
+				</div>
+			</details>
 		</form>
 		<div class="d-flex flex-column justify-content-center">
 			<button class="btn btn-primary" type="button" id="next"

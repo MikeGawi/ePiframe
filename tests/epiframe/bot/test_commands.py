@@ -216,11 +216,13 @@ def test_next_busy(commands: Commands, frame: FakeFrame) -> None:
 
 def test_current(commands: Commands, frame: FakeFrame) -> None:
     frame.current = Path("/frame/photo.bmp")
+    frame.caption = "Beach\n1 July 2019\nGoogle Drive"
     chat = FakeChat()
 
     commands.run("/current", chat)
 
     assert chat.sent == [("photo", Path("/frame/photo.bmp"))]
+    assert chat.caption == "Beach\n1 July 2019\nGoogle Drive"
     assert [button.data for button in chat.buttons] == [
         "previous",
         "next",

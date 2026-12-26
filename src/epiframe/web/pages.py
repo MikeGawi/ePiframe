@@ -32,6 +32,7 @@ from epiframe.plugins.manager import PluginManager
 from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES
 from epiframe.service.commands import Command, Commands
 from epiframe.service.frame import Frame
+from epiframe.service.upload_commands import upload_answer
 from epiframe.stats.metrics import GROUPS
 from epiframe.stats.store import Period
 from epiframe.users.store import UserError
@@ -41,7 +42,7 @@ from epiframe.web.api import ApiError, allowed, level_required, login_required
 from epiframe.web.context import context
 from epiframe.web.csrf import check_csrf, token_valid
 from epiframe.web.display_page import display_name
-from epiframe.web.endpoints import save_upload
+from epiframe.web.endpoints import save_upload, upload_options
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION, apply_form, reset_needed, settings_form
 from epiframe.web.status import new_version
@@ -186,14 +187,24 @@ def stats() -> Any:
 def upload_photo_page() -> Any:
     """The upload form of the home page (the REST API answers JSON instead)."""
     check_csrf()
-    file = request.files.get("file")
     try:
-        if file is None:
-            raise ApiError("No file!")
-        save_upload(context().frame, file)
+        flash(_upload(context().frame), "success")
     except ApiError as error:
         flash(error.message)
     return redirect("/")
+
+
+def _upload(frame: Frame) -> str:
+    """Put the photos of the form into the queue; the answer to show."""
+    files = [file for file in request.files.getlist("file") if file.filename]
+    if not files:
+        raise ApiError("No file!")
+    options = upload_options(
+        request.form.get("time", ""),
+        request.form.get("keep") == "1",
+        request.form.get("caption", ""),
+    )
+    return upload_answer(frame, save_upload(frame, files, options), options)
 
 
 # -------------------------------------------------------------------- settings

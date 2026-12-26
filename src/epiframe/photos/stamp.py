@@ -14,6 +14,7 @@ from PIL import Image, ImageColor, ImageDraw
 
 from epiframe import fonts
 from epiframe.display.icons import Icon
+from epiframe.photos.info import PhotoInfo
 from epiframe.processing.orientation import Orientation, Position
 from epiframe.tiles.area import photo_margins
 from epiframe.tiles.compose import TileSource
@@ -46,6 +47,17 @@ class Settings(Protocol):
 
 def is_on(config: Settings) -> bool:
     return bool(config.getint("show_photo_info"))
+
+
+def shown_info(config: Settings, info: PhotoInfo | None) -> PhotoInfo | None:
+    """What the photo info stamp shows of ``info`` (``None``: it is off)."""
+    if info is None or not is_on(config):
+        return None
+    return info.shown(
+        date=bool(config.getint("info_date")),
+        place=bool(config.getint("info_place")),
+        caption=bool(config.getint("info_caption")),
+    )
 
 
 def is_tile(config: Settings) -> bool:

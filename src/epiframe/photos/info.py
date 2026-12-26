@@ -1,8 +1,11 @@
-"""The information of the shown photo: when it was taken, where, its caption.
+"""The information of the shown photo: when it was taken, where, its caption,
+its source.
 
 Made at the photo change (the place may need the network) and kept as a JSON
 file next to the converted photo (:func:`info_file`): the overlays put on the
-photo again between the photo changes draw it from there, without the network.
+photo again between the photo changes draw it from there, without the network,
+and the bot sends it as the caption of the photo (:meth:`PhotoInfo.bot_caption`).
+The stamp shows only what its settings choose (:meth:`PhotoInfo.shown`).
 """
 
 import json
@@ -30,17 +33,40 @@ CAMERAS = re.compile(r"(\w+ )?(digital (still )?camera|dsc)", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class PhotoInfo:
-    """What the photo info stamp shows (empty values: not shown); ``second``:
-    the info of the second photo of a pair (each line shows both, the same text
+    """What the photo info stamp shows (empty values: not shown); ``source``:
+    where the photo comes from (only in the caption of the bot); ``second``: the
+    info of the second photo of a pair (each line shows both, the same text
     once)."""
 
     taken: datetime | None = None
     place: str = ""
     caption: str = ""
     second: "PhotoInfo | None" = None
+    source: str = ""
 
     def __bool__(self) -> bool:
         return bool(self.taken or self.place or self.caption or self.second)
+
+    def shown(self, *, date: bool, place: bool, caption: bool) -> "PhotoInfo":
+        """Only the parts the stamp shows (no source)."""
+        return PhotoInfo(
+            self.taken if date else None,
+            self.place if place else "",
+            self.caption if caption else "",
+            self.second.shown(date=date, place=place, caption=caption)
+            if self.second
+            else None,
+        )
+
+    def bot_caption(self, language: str) -> str:
+        """The caption of the photo sent by the bot: the caption, the date and the
+        place, the source (each line: one of a pair or both)."""
+        lines = (
+            self._both(lambda info: info.caption),
+            self._both(lambda info: info.when_where(language)),
+            self._both(lambda info: info.source),
+        )
+        return "\n".join(text for text in lines if text)
 
     def _both(self, text: Callable[["PhotoInfo"], str]) -> str:
         """``text`` of this photo and of the second one of a pair."""
@@ -109,10 +135,15 @@ class PhotoInfo:
         taken, second = data.get("taken"), data.get("second")
         return cls(
             datetime.fromisoformat(str(taken)) if taken else None,
-            str(data.get("place") or ""),
-            str(data.get("caption") or ""),
+            _text(data, "place"),
+            _text(data, "caption"),
             cls._from(second) if isinstance(second, dict) else None,
+            _text(data, "source"),
         )
+
+
+def _text(data: dict[str, object], name: str) -> str:
+    return str(data.get(name) or "")
 
 
 def info_file(target: Path) -> Path:

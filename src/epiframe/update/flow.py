@@ -6,12 +6,16 @@ When nothing can be fetched (no internet) a photo of the offline pool is shown
 again, else a local photo (the local folder, plugins without ``fetch_photo``).
 """
 
+import os
+import shutil
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
+from datetime import datetime
 from enum import Enum
 
+from epiframe.config import paths
 from epiframe.config.property import ValueSource
 from epiframe.core.files import try_lock
 from epiframe.core.interval import NO_MULTIPLIER, IntervalMultiplier, multiplier_of
@@ -22,7 +26,7 @@ from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick, ImageMagickError
-from epiframe.sources.drive import DriveSource
+from epiframe.sources.drive import DRIVE_SOURCE, DriveSource
 from epiframe.sources.local import LOCAL_SOURCE
 from epiframe.update import UpdateError, order
 from epiframe.update.cadence import Turn, plan_turn, turn_shown
@@ -33,6 +37,7 @@ from epiframe.update.pipeline import Pipeline
 from epiframe.update.queued import QueuedPhotos, Taken
 from epiframe.update.sources import Sources, drive_source, index_lock_file
 from epiframe.update.times import Step, StepTimes
+from epiframe.uploads.queue import KEPT_FOLDER, Upload, UploadQueue
 
 ATTEMPTS = 3  # photos tried when a file can't be retrieved or converted
 SKIPS = 20  # photos known as broken that are skipped in one update
@@ -41,6 +46,10 @@ SKIPS = 20  # photos known as broken that are skipped in one update
 INDEX_WAIT = 90
 INDEX_POLL = 5
 NO_PREVIOUS = "No photo shown before to go back to"
+# the source of the photos for the captions of the bot (plugins: their names)
+SOURCE_NAMES = {LOCAL_SOURCE: "Local folder", DRIVE_SOURCE: "Google Drive"}
+UPLOADED = "Uploaded"
+UPLOADED_BY = "Uploaded by {}"
 
 log = get_logger("update")
 
@@ -82,6 +91,8 @@ class PhotoUpdate:
         self.fetcher = Fetcher(self.originals, plugins, self.drive)
         self.queue = QueuedPhotos(config, self.fetcher, self.originals)
         self.pairs = Pairs(config, pipeline, self.fetcher, self.queue, self.originals)
+        self.uploads = UploadQueue(paths.UPLOAD_DIR)
+        self.now: Callable[[], datetime] = lambda: datetime.now().astimezone()
 
     @property
     def magick(self) -> ImageMagick:
@@ -97,8 +108,10 @@ class PhotoUpdate:
         """Do the update; raise ``UpdateError`` when it stops."""
         times = StepTimes()
         with PhotoIndex(self.config.get("photo_db_file")) as index:
-            selection = self._sync(index)
-            self._prepare(index, self._turn(index, selection), times)
+            if not self._uploaded(index, times):
+                selection = self._sync(index)
+                self._prepare(index, self._turn(index, selection), times)
+                self._library_shown()
         times.log()
         if self.mode is Mode.SHOW:
             self.pipeline.show(self.pipeline.target)
@@ -122,14 +135,105 @@ class PhotoUpdate:
                     fetched.path,
                     photo=photo,
                     description=fetched.description,
+                    source=self._source_name(photo),
                 )
             with times.measure(Step.CONVERSION):
                 self.pipeline.prepare(fetched.path, photo, info)
             index.set_on_frame(photo)
             index.went_back(number)
+            self._library_shown()
         times.log()
         if self.mode is Mode.SHOW:
             self.pipeline.show(self.pipeline.target)
+
+    # ---------------------------------------------------------------- uploads
+
+    def _uploaded(self, index: PhotoIndex, times: StepTimes) -> bool:
+        """Show the next uploaded photo, if one waits; return whether it is
+        shown (one that can't be shown is dropped: a photo of the library then)."""
+        if self.mode is Mode.NO_SKIP:
+            return False
+        upload = self.uploads.take(self.now())
+        if upload is None:
+            return False
+        try:
+            self._show_upload(index, upload, times)
+        except UpdateError as error:
+            log.error(f"The uploaded photo can't be shown: {error}")
+            self.uploads.done()
+            return False
+        return True
+
+    def _show_upload(self, index: PhotoIndex, upload: Upload, times: StepTimes) -> None:
+        log.info(f"The uploaded photo: {upload.file}")
+        caption = upload.options.caption
+        with times.measure(Step.GETTING):
+            self.originals.remove()
+            try:
+                original = self.originals.copy(self.uploads.path(upload))
+            except OSError as error:
+                raise UpdateError(f"No file of the upload: {error}") from error
+            kept = self._keep(index, upload)
+            self._multiplier(Fetched(original, caption))
+            source = UPLOADED_BY.format(upload.sender) if upload.sender else UPLOADED
+            info = stamp_info(
+                self.config,
+                self.magick,
+                index,
+                original,
+                photo=kept,
+                description=caption,
+                source=source,
+            )
+        with times.measure(Step.CONVERSION):
+            self.pipeline.prepare(original, kept, info)
+
+    def _keep(self, index: PhotoIndex, upload: Upload) -> Photo | None:
+        """With ``keep``: a copy of ``upload`` in the local folder, a photo of the
+        library now, shown (``None``: not kept, logged)."""
+        if not upload.options.keep:
+            return None
+        if not self.sources.use_local:
+            log.warning("The uploaded photo isn't kept: the local source is off")
+            return None
+        folder = self.config.get("local_path")
+        if bool(self.config.getint("local_subfolders")):
+            folder = os.path.join(folder, KEPT_FOLDER)
+        target = os.path.join(folder, self.uploads.kept_name(upload, self.now()))
+        try:
+            os.makedirs(folder, exist_ok=True)
+            shutil.copyfile(self.uploads.path(upload), target)
+        except OSError as error:
+            log.warning(f"The uploaded photo isn't kept in the local folder: {error}")
+            return None
+        log.info(f"The uploaded photo is kept in the local folder: {target}")
+        return self._shown_kept(index, Photo(target, LOCAL_SOURCE, self.now()))
+
+    def _shown_kept(self, index: PhotoIndex, photo: Photo) -> Photo:
+        """The kept ``photo`` in the index, as shown (not again as a new photo)."""
+        try:
+            with self._full_scans() as full_scans:
+                self.sources.sync(index, full_scans=full_scans)
+        except Exception as error:  # the upload is shown anyway
+            log.warning(f"The sources couldn't be checked: {error}")
+            return photo
+        index.mark_shown(photo, Selection(), remember=False)
+        index.set_on_frame(photo)
+        return photo
+
+    def _library_shown(self) -> None:
+        """A photo of the library is on the frame: not the upload any more."""
+        if self.mode is not Mode.NO_SKIP:
+            self.uploads.done()
+
+    def _source_name(self, photo: Photo) -> str:
+        """The name of the source of ``photo`` for the captions of the bot."""
+        plugins = {
+            plugin.source: plugin.name for plugin in self.sources.plugins.sources()
+        }
+        return (SOURCE_NAMES | plugins).get(photo.source, photo.source)
+
+    # ---------------------------------------------------------------- library
 
     def _previous_file(self, index: PhotoIndex, photo: Photo) -> Fetched:
         log.info(f"The photo shown before:\n{photo}")
@@ -207,6 +311,7 @@ class PhotoUpdate:
             taken.fetched.path,
             photo=taken.photo,
             description=taken.fetched.description,
+            source=self._source_name(taken.photo),
         )
 
     def _not_converted(self, index: PhotoIndex, taken: Taken) -> None:

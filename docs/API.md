@@ -62,7 +62,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | 403 | the user's level is too low (`{"error": "Forbidden: this needs the control level"}`), a change from another site in a browser, or a change by the WebUI session without its CSRF token |
 | 404 | unknown command, or no photo yet (`{"error": "No photo!"}`) |
 | 405 | wrong HTTP method |
-| 409 | the frame is changing the photo (`upload_photo`, `action=next`): try again when it is shown; the WebUI has unsaved changes (`PATCH /api/settings`) |
+| 409 | the frame is changing the photo (`action=next`): try again when it is shown; the WebUI has unsaved changes (`PATCH /api/settings`) |
 
 ## Commands
 
@@ -74,7 +74,7 @@ Commands answer with JSON (or the photo). Errors always come as `{"error": "<mes
 | `GET /api/get_commands` | viewer | The commands of the frame and its plugins (see [below](#commands-list)) |
 | `GET /api/display_power=<power>` | control | Switch the HDMI display on (`on`, `1`, `true`) or off (`off`, `0`, `false`) |
 | `GET /api/display_power=` | viewer | The display power state: `{"state": "1"}` (1: on, 0: off or unknown) |
-| `POST /api/upload_photo` | control | Show the uploaded photo (`multipart/form-data`, field `file`); `409` while the frame changes the photo |
+| `POST /api/upload_photo` | control | Put the uploaded photo into the [queue of the uploads](../INSTALL.md#uploaded-photos) (`multipart/form-data`: `file`; optional `time` e.g. `2h` or `18:00`, `keep=1` (also in the library), `caption`); shown now when no uploaded photo is on the frame and none waits; answers its `position` and whether it is shown `now` |
 | `GET /api/get_log` | admin | The log of the frame |
 | `GET /api/get_stats` | viewer | Statistics (see [below](#statistics)); `period` - `day` (default), `week`, `month` or `year`; `metrics` - comma separated names (default: all) |
 | `GET /api/get_diagnostics` | admin | Runs the checks of `epiframe doctor` (a few seconds) and answers the results (see [below](#diagnostics)) |
@@ -221,6 +221,8 @@ curl -o photo.jpg "$FRAME/api/get_image?original&api_key=$KEY"
 
 # show a photo from this computer
 curl -F "file=@holidays.jpg" "$FRAME/api/upload_photo?api_key=$KEY"
+curl -F "file=@party.jpg" -F "time=2h" -F "keep=1" -F "caption=New Year" \
+  "$FRAME/api/upload_photo?api_key=$KEY"
 
 # switch the HDMI display off, with the key in the header
 curl -H "Authorization: Basic $KEY" "$FRAME/api/display_power=off"

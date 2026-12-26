@@ -99,10 +99,11 @@ class Pipeline:
     # -------------------------------------------------------------- the update
 
     def prepare(
-        self, original: Path, photo: Photo, info: PhotoInfo | None = None
+        self, original: Path, photo: Photo | None, info: PhotoInfo | None = None
     ) -> None:
-        """Make :attr:`target` from the fetched ``original`` photo with its
-        ``info`` (kept for the overlays put on again)."""
+        """Make :attr:`target` from the fetched ``original`` photo (``None``: an
+        upload, not of the library) with its ``info`` (kept for the overlays put
+        on again)."""
         self.keep_info(info)
         if bool(self.config.getint("convert")):
             self.convert(original, self.target, photo, info=info)
@@ -289,12 +290,13 @@ class Pipeline:
 
     def _info_lines(self, info: PhotoInfo | None) -> list[str]:
         """The lines of the photo info stamp or tile (none: it is off)."""
-        if info is None or not info_stamp.is_on(self.config):
+        shown = info_stamp.shown_info(self.config, info)
+        if shown is None:
             return []
         language = self.config.get("language")
         if info_stamp.is_tile(self.config):
-            return info.tile_lines(language)
-        return info.stamp_lines(language)
+            return shown.tile_lines(language)
+        return shown.stamp_lines(language)
 
     def _info_stamp(self, target: Path, lines: list[str]) -> None:
         log.info("Putting photo info stamp...")

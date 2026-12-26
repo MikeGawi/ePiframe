@@ -19,6 +19,7 @@
    * [Weather Stamp](#weather-stamp)
    * [Photo Info Stamp](#photo-info-stamp)
    * [Telegram Bot](#telegram-bot)
+      * [Uploaded photos](#uploaded-photos)
       * [Problem Notifications](#problem-notifications)
       * [More notifications](#more-notifications)
       * [Webhooks](#webhooks)
@@ -449,7 +450,9 @@ ePiframe can show the information of the photo on it, in a chosen corner, color 
   [hot word](#configuration) of `interval_mult_hotword`; comments written by cameras and programs
   (e.g. _OLYMPUS DIGITAL CAMERA_) are left out
 
-Enable `[Photo info]->show_photo_info=1`; the stamp appears after the next photo change. A photo without the date or the
+Enable `[Photo info]->show_photo_info=1`; the stamp appears after the next photo change. The bot sends the same info as the
+caption of the photos of `/current` and `/original`, with the source of the photo; with the stamp off only what needs
+no network and no ImageMagick (the date, a caption of Google Drive, a plugin or an upload). A photo without the date or the
 GPS position in its EXIF data simply gets less (Google Drive gives both from its own photo data; local photos are read by
 the background indexing, a photo not read yet is read at the photo change).
 
@@ -500,6 +503,7 @@ poweroff - Power off the frame
 storage - Clear the e-Paper display to white and power off (to store the frame)
 message - Show a message on the frame (# = the text; 30m, 2h or 18:00 first: its time)
 image - Show the image of an address (# = http(s) address; 2m first: its time)
+queue - How many uploaded photos wait to be shown (# = clear: drop them)
 weather - Show or change the weather stamp (# = on/off)
 filter - Show or change the dates of the photos (# = from to, or off)
 interval - Show or change the time between photos (# = 30m, 2h)
@@ -509,7 +513,25 @@ sleep - Show or change the sleep hours (# = 23 6, or off)
 Actions of plugins (their buttons on the WebUI *Tools* page) are bot commands too, when their id is a valid Telegram command name.
 A photo sent to the bot is displayed on the frame. Send it as a file to keep the original quality (Telegram compresses photos).
 
-The photos of `current` and `original` come with buttons: *Previous*, *Next*, *Longer ×2* and *Original* (or *Current*). A button does
+### Uploaded photos
+
+Photos sent to the bot, uploaded on the WebUI *Home* page or with the [API](#api) wait in one queue:
+* the first one is shown at once (when no uploaded photo is on the frame and none waits); the others come one after
+  another at the photo changes, before the photos of the library; `/next` shows the next one now, `/queue` says how
+  many wait and `/queue clear` drops them. Several photos sent at once (a Telegram album, several files) are shown one
+  after another; the queue survives a restart
+* each stays for the usual time of a photo change, or for the time at the start of its caption: `2h`, `30m`, `18:00`
+  (as `/hold`); `/hold` and `/resume` work as for any photo
+* `keep` in the caption also copies the photo into the `Uploads` subfolder of the [local folder](#local-source) (the
+  folder itself without `local_subfolders`): it stays a photo of the library, shown again later like the others (it
+  needs the local source on and a writable local folder)
+* the rest of the caption is the caption of the [photo info](#photo-info-stamp) (and holds the
+  [hot word](#configuration)), e.g. `2h keep Grandma's birthday`; the caption of a Telegram album is for all its photos
+
+Out of the working hours an upload waits for the frame to wake, unless `allow_triggers` is on.
+
+The photos of `current` and `original` come with their caption (the caption, the date and the place of the
+[photo info](#photo-info-stamp), the source, e.g. _Google Drive_ or _Uploaded by Bob_) and with buttons: *Previous*, *Next*, *Longer ×2* and *Original* (or *Current*). A button does
 what its command does (also the log line of who did it) and answers with a short popup. `stats` sends one picture with the
 charts of CPU usage, temperature, used memory and load of the last day (or `stats week`, `month`, `year`) with the latest
 values below it; it needs `[Web interface]->show_stats` on. `log` sends the last 20 lines of the log of the day (`log 50`
@@ -637,7 +659,8 @@ show it. Home Assistant doesn't check the signature: use a long random id.
 
 ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htmx](https://htmx.org/)), which runs in the ePiframe service:
 
-* **Home** - the current photo (original and as displayed), upload a photo to show it, *Show Next Photo*
+* **Home** - the current photo (original and as displayed), upload photos to show them (several at once, with the
+  options of the [queue](#uploaded-photos): how long, a caption, keep in the library), *Show Next Photo*
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore), the [setup step by step](#setup-in-the-browser)
@@ -1299,7 +1322,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `test-convert [file]` - converts the photo `file` to the configured `photo_convert_filename` with the current configuration; the file becomes the original photo. If no file is provided the original photo (`photo_download_name`) is converted again
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
-* `prepare [--again | --previous | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again, e.g. after a photo upload in the WebUI or the bot; with `--previous`: the [photo shown before](#order-of-the-photos) instead; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `prepare [--again | --previous | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again; with `--previous`: the [photo shown before](#order-of-the-photos) instead; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), make API keys, delete, etc.
