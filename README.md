@@ -32,6 +32,8 @@ from a web interface, a Telegram bot or a REST API.
 * **Scheduling:** change the photo every N minutes or at fixed times (e.g. every morning), show some photos
   longer (a *hot word* in the photo comment or description), hold a photo, off hours per day of the week (also
   by the sunrise and sunset) with HDMI display power control.
+* **[Immich and Nextcloud](INSTALL.md#immich-and-nextcloud)** - official plugins bring the photos of an Immich server
+  or of Nextcloud / WebDAV folders; an SMB share of a NAS as the local folder, step by step.
 * **[The photo in a part of the display](INSTALL.md#the-photo-in-a-part-of-the-display)** - a half or a rectangle of
   cells, the rest free for tiles.
 * **Two portrait photos side by side** on a horizontal frame (two landscape ones stacked on a vertical frame).

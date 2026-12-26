@@ -14,6 +14,7 @@
    * [Photo sources](#photo-sources)
       * [Local Source](#local-source)
       * [Google Drive Source](#google-drive-source)
+      * [Immich and Nextcloud](#immich-and-nextcloud)
       * [Without the Internet](#without-the-internet)
    * [Weather Stamp](#weather-stamp)
    * [Photo Info Stamp](#photo-info-stamp)
@@ -321,6 +322,30 @@ USB drive. While it isn't mounted, the folder is missing or empty: ePiframe then
 mounted?)`; the photo change fails with that error until the folder is back (with other sources, their photos are
 shown meanwhile). If you empty the folder on purpose, turn the local source off or put new photos into it.
 
+An SMB (Windows, Samba, most NAS) share mounted at the start of the frame, read only:
+
+1. Install the tools: `sudo apt install cifs-utils`
+2. Keep the login of the share in a file only root can read, `/etc/epiframe-smb` (`sudo nano /etc/epiframe-smb`,
+   then `sudo chmod 600 /etc/epiframe-smb`):
+   ```
+   username=<user of the share>
+   password=<password of the share>
+   ```
+3. Make the mount point: `sudo mkdir -p /mnt/photos`
+4. Add a line to `/etc/fstab` (`sudo nano /etc/fstab`; one line, the address and the share of your NAS):
+   ```
+   //192.168.1.20/photos /mnt/photos cifs credentials=/etc/epiframe-smb,ro,uid=epiframe,gid=epiframe,iocharset=utf8,nofail,_netdev,x-systemd.automount 0 0
+   ```
+   `uid` and `gid` are the user of the service: `epiframe` with the DEB package, your user (e.g. `pi`) with
+   `install.sh`. `nofail` lets the frame start without the NAS, `x-systemd.automount` mounts the share at the first
+   use (also when the NAS comes up later). Some old NAS need `vers=1.0` or `vers=2.0` added.
+5. Mount it now and check it: `sudo systemctl daemon-reload && sudo mount /mnt/photos && ls /mnt/photos`
+6. Set `[Sources]->local_path=/mnt/photos` (the [WebUI](#web-user-interface) *Settings → Sources*) and keep
+   `local_subfolders=1` for the subfolders.
+
+The share is read every photo change for the changes, like a folder on the card: a library of many thousands of
+photos on a slow NAS may need the [Immich or Nextcloud](#immich-and-nextcloud) source instead, if the NAS runs one.
+
 #### Cloud sync
 
 As proposed by [@spn91](https://github.com/spn91) the local folder can be synchronized with nearly every cloud
@@ -362,6 +387,21 @@ Manual setup:
 Photos are recognized by their type (or extension, for RAW files) and sorted/filtered by the time they were taken (EXIF), or by their modification time when it is unknown. Changes in Drive are picked up incrementally (Drive Changes API), so a large library is not listed again on every refresh. The [interval multiplication](#configuration) hot word can be put in the file description in Drive (*File information → Details → Description*).
 
 **_NOTE_** - Google Photos doesn't sync to Google Drive anymore, so upload the photos straight to the shared Drive folder.
+
+### Immich and Nextcloud
+
+The official plugins bring the photos of a photo server as a photo source, next to the local folder and Google Drive
+(ePiframe 2.6+, *Plugins → Install* in the WebUI):
+* [immich_ePiframe](https://github.com/MikeGawi/immich_ePiframe): an [Immich](https://immich.app/) server, the whole
+  library or chosen albums, with an API key;
+* [nextcloud_ePiframe](https://github.com/MikeGawi/nextcloud_ePiframe): folders of [Nextcloud](https://nextcloud.com/)
+  (with an app password) or of another WebDAV server.
+
+Their libraries are listed in the background like Google Drive (a big library doesn't slow the photo changes), and
+only the changes are asked for at a photo change. Only the photo about to be shown is downloaded: the original, or
+the JPEG preview of the server for HEIC and RAW files. The time taken, the size and the place come from the server,
+for the [photo info stamp](#photo-info-stamp) and the [two photos side by side](#two-photos-side-by-side). An
+unreachable server keeps its photos in the index; the frame shows what it has [offline](#without-the-internet).
 
 ### Without the Internet
 
