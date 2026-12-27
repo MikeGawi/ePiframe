@@ -3,7 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from epiframe.photos.info import MAX_CAPTION, PhotoInfo, caption_text, info_file
+from epiframe.photos.info import (
+    MAX_CAPTION,
+    MISSING,
+    PhotoInfo,
+    caption_text,
+    info_file,
+)
 
 TAKEN = datetime(2024, 12, 15, 10, 30)
 INFO = PhotoInfo(TAKEN, "Kraków, Polska", "Wigilia")
@@ -41,18 +47,47 @@ def test_lines_of_a_pair() -> None:
     other = PhotoInfo(datetime(2023, 7, 1), "Gdańsk", "")
     pair = PhotoInfo(TAKEN, "Kraków", "Wigilia", second=other)
 
-    assert pair.stamp_lines("en") == [
-        "Wigilia",
-        "15 December 2024 · Kraków | 1 July 2023 · Gdańsk",
-    ]
     assert pair.tile_lines("en") == [
         "15 December 2024 | 1 July 2023",
         "Kraków | Gdańsk",
-        "Wigilia",
+        f"Wigilia | {MISSING}",  # the second photo has no caption
     ]
     same_day = PhotoInfo(TAKEN, "Kraków", second=PhotoInfo(TAKEN, "Kraków", "Sanki"))
-    assert same_day.stamp_lines("en") == ["Sanki", "15 December 2024 · Kraków"]
+    assert same_day.tile_lines("en") == [
+        "15 December 2024",  # the same for both: once
+        "Kraków",
+        f"{MISSING} | Sanki",
+    ]
     assert PhotoInfo(second=PhotoInfo(caption="x"))
+    assert not PhotoInfo(second=PhotoInfo())  # a pair with nothing to show
+
+
+def test_halves_of_a_pair() -> None:
+    second = PhotoInfo(caption="Sanki")
+    pair = PhotoInfo(TAKEN, "Kraków", second=second, source="Immich")
+
+    first, other = pair.halves()
+
+    assert first == PhotoInfo(TAKEN, "Kraków", source="Immich")
+    assert other == second
+    assert first.stamp_lines("en") == ["15 December 2024 · Kraków"]
+    assert PhotoInfo(TAKEN).halves() == (PhotoInfo(TAKEN), PhotoInfo())
+
+
+def test_pair_without_second_info_in_the_bot_caption() -> None:
+    pair = PhotoInfo(TAKEN, second=PhotoInfo(), source="Local folder")
+
+    assert (
+        pair.bot_caption("en")
+        == f"15 December 2024 | {MISSING}\nLocal folder | {MISSING}"
+    )
+
+
+def test_file_of_a_pair_without_second_info(tmp_path: Path) -> None:
+    path = tmp_path / "info_photo.json"
+    PhotoInfo(TAKEN, second=PhotoInfo()).write(path)
+
+    assert PhotoInfo.read(path).second == PhotoInfo()
 
 
 def test_file_of_a_pair(tmp_path: Path) -> None:

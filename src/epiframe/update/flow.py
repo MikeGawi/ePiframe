@@ -54,10 +54,10 @@ UPLOADED_BY = "Uploaded by {}"
 log = get_logger("update")
 
 
-def _with_second(info: PhotoInfo | None, second: PhotoInfo | None) -> PhotoInfo | None:
-    """The photo info of a pair (of the first photo only when the second has
-    none)."""
-    return replace(info, second=second) if info and second else info
+def _with_second(info: PhotoInfo | None, second: PhotoInfo | None) -> PhotoInfo:
+    """The photo info of a pair (empty for a photo that has none: it is still a
+    pair)."""
+    return replace(info or PhotoInfo(), second=second or PhotoInfo())
 
 
 class Mode(Enum):

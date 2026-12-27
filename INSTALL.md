@@ -1251,9 +1251,12 @@ of a wide background (on a vertical frame: two landscape photos one above the ot
   as shown; the order then goes on after the first one
 * A photo is paired once its size is known (Google Drive at once, local photos after the background indexing read
   them); without a second photo, or when they can't be joined, it is shown alone as before
-* The photo info stamp shows both photos (`date · place | date · place`, the same text once), the
-  [hot word](#configuration) gives the longer time of the two. *Original* in the WebUI and the bot shows the pair;
-  plugins get it as one photo; *Previous Photo* shows the first one alone
+* Each photo gets its own photo info stamp, in the chosen corner of its half (a photo without info gets none); next
+  to the weather stamp the stamp is shortened so it doesn't run into it. The photo info tile and the caption of the
+  bot show both photos in each line, the first one first (`14 July 2024 | 2 May 2023`, `–` for a photo without it,
+  the same text once)
+* The [hot word](#configuration) gives the longer time of the two. *Original* in the WebUI and the bot shows the
+  pair; plugins get it as one photo; *Previous Photo* shows the first one alone
 
 ### Message on the frame
 

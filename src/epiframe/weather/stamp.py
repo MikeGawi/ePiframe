@@ -140,6 +140,15 @@ def _fits(
     return left <= box[0] and top <= box[1] and box[2] <= right and box[3] <= bottom
 
 
+def stamp_width(weather: Weather, units: str, size: int) -> int:
+    """How wide the weather stamp in the font ``size`` is (its icon and its
+    temperature, without the outline)."""
+    glyph = ICONS.get(weather.icon, "")
+    text = temperature_text(weather.temperature, units, forecast=weather.forecast)
+    icon = fonts.icon_font(size).getlength(glyph)
+    return math.ceil(icon + SPACE + fonts.text_font(size).getlength(text))
+
+
 def draw_stamp(
     path: Path | str, weather: Weather, units: str, settings: StampSettings
 ) -> None:

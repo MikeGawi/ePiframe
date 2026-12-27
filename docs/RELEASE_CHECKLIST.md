@@ -182,7 +182,8 @@ HDMI:
       of a vertical frame
 - [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
       (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
-      photos stand one above the other; the info stamp shows both; *Original* in the WebUI shows the pair;
+      photos stand one above the other; each photo has its own info stamp (in its half, clear
+      of the weather stamp); *Original* in the WebUI shows the pair;
       `pair_gap` black and none
 - [ ] Photo order: a few photos copied into a new folder of the local photos (taken this month) are shown next, after the
       queued ones, then the order goes on where it was; an old folder copied in is not; with `randomize=1` a burst of

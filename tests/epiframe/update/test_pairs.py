@@ -17,7 +17,7 @@ from epiframe.processing.orientation import SafeMargins
 from epiframe.update.cadence import Turn
 from epiframe.update.fetch import Fetched
 from epiframe.update.flow import Mode, PhotoUpdate
-from epiframe.update.pairs import pair_shape
+from epiframe.update.pair_layout import pair_shape
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.queued import Taken
 from tests.epiframe.update.conftest import add_photo
@@ -268,6 +268,19 @@ def test_the_info_of_both(
     assert info.caption == "Wigilia"
     assert info.second is not None
     assert info.second.caption == "Sanki"
+
+
+def test_a_pair_without_info_is_still_a_pair(
+    make_update: MakeUpdate, joined: list[tuple[str, ...]], magick: MagicMock
+) -> None:
+    magick.comment.return_value = ""
+    update = make_update(show_photo_info="1", info_caption="1", info_date="0")
+    update.pipeline.prepare = MagicMock()  # type: ignore[method-assign]
+
+    update.run()
+
+    info: PhotoInfo = update.pipeline.prepare.call_args.args[2]
+    assert info.second == PhotoInfo()
 
 
 @pytest.mark.parametrize(("hot_words", "kept"), [((2, 4), "4"), ((3, 2), "3")])
