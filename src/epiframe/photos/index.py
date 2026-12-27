@@ -52,6 +52,8 @@ SCHEMA_VERSION = 5
 BROKEN_AFTER = 2
 BROKEN_DAYS = 30
 BUSY_TIMEOUT = 60  # seconds to wait for a write of the other process
+# rowids of one transaction of keep_folders (the end of a full local scan)
+SWEEP_ROWS = 5000
 # RETURNING (3.35) and UPDATE ... FROM (3.33); Raspberry Pi OS Bookworm has 3.40
 MINIMAL_SQLITE_VERSION = (3, 35, 0)
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
@@ -441,27 +443,38 @@ class PhotoIndex:
         )
         return {photo_id for (photo_id,) in rows}
 
-    def keep_folders(self, source: str, folders: Iterable[str]) -> None:
+    def keep_folders(
+        self, source: str, folders: Iterable[str], rows: int = SWEEP_ROWS
+    ) -> None:
         """Remove the photos of ``source`` (ids are paths) that are not directly
         in one of ``folders``.
 
         The folder of an id is cut in SQL: ``rtrim(id, <id without "/">)``
-        strips the characters after the last ``/``.
+        strips the characters after the last ``/``. It reads every photo, so it
+        goes through ``rows`` rowids per transaction: the other process can
+        write in between (it would wait for one long transaction).
         """
-        with self._write():
-            self._connection.execute(
-                "CREATE TEMP TABLE IF NOT EXISTS kept (folder TEXT PRIMARY KEY)"
-            )
+        self._connection.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS kept (folder TEXT PRIMARY KEY)"
+        )
+        with self._write():  # the temporary database: no lock of the index
             self._connection.execute("DELETE FROM kept")
             self._connection.executemany(
                 "INSERT OR IGNORE INTO kept (folder) VALUES (?)",
                 ((folder.rstrip("/") + "/",) for folder in folders),
             )
-            self._connection.execute(
-                "DELETE FROM photos WHERE source = ?"
-                " AND rtrim(id, replace(id, '/', '')) NOT IN (SELECT folder FROM kept)",
-                (source,),
-            )
+        low, high = self._connection.execute(
+            "SELECT (SELECT min(rowid) FROM photos), (SELECT max(rowid) FROM photos)"
+        ).fetchone()
+        for start in range(low or 0, (high or -1) + 1, rows):
+            with self._write():
+                self._connection.execute(
+                    "DELETE FROM photos WHERE rowid BETWEEN ? AND ? AND source = ?"
+                    " AND rtrim(id, replace(id, '/', '')) NOT IN"
+                    " (SELECT folder FROM kept)",
+                    (start, start + rows - 1, source),
+                )
+        with self._write():
             self._connection.execute("DELETE FROM kept")
 
     def source_state(self, source: str) -> dict[str, str]:
@@ -550,6 +563,13 @@ class PhotoIndex:
             (photo.source, photo.id),
         ).fetchone()
         return _details(row) if row else None
+
+    def has_photos(self, source: str) -> bool:
+        """Whether ``source`` has a photo (cheap: :meth:`count_source` reads all)."""
+        (found,) = self._connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM photos WHERE source = ?)", (source,)
+        ).fetchone()
+        return bool(found)
 
     def count_source(self, source: str) -> int:
         (count,) = self._connection.execute(

@@ -102,7 +102,8 @@ sequenceDiagram
 2. The update ([`update/flow.py`](../src/epiframe/update/flow.py)) takes the PID file (the WebUI and the bot
    show "Busy" while its process runs) and verifies the configuration.
 3. It brings the photo index up to date ([`update/sources.py`](../src/epiframe/update/sources.py)): an
-   incremental scan of the local folder, the changes of Google Drive since the last run (Changes API), the
+   incremental scan of the local folder (only the folders whose time changed are read, the others are only
+   asked for their time), the changes of Google Drive since the last run (Changes API), the
    `source_photos` of the plugins. A full scan that is due is left to the background indexing.
 4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
    one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)).
