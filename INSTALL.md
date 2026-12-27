@@ -14,6 +14,7 @@
    * [Photo sources](#photo-sources)
       * [Local Source](#local-source)
       * [Google Drive Source](#google-drive-source)
+      * [Without the Internet](#without-the-internet)
    * [Weather Stamp](#weather-stamp)
    * [Photo Info Stamp](#photo-info-stamp)
    * [Telegram Bot](#telegram-bot)
@@ -336,9 +337,7 @@ another computer) with the `epiframe convert` [command](#command-line); then swi
 
 ### Google Drive Source
 
-ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos is kept on the frame; a photo is downloaded when it is about to be shown.
-
-**_NOTE_** - When the frame is offline, photos found before are still listed, but only local ones can be shown.
+ePiframe can show photos from Google Drive folders (and their subfolders). The frame signs in as a Google Cloud *service account* with read-only access: there is no browser sign-in and no token that expires. Only the list of photos and a few photos fetched ahead are kept on the frame (see [Without the Internet](#without-the-internet)).
 
 The easiest way is the setup tool, which shows the steps below with direct links, stores the key file (readable only by its owner), checks that every folder can be read (explaining what is wrong if not) and saves the configuration:
 
@@ -361,6 +360,19 @@ Photos are recognized by their type (or extension, for RAW files) and sorted/fil
 
 **_NOTE_** - Google Photos doesn't sync to Google Drive anymore, so upload the photos straight to the shared Drive folder.
 
+### Without the Internet
+
+The service fetches the next `[Sources]->prefetch_photos` photos (5 by default) ahead in the background, after every
+photo change and as soon as the internet is back: a photo change then takes the first of them and doesn't wait for a
+download. Without the internet the frame shows them, then the last 10 shown photos again (round, never the same one
+twice in a row; this doesn't count as their turn in the random order), then the local photos. The photos fetched ahead
+are originals of Google Drive and of plugin sources with their own files (not of the local folder) and follow the
+order and the filters of the settings; changed settings drop the ones that don't fit anymore. They are kept in
+`[General]->cache_path` (`cache` by default), at most 300 MB together with the shown ones. `prefetch_photos=0` fetches
+only the photo to show at its change (as before 2.6) and empties the cache. `epiframe prefetch` fetches them by hand.
+
+Offline the [weather stamp](#weather-stamp) shows the stored forecast.
+
 ## Weather Stamp
 
 <img align="right" src="docs/assets/weather.webp" width="400">
@@ -377,6 +389,10 @@ To get the needed values:
 * `[Weather]->weather_refresh` (minutes, `0` by default) refreshes the weather stamp between the photo changes too:
   only the overlays are put on the photo again, without a new conversion (see [Overlays](#overlays)), not more often
   than `[Display]->overlay_interval` (on e-Paper every refresh makes the panel flash)
+
+Without the internet the stamp shows the weather forecast stored while the frame was online (OpenWeather's 5 days in
+3-hour steps, fetched again every 3 hours, `forecast.json` in `[General]->cache_path`), with `~` before the temperature
+(`~21°C`); after its 5 days there is no stamp.
 
 **_NOTE_** - `epiframe test-weather` checks the API key and the coordinates with the same request the frame makes (also before they are in the configuration) and offers to save them and enable the weather stamp. A new OpenWeather key can take a few hours to become active.
 

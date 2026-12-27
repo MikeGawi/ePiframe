@@ -82,6 +82,14 @@ def plan_turn(
     return Turn(replace(selection, excluded=hidden), waiting=waiting)
 
 
+def not_usual(sources: Iterable[Source]) -> frozenset[str]:
+    """The sources that are never among the usual photos (not ``with``): the
+    prefetch queue doesn't pick their pictures."""
+    return frozenset(
+        source.source for source in sources if _cadence(source).mode is not Mode.WITH
+    )
+
+
 def turn_shown(index: PhotoIndex, turn: Turn) -> None:
     """Count the picture of ``turn`` as shown (the waits of the sources)."""
     if turn.between is not None:

@@ -22,6 +22,7 @@ MARGIN = 10
 SPACE = 5  # between the icon and the temperature
 STROKE_WIDTH = 2
 DEGREES = "°"
+FORECAST_MARK = "~"  # before the temperature of the stored forecast (offline)
 
 # OpenWeather icon code -> Weather Icons glyph
 ICONS = {
@@ -105,10 +106,11 @@ def round_half_up(value: float) -> int:
     return -rounded if value < 0 else rounded
 
 
-def temperature_text(temperature: float, units: str) -> str:
-    """E.g. ``21°C``."""
+def temperature_text(temperature: float, units: str, *, forecast: bool = False) -> str:
+    """E.g. ``21°C``; ``~21°C`` from the forecast."""
     degrees = round_half_up(temperature)
-    return f"{degrees}{DEGREES}{'C' if Units.is_metric(units) else 'F'}"
+    mark = FORECAST_MARK if forecast else ""
+    return f"{mark}{degrees}{DEGREES}{'C' if Units.is_metric(units) else 'F'}"
 
 
 def _safe_position(
@@ -149,7 +151,7 @@ def draw_stamp(
     draw = ImageDraw.Draw(image)
     icon_font = fonts.icon_font(settings.font_size)
     text_font = fonts.text_font(settings.font_size)
-    text = temperature_text(weather.temperature, units)
+    text = temperature_text(weather.temperature, units, forecast=weather.forecast)
     icon_width = draw.textlength(glyph, font=icon_font)
     width = icon_width + SPACE + draw.textlength(text, font=text_font)
     x, y = _default_position(image, width, settings)

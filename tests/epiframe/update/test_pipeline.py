@@ -25,7 +25,7 @@ from epiframe.tiles.layout import write_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
 from epiframe.update import UpdateError
 from epiframe.update.pipeline import NEW_PREFIX, WORK_PREFIX, Pipeline, clean_file
-from epiframe.weather.openweather import API_URL
+from epiframe.weather.openweather import API_URL, FORECAST_URL
 from tests.epiframe.update.conftest import add_photo, make_plugin
 
 MakePipeline = Callable[..., Pipeline]
@@ -204,6 +204,7 @@ def test_plugin_error_stops(
 
 
 WEATHER = {"weather": [{"icon": "01d"}], "main": {"temp": 21.4}}
+FORECAST: dict[str, list[object]] = {"list": []}
 
 
 def test_weather_stamp(
@@ -216,6 +217,7 @@ def test_weather_stamp(
 
     with requests_mock.Mocker() as mocker:
         mocker.get(API_URL, json=WEATHER)
+        mocker.get(FORECAST_URL, json=FORECAST)
         pipeline.convert(original, pipeline.target, PHOTO)
 
     assert caplog.messages[-4:] == [
@@ -253,6 +255,7 @@ def test_stamp_error_is_logged(
 
     with requests_mock.Mocker() as mocker:
         mocker.get(API_URL, json=WEATHER | {"weather": [{"icon": "99x"}]})
+        mocker.get(FORECAST_URL, json=FORECAST)
         pipeline.convert(original, pipeline.target, PHOTO)
 
     assert caplog.messages[-2:] == [
@@ -363,6 +366,7 @@ def test_weather_tile_instead_of_the_stamp(
 
     with requests_mock.Mocker() as mocker:
         mocker.get(API_URL, json=WEATHER, status_code=status)
+        mocker.get(FORECAST_URL, json=FORECAST)
         pipeline.convert(original, pipeline.target, PHOTO)
 
     assert "Putting weather stamp..." not in caplog.messages

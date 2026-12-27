@@ -120,6 +120,7 @@ max-complexity = 5
 [tool.ruff.lint.per-file-ignores]
 # SQL is composed only from module constants; all values are bound parameters
 "src/epiframe/photos/index.py" = ["S608"]
+"src/epiframe/photos/queue.py" = ["S608"]  # constant conditions
 "tests/**" = ["S101", "PLR0913", "PLR0915"]
 # the pytest plugin of the plugins' tests (assert rewritten by pytest)
 "src/epiframe/plugins/testing.py" = ["S101"]

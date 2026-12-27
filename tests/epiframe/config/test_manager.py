@@ -210,6 +210,7 @@ def test_drive_entries(config_file: Path) -> None:
         "drive_folders",
         "drive_key_file",
         "drive_subfolders",
+        "prefetch_photos",
     ]
     assert config.get_property("drive_key_file").type == PropertyType.FILE
     config.validate("drive_folders")  # inactive: Google Drive is disabled

@@ -42,6 +42,7 @@ from types import TracebackType
 from typing import Self
 
 from epiframe.photos.model import Details, Photo
+from epiframe.photos.queue import QUEUE_SCHEMA, UNQUEUED, QueueTable
 from epiframe.photos.selection import Selection, Sorting
 
 # 2: index of the shown flag, 3: the listing table, 4: the broken photos,
@@ -113,7 +114,7 @@ CREATE TABLE IF NOT EXISTS broken (
     failed TEXT NOT NULL,
     PRIMARY KEY (source, id)
 );
-"""
+{QUEUE_SCHEMA}"""
 # after the columns of an older index were added; the unchecked photos of a
 # source are found in their own small index
 INDEXES = """
@@ -249,16 +250,23 @@ def _named(prefix: str, sources: Iterable[str]) -> dict[str, str]:
     return {f"{prefix}{number}": name for number, name in enumerate(sorted(sources))}
 
 
+def _marks(prefix: str, sources: Iterable[str]) -> str:
+    return ", ".join(f":{name}" for name in _named(prefix, sources))
+
+
 def _source_conditions(selection: Selection) -> list[str]:
-    """The conditions of the sources of the selection (none: all of them)."""
-    conditions = []
-    if selection.sources is not None:
-        names = ", ".join(f":{name}" for name in _named("source", selection.sources))
-        conditions.append(f"source IN ({names})")
-    if selection.excluded:
-        names = ", ".join(f":{name}" for name in _named("excluded", selection.excluded))
-        conditions.append(f"source NOT IN ({names})")
-    return conditions
+    """The conditions of the sources of the selection (none: all of them), and
+    of the queue."""
+    conditions = {
+        f"source IN ({_marks('source', selection.sources or ())})": (
+            selection.sources is not None
+        ),
+        f"source NOT IN ({_marks('excluded', selection.excluded)})": bool(
+            selection.excluded
+        ),
+        UNQUEUED: selection.unqueued,
+    }
+    return [condition for condition, needed in conditions.items() if needed]
 
 
 def _unshown(selection: Selection) -> str:
@@ -298,7 +306,7 @@ def _rows(source: str, photos: Iterable[Photo]) -> Iterator[tuple[object, ...]]:
         yield _row(photo)
 
 
-class PhotoIndex:
+class PhotoIndex(QueueTable):
     """Photo index stored in the SQLite database at ``path``."""
 
     def __init__(
@@ -667,6 +675,21 @@ class PhotoIndex:
             self._parameters(selection),
         ).fetchone()
         return int(count)
+
+    def selects(self, photo: Photo, selection: Selection) -> bool:
+        """Whether ``photo`` (this version of its file) is one of the selection."""
+        parameters = self._parameters(selection) | {
+            "photo_source": photo.source,
+            "photo_id": photo.id,
+            "photo_created": _format(photo.created),
+        }
+        row = self._connection.execute(
+            f"{self._candidates(selection)} SELECT 1 FROM candidates"
+            " WHERE source = :photo_source AND id = :photo_id"
+            " AND created = :photo_created",
+            parameters,
+        ).fetchone()
+        return row is not None
 
     def next_photo(
         self, selection: Selection, after: Photo | None = None

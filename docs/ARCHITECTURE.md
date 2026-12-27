@@ -62,6 +62,7 @@ Rectangles are threads of the service, rounded boxes its child processes; the ot
 | `cleaning` | Asks the scheduler for the nightly cleaning of an e-Paper panel (`nightly_cleaning`). ([`cleaning.py`](../src/epiframe/service/cleaning.py)) |
 | `network` | Checks the internet connection every minute: logs the changes, shows the offline icon and restarts the Wi-Fi of a frame that lost it ([network recovery](../INSTALL.md#network-recovery), [`recovery.py`](../src/epiframe/service/recovery.py)). |
 | `indexer` | Starts the background indexing when a full scan is due (see below). |
+| `prefetch` | While online and the queue has room (`prefetch_photos`): after every photo change, when the internet is back and every 10 minutes it runs `epiframe prefetch` at the lowest priority, the next photos picked and their files fetched into `cache_path` ([`update/prefetch.py`](../src/epiframe/update/prefetch.py)). |
 | `releases` | Looks for a new ePiframe release once a day (`check_new_version`). ([`core/releases.py`](../src/epiframe/core/releases.py)) |
 | `plugin <folder>` | The `service_thread` of each plugin that has one. |
 | `watchdog` | Only under systemd: tells systemd the service is alive while the other threads run and no photo change hangs past its time limit, so systemd restarts a stuck service. ([`watchdog.py`](../src/epiframe/service/watchdog.py)) |
@@ -113,6 +114,11 @@ sequenceDiagram
    [`plugins/cadence.py`](../src/epiframe/plugins/cadence.py)) can give the turn to a source instead: a random
    picture of a source `between` the photos whose wait (`cadence:waited` in its source state) came, or only the
    pictures of the sources `instead` within their hours; such a picture doesn't move the order of the photos.
+   With the prefetch queue ([`photos/queue.py`](../src/epiframe/photos/queue.py), a table of the index) the usual
+   photo is its first entry that still fits ([`update/queued.py`](../src/epiframe/update/queued.py)); the background
+   prefetch ([`update/prefetch.py`](../src/epiframe/update/prefetch.py), `epiframe prefetch`, run by the service)
+   picked it before and fetched its file into `cache_path`. When nothing can be fetched, a shown photo of the pool is
+   shown again (the cycle isn't touched), else a local one.
 5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
    ([`update/fetch.py`](../src/epiframe/update/fetch.py)). A photo that can't be fetched is skipped, three
    tries at most. The hot word of the photo's description sets how much longer it stays.
@@ -217,7 +223,7 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `settings` | every process | when the plugins are loaded |
 | `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index (an exception or an empty list while the index has its photos keeps them) |
 | `source_changes` | photo update, background indexing | instead of `source_photos` for a big library ([`sources/plugin.py`](../src/epiframe/sources/plugin.py)): the changes since the stored token at every photo change; the whole listing (`token=None`, in pages, resumable) in the background indexing when there is no token, the plugin's `config.cfg` changed, it raised `ListAgain` or a week passed |
-| `fetch_photo` | photo update | when a photo of the plugin is picked (without it the photo id is a file path) |
+| `fetch_photo` | photo update, prefetch | when a photo of the plugin is picked, or queued ahead into `cache_path` (without it the photo id is a file path); `cache_photos = False`: a new picture every time, fetched only at the change |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
 | `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`) |

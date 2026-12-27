@@ -41,6 +41,14 @@ drive_key_file=drive_key.json
 # Default: 1 (on)
 drive_subfolders=1
 
+# Photos fetched ahead in the background (Google Drive, plugins), so the photo
+# changes go on without the internet for a while; then the last 10 shown photos
+# are shown again, then the local photos. Kept in cache_path ([General]), at most
+# 300 MB with the shown ones. 0: only the photo to show is fetched, at its change.
+# Value 0-20.
+# Default: 5
+prefetch_photos=5
+
 [General]
 
 # Temperature units: metric (Celsius) or imperial (Fahrenheit).
@@ -86,6 +94,12 @@ convert_bin_path=/usr/bin/convert
 # Path and name of the FBI image viewer binary (HDMI displays).
 # Default: /usr/bin/fbi
 fbi_bin_path=/usr/bin/fbi
+
+# Folder of the photos fetched ahead (prefetch_photos, [Sources]), the last shown
+# ones kept for a frame without the internet and the stored weather forecast
+# (created if it doesn't exist).
+# Default: cache
+cache_path=cache
 
 # Path and name of the photo index database (photos of all sources, the last
 # shown photo and the random cycle).
