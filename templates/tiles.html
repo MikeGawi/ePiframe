@@ -78,8 +78,11 @@
 			</fieldset>
 			{% if not rows %}
 			<div class="alert alert-info py-2" role="status" id="tiles-none">
-				<i class="bi bi-info-circle me-1"></i>Nothing draws a tile now: an enabled plugin that supports tiles, or
-				the weather stamp with <code>position</code> 4 in <a href="{{ url_for('settings', section='Weather') }}">Settings → Weather</a>.
+				<i class="bi bi-info-circle me-1"></i>Nothing draws a tile now: an enabled plugin that supports tiles,
+				the weather stamp with <code>position</code> 4 in <a href="{{ url_for('settings', section='Weather') }}">Settings → Weather</a>,
+				or the photo info stamp (date, place, caption) with <code>info_position</code> 4 in
+				<a href="{{ url_for('settings', section='Photo info') }}">Settings → Photo info</a>.
+				The photo itself takes the <em>Photo area</em> above.
 			</div>
 			{% else %}
 			<div class="table-responsive">
