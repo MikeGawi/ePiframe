@@ -10,7 +10,8 @@ import pytest
 from epiframe.core.files import try_lock
 from epiframe.core.media_types import EXTENSIONS
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
+from epiframe.photos.model import Details, Photo
+from epiframe.processing.imagemagick import ImageMagick
 from epiframe.sources import drive as drive_module
 from epiframe.sources import local as local_module
 from epiframe.sources.drive import DRIVE_SOURCE, FOLDER_TYPE, DriveFile, DriveSource
@@ -22,7 +23,10 @@ from epiframe.sources.local import (
     SETTINGS_KEY,
 )
 from epiframe.update import UpdateError
+from epiframe.update import sources as sources_module
 from epiframe.update.sources import (
+    DETAILS,
+    DETAILS_TIMEOUT,
     NO_SOURCES,
     Sources,
     _local_progress,
@@ -31,6 +35,7 @@ from epiframe.update.sources import (
     indexing_text,
     run_indexing,
 )
+from tests.epiframe.photos.test_details import write_photo
 from tests.epiframe.update.conftest import MakeConfig, add_photo, make_plugin
 from tests.helpers.fake_drive import ROOT, FakeDrive, photo
 from tests.helpers.service_account import ACCOUNT, write_key
@@ -414,6 +419,131 @@ def test_index_reports_drive_errors(
 
     with pytest.raises(UpdateError, match="Error listing the Google Drive source: "):
         sources.index(index)
+
+
+# --------------------------------------------------------------------- details
+
+
+def local_photo(tmp_path: Path, name: str) -> Photo:
+    path = tmp_path / "photos" / name
+    mtime = datetime.fromtimestamp(path.stat().st_mtime)
+    return Photo(f"photos/{name}", LOCAL_SOURCE, mtime)
+
+
+def test_index_reads_the_details_of_local_photos(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    (tmp_path / "photos" / "2024").mkdir()
+    write_photo(tmp_path / "photos" / "2024" / "b.jpg", original="2019:07:01 12:30:00")
+    sources = Sources(make_config(), plugins, unused_drive)
+    sources.sync(index)
+    assert sources.pending(index) == [DETAILS]
+
+    sources.index(index)
+
+    assert index.details(local_photo(tmp_path, "a.jpg")) == Details(None, 8, 6)
+    taken = index.details(local_photo(tmp_path, "2024/b.jpg"))
+    assert taken == Details(datetime(2019, 7, 1, 12, 30), 40, 30)
+    assert "Reading the details of 2 local photos..." in caplog.text
+    assert "Success! Details of 2 photos read" in caplog.text
+    assert sources.pending(index) == []
+
+
+@pytest.fixture
+def detail_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sources_module, "DETAILS_CHUNK", 1)
+    monkeypatch.setattr(sources_module, "DETAILS_LOG", 0)
+
+
+@pytest.mark.usefixtures("detail_chunks")
+def test_index_reads_the_details_after_the_full_scan(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    add_photo(tmp_path / "photos", "b.jpg")
+    sources = Sources(make_config(), plugins, unused_drive)
+    assert sources.pending(index) == [LOCAL_SOURCE]  # no photos to read yet
+
+    sources.index(index)
+
+    assert "Local source: details of 1 of 2 photos read" in caplog.text
+    assert "Local source: details of 2 of 2 photos read" in caplog.text
+    assert not index.has_unchecked(LOCAL_SOURCE)
+
+
+def test_files_gone_since_the_scan_are_left_to_the_next_scan(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    add_photo(tmp_path / "photos", "b.jpg")
+    sources = Sources(make_config(), plugins, unused_drive)
+    sources.sync(index)
+    gone = local_photo(tmp_path, "b.jpg")
+    (tmp_path / "photos" / "b.jpg").unlink()
+
+    sources.index(index)
+
+    assert index.details(local_photo(tmp_path, "a.jpg")) is not None
+    assert index.details(gone) is None
+    sources.sync(index)  # the next scan removes it
+    assert sources.pending(index) == []
+
+
+def test_no_details_while_the_local_folder_is_unavailable(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    unmounted(make_config, index, tmp_path)
+    sources = Sources(make_config(), plugins, unused_drive)
+
+    assert sources.pending(index) == []
+    sources.index(index)
+    assert index.count_unchecked(LOCAL_SOURCE) == 2
+
+
+def test_no_details_of_a_disabled_local_folder(
+    make_config: MakeConfig, plugins: MagicMock, index: PhotoIndex, tmp_path: Path
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    Sources(make_config(), plugins, unused_drive).sync(index)
+    plugins.sources.return_value = [make_plugin()]
+    sources = Sources(make_config(use_local="0"), plugins, unused_drive)
+
+    assert sources.pending(index) == []
+    sources.index(index)
+    assert index.has_unchecked(LOCAL_SOURCE)
+
+
+def test_details_asked_of_the_configured_imagemagick(
+    make_config: MakeConfig,
+    plugins: MagicMock,
+    index: PhotoIndex,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    add_photo(tmp_path / "photos", "a.jpg")
+    asked = []
+
+    def read(path: str, magick: ImageMagick) -> Details:
+        asked.append((path, magick.binary, magick.timeout))
+        return Details(width=1)
+
+    monkeypatch.setattr(sources_module, "read_details", read)
+    sources = Sources(
+        make_config(convert_bin_path="/opt/im/convert"), plugins, unused_drive
+    )
+
+    sources.index(index)
+
+    assert asked == [("photos/a.jpg", "/opt/im/convert", DETAILS_TIMEOUT)]
 
 
 def test_run_indexing(

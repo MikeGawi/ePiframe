@@ -7,11 +7,19 @@ background indexing (``epiframe index``, run by the service at a low priority
 when one is due) and uses the photos indexed so far; other runs (``epiframe``,
 ``epiframe test``, ``prepare`` by hand) do them themselves unless the
 background indexing is running (``index_lock_file``).
+
+The background indexing also reads the details of the local photos (the time
+taken, the size, the place; :mod:`epiframe.photos.details`) after the scans, a
+chunk at a time, so a stopped run goes on where it was. It is not done while the
+local folder is unavailable (every photo would be checked without details).
 """
 
+import os
 import sqlite3
+import time
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -20,9 +28,12 @@ from epiframe.config.property import ValueSource
 from epiframe.core.files import try_lock
 from epiframe.core.logs import get_logger
 from epiframe.core.media_types import EXTENSIONS
+from epiframe.photos.details import read_details
 from epiframe.photos.index import PhotoIndex
+from epiframe.photos.model import Photo
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.manager import PluginManager
+from epiframe.processing.imagemagick import ImageMagick
 from epiframe.sources.drive import DRIVE_SOURCE, DriveClient, DriveSource, folder_ids
 from epiframe.sources.local import (
     FOLDER_KEY,
@@ -39,6 +50,13 @@ LOCK_SUFFIX = ".lock"  # next to the photo index: held by full scans
 # set by the service for its photo changes: its background indexing does the
 # full scans (``epiframe prepare`` run by hand does them itself)
 BACKGROUND_INDEX_ENV = "EPIFRAME_BACKGROUND_INDEX"
+# what the background indexing reads besides the sources' full scans
+DETAILS = "photo details"
+DETAILS_CHUNK = 50  # photos written in one transaction
+# seconds ImageMagick may take for the details of one file (one it can't read
+# quickly has none); a chunk stays well within the idle limit of the service
+DETAILS_TIMEOUT = 10
+DETAILS_LOG = 60  # seconds between the progress lines of the details
 
 
 def index_lock_file(config: ValueSource) -> str:
@@ -187,13 +205,18 @@ class Sources:
     # ------------------------------------------------------- background indexing
 
     def pending(self, index: PhotoIndex, now: datetime | None = None) -> list[str]:
-        """The sources whose full scan (listing) is due or running."""
+        """The sources whose full scan (listing) is due or running, and
+        :data:`DETAILS` when local photos wait for their details."""
         now = now or datetime.now()
         checks = (
             (LOCAL_SOURCE, self.use_local, self._local_pending),
             (DRIVE_SOURCE, self.use_drive, self._drive_pending),
+            (DETAILS, self.use_local, self._details_pending),
         )
         return [name for name, used, due in checks if used and due(index, now)]
+
+    def _details_pending(self, index: PhotoIndex, now: datetime) -> bool:
+        return index.has_unchecked(LOCAL_SOURCE) and not self.local().empty()
 
     def _local_pending(self, index: PhotoIndex, now: datetime) -> bool:
         return self.local().full_scan_pending(index.source_state(LOCAL_SOURCE), now)
@@ -206,7 +229,8 @@ class Sources:
         return source.full_scan_pending(index.source_state(DRIVE_SOURCE), now)
 
     def index(self, index: PhotoIndex) -> None:
-        """Do the due full scans (``epiframe index``); raise ``UpdateError``.
+        """Do the due full scans (``epiframe index``), then read the details of
+        the local photos; raise ``UpdateError``.
 
         An unavailable local folder doesn't stop the Google Drive listing; it is
         raised after it (the service retries the indexing later).
@@ -219,6 +243,7 @@ class Sources:
             self._index_drive(index)
         if unavailable:
             raise UpdateError(unavailable)
+        self._index_details(index)
 
     def _index_local(self, index: PhotoIndex) -> str | None:
         """The full scan of the local folder; the error of an unavailable one."""
@@ -239,6 +264,36 @@ class Sources:
                 f"Error listing the Google Drive source: {error}"
             ) from error
         log.info(f"Success! {drive.photos} photos")
+
+    def _index_details(self, index: PhotoIndex) -> None:
+        """Read the details of the unchecked local photos, a chunk at a time; a
+        file gone since the scan is left to the next scan."""
+        # asked again: the full scan may have found new photos
+        if not (self.use_local and self._details_pending(index, datetime.now())):
+            return
+        total = index.count_unchecked(LOCAL_SOURCE)
+        log.info(f"Reading the details of {total} local photos...")
+        magick = ImageMagick(self.config.get("convert_bin_path"), DETAILS_TIMEOUT)
+        done, after, logged = 0, 0, time.monotonic()
+        while chunk := index.unchecked(LOCAL_SOURCE, after, DETAILS_CHUNK):
+            after = chunk[-1][0]
+            self._store_details(index, chunk, magick)
+            done += len(chunk)
+            if time.monotonic() - logged >= DETAILS_LOG:
+                # also what the service's watchdog of the indexing waits for
+                log.info(f"Local source: details of {done} of {total} photos read")
+                logged = time.monotonic()
+        log.info(f"Success! Details of {done} photos read")
+
+    @staticmethod
+    def _store_details(
+        index: PhotoIndex, chunk: list[tuple[int, Photo]], magick: ImageMagick
+    ) -> None:
+        index.set_details(
+            replace(photo, details=read_details(photo.id, magick))
+            for _, photo in chunk
+            if os.path.isfile(photo.id)
+        )
 
 
 def run_indexing(config: ValueSource, plugins: PluginManager) -> None:

@@ -19,7 +19,8 @@ work in short-lived child processes, so a hang or a crash there never takes the 
   picks, fetches and converts the next photo;
 * a **display process** (`python -m epiframe.display.process`) for every change of the display: the photo and
   the status icons;
-* the **background indexing** (`epiframe index`) when a full scan of a source is due.
+* the **background indexing** (`epiframe index`) when a full scan of a source is due, or local photos wait for
+  their details (the time taken, the size, the place: read from the files a chunk at a time).
 
 The service copies their output into its own log (`logs/ePiframe.log`), so one process writes and rotates it.
 Manual commands (`epiframe`, `epiframe test`, `epiframe test-display`, ...) run the same code in the terminal.
@@ -141,7 +142,8 @@ flowchart LR
 
 Photo changes meanwhile use the photos indexed so far; on the very first start a photo change waits up to
 90 seconds for the first photos. The photo index is SQLite ([`photos/index.py`](../src/epiframe/photos/index.py)):
-both processes write it in short transactions, so neither blocks the other for long.
+both processes write it in short transactions, so neither blocks the other for long. Filters and the sorting use
+the time a photo was taken when it is known, else the time of its file.
 
 ## The display
 

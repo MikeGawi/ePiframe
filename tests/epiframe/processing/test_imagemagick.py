@@ -337,6 +337,21 @@ def test_info(
     assert run.call_args.args[0] == ["convert", "-ping", *arguments]
 
 
+def test_ping(run: Any) -> None:
+    run.return_value = completed("4000|3000\n")
+
+    assert ImageMagick("convert").ping("a.heic", "%w|%h") == "4000|3000"
+    assert run.call_args.args[0] == [
+        "convert",
+        "-ping",
+        "a.heic[0]",
+        "-quiet",
+        "-format",
+        "%w|%h",
+        "info:",
+    ]
+
+
 @pytest.mark.parametrize("output", ["", "x", "1,2", "1,2,3,4", "a,b,TopLeft"])
 def test_unknown_size(run: Any, output: str) -> None:
     run.return_value = completed(output)

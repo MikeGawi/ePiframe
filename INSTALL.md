@@ -299,8 +299,13 @@ ePiframe can pull photos from a local folder (and its subfolders) set in `[Sourc
 good for offline devices and when the folder is synced with external sources.
 
 Photos are recognized by their extension (case-insensitive, all formats including RAW; videos are skipped) and
-sorted / filtered by their modification time. New, changed and deleted photos are picked up on each photo change;
-a full scan runs once a day.
+sorted / filtered by the time they were taken (EXIF), or by their modification time when it is unknown. New, changed
+and deleted photos are picked up on each photo change; a full scan runs once a day.
+
+The time taken (with the size and the place of the photo, for later features) is read from the files in the
+background, at the lowest priority, a little at a time: until a photo has been read, its modification time is used.
+On a Raspberry Pi Zero a big library takes hours the first time (much longer for HEIC and RAW files, which need
+ImageMagick); afterwards only new and changed photos are read.
 
 #### Network share or USB drive
 
