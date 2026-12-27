@@ -10,7 +10,7 @@ one below the other, in the tile's theme.
 from pathlib import Path
 from typing import Protocol
 
-from PIL import Image, ImageColor, ImageDraw
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from epiframe import fonts
 from epiframe.display.icons import Icon
@@ -20,7 +20,13 @@ from epiframe.tiles.area import photo_margins
 from epiframe.tiles.compose import TileSource
 from epiframe.tiles.model import Tile, TileSize
 from epiframe.tiles.paint import SPACING, Painter, shorten
-from epiframe.weather.stamp import MARGIN, STROKE_WIDTH, FontColor, StampSettings
+from epiframe.weather.stamp import (
+    MARGIN,
+    STROKE_WIDTH,
+    FontColor,
+    StampSettings,
+    corner_baseline,
+)
 
 TILE_POSITION = 4  # the info_position setting: a tile instead of a corner
 TILE_KEY = "epiframe.photo_info"  # its section in tiles.cfg
@@ -115,20 +121,23 @@ def draw_stamp(path: Path | str, lines: list[str], settings: StampSettings) -> N
 def _draw(image: Image.Image, lines: list[str], settings: StampSettings) -> bool:
     """Draw ``lines`` on the upright ``image``; ``False``: they don't fit."""
     area = settings.margins.bounds(image.size, MARGIN)
-    left, top, right, bottom = area
+    left, _, right, _ = area
     font = fonts.text_font(settings.font_size)
     room = right - left - 2 * STROKE_WIDTH
     if room <= 0:
         return False
     text = "\n".join(shorten(line, font, room) for line in lines)
-    place, options = _layout(settings.position, area)
+    place, options = _layout(settings.position, area, font)
     options["font"] = font
     draw = ImageDraw.Draw(image)
     _, upper, _, lower = draw.multiline_textbbox(place, text, **options)  # type: ignore[arg-type]
-    if not top <= upper <= lower <= bottom:
+    _, highest, _, lowest = settings.margins.bounds(image.size)
+    # the descenders of a big font may not fit below the weather's baseline
+    up = round(max(lower - lowest, 0)) if settings.position.bottom else 0
+    if not highest <= upper - up <= lower - up <= lowest:
         return False
     draw.multiline_text(
-        place,
+        (place[0], place[1] - up),
         text,
         fill=ImageColor.getcolor(settings.color, image.mode),
         stroke_fill=ImageColor.getcolor(settings.color.opposite, image.mode),
@@ -138,16 +147,22 @@ def _draw(image: Image.Image, lines: list[str], settings: StampSettings) -> bool
 
 
 def _layout(
-    corner: Position, area: tuple[int, int, int, int]
+    corner: Position, area: tuple[int, int, int, int], font: ImageFont.FreeTypeFont
 ) -> tuple[tuple[int, int], dict[str, object]]:
-    """Where the text of the stamp goes in the ``area`` and how it is aligned."""
+    """Where the text of the stamp goes in the ``area`` and how it is aligned: on
+    the lines of the weather stamp (its top, its baseline in a bottom corner), so
+    both stamps stand in one line."""
     left, top, right, bottom = area
     if corner.right:
-        side, x, align = "r", right - STROKE_WIDTH, "right"
+        side, x, align = "r", right, "right"
     else:
-        side, x, align = "l", left + STROKE_WIDTH, "left"
-    lower, upper = ("d", bottom - STROKE_WIDTH), ("a", top + STROKE_WIDTH)
-    end, y = lower if corner.bottom else upper
+        side, x, align = "l", left, "left"
+    if corner.bottom:
+        # the descender line of the last line: its baseline is the weather's
+        descent = font.getmetrics()[1]
+        end, y = "d", corner_baseline(bottom, font) + descent
+    else:
+        end, y = "a", top
     return (x, y), {"anchor": side + end, "align": align, "stroke_width": STROKE_WIDTH}
 
 

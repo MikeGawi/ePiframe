@@ -443,7 +443,8 @@ Without the internet the stamp shows the weather forecast stored while the frame
 ## Photo Info Stamp
 
 ePiframe can show the information of the photo on it, in a chosen corner, color and size like the weather stamp
-(`[Photo info]->info_position=4` makes it a [tile](#tiles)):
+(`[Photo info]->info_position=4` makes it a [tile](#tiles)). In the other bottom corner its last line stands on the
+baseline of the weather, so both read as one line (a big font with descenders lifts it a little):
 * `info_date` - the date the photo was taken (EXIF), in the language of `[General]->language`, e.g. _14 July 2024_
 * `info_place` - the place it was taken (its GPS position), e.g. _Paris, France_ (off by default, see below)
 * `info_caption` - its description in Google Drive or the comment of the image file, without the
