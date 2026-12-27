@@ -13,6 +13,7 @@ from epiframe.config.manager import ConfigManager
 from epiframe.core.releases import Release
 from epiframe.service.frame import Frame, Trigger
 from epiframe.version import VERSION
+from epiframe.web import pages
 from epiframe.web.app import WebUI
 from epiframe.web.endpoints import BUSY_ERROR
 from epiframe.web.forms import label
@@ -744,3 +745,37 @@ def test_calibration_done(
 def test_calibration_unknown_action(client: FlaskClient) -> None:
     response = client.post("/calibrate-display", data={"action": "invalid"})
     assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_plugin_cadence(
+    plugin_client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cadence_plugin1.cfg"  # not in the test plugins folder
+    monkeypatch.setattr(pages, "cadence_file", lambda plugin: path)
+    url = "/plugins/plugin1/source/cadence"
+
+    page = plugin_client.get(url).text
+    response = plugin_client.post(
+        url,
+        data={
+            "action": "save",
+            "cadence": "between",
+            "every_photos": "4",
+            "cadence_from": "sunset",
+            "cadence_to": "-",
+        },
+    )
+
+    assert 'href="/plugins/plugin1/source/cadence" aria-current="page"' in page
+    assert "Every Photos" in page
+    assert response.location == url
+    assert "cadence=between" in path.read_text()
+
+
+def test_cadence_of_a_plugin_that_isnt_a_source(
+    plugin_web: WebUI, plugin_client: FlaskClient
+) -> None:
+    with patch.object(type(plugin_web.frame.plugins), "sources", return_value=[]):
+        response = plugin_client.get("/plugins/plugin1/source/cadence")
+
+    assert response.status_code == HTTPStatus.NOT_FOUND

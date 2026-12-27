@@ -1,0 +1,28 @@
+# When the pictures of this photo source are shown (the source of a plugin).
+# Kept in the plugins folder as cadence_<plugin folder>.cfg, next to tiles.cfg.
+
+[Cadence]
+
+# How its pictures are shown:
+# with: among the other photos, picked like them (as without these settings);
+# between: one of its pictures after every_photos other photos;
+# instead: only its pictures while it may be shown (the hours below), no other photos.
+# Default: with
+cadence=with
+
+# between: one of its pictures after this many other photos (1: every second picture).
+# Default: 3
+every_photos=3
+
+# The hours when its pictures may be shown, in every mode: HH:MM, sunrise or sunset,
+# also with a shift (sunset+0:30, sunrise-1:00); sunrise and sunset need lat and lon
+# ([Weather]). One time for every day, or 7 separated with commas, Monday first
+# (- : not that day). A stop before the start is on the next day (from 22:00 to 6:00).
+# Both empty: at any time.
+# Default: empty (at any time)
+cadence_from=
+
+# The end of the hours above, e.g. sunrise after sunset (- : until its next start,
+# or midnight when it doesn't start the next day).
+# Default: empty (at any time)
+cadence_to=

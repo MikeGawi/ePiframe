@@ -108,7 +108,11 @@ sequenceDiagram
    that is due is left to the background indexing. A plugin source that fails, or lists nothing while the index has
    its photos, keeps them: the error is the plugin's problem, the other sources go on.
 4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
-   one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)).
+   one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)). The cadence of the plugin
+   sources ([`update/cadence.py`](../src/epiframe/update/cadence.py), settings in
+   [`plugins/cadence.py`](../src/epiframe/plugins/cadence.py)) can give the turn to a source instead: a random
+   picture of a source `between` the photos whose wait (`cadence:waited` in its source state) came, or only the
+   pictures of the sources `instead` within their hours; such a picture doesn't move the order of the photos.
 5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
    ([`update/fetch.py`](../src/epiframe/update/fetch.py)). A photo that can't be fetched is skipped, three
    tries at most. The hot word of the photo's description sets how much longer it stays.

@@ -115,7 +115,8 @@
 			</dl>
 		</section>
 		{% set has_login = plugin.implements("oauth_login") %}
-		{% if sections | length > 1 or has_login %}
+		{% set has_cadence = plugin.implements("source_photos") or plugin.implements("source_changes") %}
+		{% if sections | length > 1 or has_login or has_cadence %}
 		<nav class="section-tabs section-tabs-sub nav nav-underline flex-nowrap mb-2" aria-label="Sections">
 			{% for name in sections %}
 			<a class="nav-link{{ ' active' if name == section }}" href="{{ url_for('plugin_settings', folder=plugin.folder, section=name) }}"{{ ' aria-current="page"' | safe if name == section }}>{{ name }}</a>
@@ -123,6 +124,11 @@
 			{% if has_login %}
 			<a class="nav-link{{ ' active' if login_page }}" href="{{ url_for('plugin_login', folder=plugin.folder) }}"{{ ' aria-current="page"' | safe if login_page }}>
 				<i class="bi bi-box-arrow-in-right me-1"></i>Login
+			</a>
+			{% endif %}
+			{% if has_cadence %}
+			<a class="nav-link{{ ' active' if cadence_page }}" href="{{ url_for('plugin_cadence', folder=plugin.folder) }}"{{ ' aria-current="page"' | safe if cadence_page }}>
+				<i class="bi bi-shuffle me-1"></i>Cadence
 			</a>
 			{% endif %}
 		</nav>

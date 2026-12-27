@@ -161,6 +161,9 @@ HDMI:
       and a Drive photo with GPS get the date and the place in Polish; a Drive description and a JPEG comment are the
       caption (the hot word left out); the same place again makes no request (log); offline: the photo is shown with
       the date only; `info_position=4` as a tile; `weather_refresh` keeps the stamp between the photo changes
+- [ ] Cadence of a plugin source (*Plugins* → the plugin → *Cadence*): `between` with `every_photos=2` shows its picture
+      every 3rd change and the other photos go on in order; `instead` with `cadence_from=sunset`, `cadence_to=sunrise`
+      shows only its pictures after sunset; `with` within `8:00`-`18:00` hides it in the evening
 - [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
       `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),

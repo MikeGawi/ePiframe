@@ -27,6 +27,7 @@ from epiframe.core.audit import audit
 from epiframe.core.first_setup import FirstSetup
 from epiframe.core.releases import deb_installed, install_url
 from epiframe.plugins.base import Plugin
+from epiframe.plugins.cadence import CADENCE_SECTION, CadenceConfig, cadence_file
 from epiframe.plugins.manager import PluginManager
 from epiframe.processing.orientation import SAFE_MARGIN_ENTRIES
 from epiframe.service.commands import Command, Commands
@@ -403,6 +404,33 @@ def plugin_settings(folder: str, section: str | None = None) -> Any:
     )
 
 
+@admin_required
+def plugin_cadence(folder: str) -> Any:
+    """The cadence of a source plugin (:mod:`epiframe.plugins.cadence`)."""
+    loaded = _loaded()
+    plugin = _plugin(loaded, folder)
+    if plugin not in context().frame.plugins.sources():
+        abort(404)
+    config = CadenceConfig(cadence_file(plugin))
+    names = config.get_section_properties(CADENCE_SECTION)
+    if request.method == "POST":
+        check_csrf()
+        apply_settings(config, names, f"cadence of plugin {plugin.name}")
+        return redirect(url_for("plugin_cadence", folder=folder))
+    return render_template(
+        "plugins.html",
+        not_loaded=context().frame.plugins.not_loaded,
+        plugins=loaded,
+        plugin=plugin,
+        section=None,
+        sections=plugin.config.get_sections(),
+        cadence_page=True,
+        form=settings_form(config, names),
+        reset_needed=False,
+        unsaved=config.unsaved,
+    )
+
+
 def _change_order(manager: PluginManager, order: list[str]) -> None:
     """A move button (``move``) or "Reset order" (``action=defaults``)."""
     if move := request.form.get("move"):
@@ -450,6 +478,7 @@ def register(app: Flask) -> None:
         ("/plugins/order", plugin_order, GET_POST),
         ("/plugins/<folder>", plugin_settings, GET_POST),
         ("/plugins/<folder>/<section>", plugin_settings, GET_POST),
+        ("/plugins/<folder>/source/cadence", plugin_cadence, GET_POST),
         ("/export", export, ("GET",)),
         ("/import", import_settings, ("POST",)),
         ("/_upload_photo", upload_photo_page, ("POST",)),

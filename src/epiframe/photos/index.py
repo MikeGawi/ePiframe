@@ -244,6 +244,23 @@ def _details(
     return Details(_parse(taken) if taken else None, width, height, latitude, longitude)
 
 
+def _named(prefix: str, sources: Iterable[str]) -> dict[str, str]:
+    """The parameters of the ``sources`` (sorted: the same names every time)."""
+    return {f"{prefix}{number}": name for number, name in enumerate(sorted(sources))}
+
+
+def _source_conditions(selection: Selection) -> list[str]:
+    """The conditions of the sources of the selection (none: all of them)."""
+    conditions = []
+    if selection.sources is not None:
+        names = ", ".join(f":{name}" for name in _named("source", selection.sources))
+        conditions.append(f"source IN ({names})")
+    if selection.excluded:
+        names = ", ".join(f":{name}" for name in _named("excluded", selection.excluded))
+        conditions.append(f"source NOT IN ({names})")
+    return conditions
+
+
 def _unshown(selection: Selection) -> str:
     """The "not shown" condition: with dates, ``+shown`` keeps SQLite on the
     index of the dates (a year of photos) instead of the one of the flag (every
@@ -617,10 +634,13 @@ class PhotoIndex:
 
     @staticmethod
     def _parameters(selection: Selection) -> dict[str, object]:
+        sources = _named("source", selection.sources or ())
         return {
             "after": _format(selection.after),
             "before": _format(selection.before),
             "limit": selection.limit,
+            **sources,
+            **_named("excluded", selection.excluded),
         }
 
     @staticmethod
@@ -634,6 +654,7 @@ class PhotoIndex:
             )
             if value is not None
         ]
+        conditions += _source_conditions(selection)
         where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         limit = LIMIT if selection.limit is not None else ""
         return f"WITH candidates AS ({SELECT_CANDIDATES}{where}{limit})"
@@ -767,12 +788,15 @@ class PhotoIndex:
 
     # -------------------------------------------------------------------- state
 
-    def mark_shown(self, photo: Photo, selection: Selection) -> None:
+    def mark_shown(
+        self, photo: Photo, selection: Selection, *, remember: bool = True
+    ) -> None:
         """Remember ``photo`` as the last shown one and flag it as shown.
 
         When no photo of the selection is unshown (``random_photo`` had to pick a
         shown one), a new random cycle starts: the flags of the selection are
-        cleared first.
+        cleared first. ``remember=False``: only flagged, the last shown photo
+        stays (a picture between the photos: the order goes on after it).
         """
         parameters = self._parameters(selection)
         candidates = self._candidates(selection)
@@ -794,6 +818,8 @@ class PhotoIndex:
                 " RETURNING created, date, rowid",
                 (photo.source, photo.id),
             ).fetchone()
+            if not remember:
+                return
             created, date, position = row or (
                 _format(photo.created),
                 _date(photo),

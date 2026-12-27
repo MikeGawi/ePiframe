@@ -665,3 +665,34 @@ def test_places(tmp_path: Path) -> None:
         assert index.place(50061, 19937, "pl") == "Kraków"
         assert index.place(50061, 19937, "en") == ""
         assert index.place(50061, 19938, "pl") is None
+
+
+@pytest.mark.usefixtures("picking")
+def test_selection_of_sources(index: PhotoIndex) -> None:
+    index.add_photos([photo("s1", 1, "plugin:stars"), photo("s2", 2, "plugin:stars")])
+    stars = Selection(sources=frozenset({"plugin:stars"}))
+    others = Selection(excluded=frozenset({"plugin:stars", "plugin:none"}))
+
+    assert index.count(stars) == 2
+    assert index.count(others) == len(PHOTOS)
+    assert index.count(Selection(sources=frozenset())) == 0
+    assert index.next_photo(stars).source == "plugin:stars"  # type: ignore[union-attr]
+    for _ in range(10):
+        assert index.random_photo(stars).source == "plugin:stars"  # type: ignore[union-attr]
+        assert index.random_photo(others).source == "Local"  # type: ignore[union-attr]
+
+
+def test_shown_between_the_photos(index: PhotoIndex) -> None:
+    index.add_photos([photo("s1", 1, "plugin:stars")])
+    stars = Selection(sources=frozenset({"plugin:stars"}))
+    first = index.next_photo(Selection())
+    assert first is not None
+    index.mark_shown(first, Selection())
+
+    index.mark_shown(photo("s1", 1, "plugin:stars"), stars, remember=False)
+
+    assert index.last_shown() == first  # the order goes on after the usual photo
+    assert index.count(Selection(excluded=frozenset({"Local"}))) == 1
+    # its cycle: the only picture was shown, a new cycle starts with the next one
+    index.mark_shown(photo("s1", 1, "plugin:stars"), stars, remember=False)
+    assert index.random_photo(stars, exclude=first) == photo("s1", 1, "plugin:stars")
