@@ -42,7 +42,10 @@ needs_imagemagick = pytest.mark.skipif(CONVERT is None, reason="needs ImageMagic
 class Config:
     def __init__(self, values: dict[str, str]) -> None:
         new = ("safe_margin_image", "auto_orientation", "epaper_enhance")
-        defaults = dict.fromkeys(new, "0") | {"background_blur": "medium"}
+        defaults = dict.fromkeys(new, "0") | {
+            "background_blur": "medium",
+            "pair_gap": "auto",
+        }
         self.values = defaults | values
 
     def get(self, name: str) -> str:
@@ -762,6 +765,40 @@ def test_pair_arguments(stacked: bool, gap_size: str, append: str) -> None:
     assert arguments.index("a.jpg[0]") < arguments.index("-size")
     assert arguments.index("-size") < arguments.index("b.jpg[0]")
     assert arguments[-4:] == [append, "-quality", "92", "pair.jpg"]
+
+
+@pytest.mark.parametrize(
+    ("background", "value", "color"),
+    [
+        ("black", "auto", "black"),
+        ("photo", "auto", "white"),
+        ("white", " Black ", "black"),
+        ("black", "white", "white"),
+        ("white", "what", "white"),
+    ],
+)
+def test_pair_gap_color(background: str, value: str, color: str) -> None:
+    entries = {"background_color": background, "pair_gap": value}
+    config = Config(CASES_1X[0]["config"] | entries)
+    half = ConvertSettings.from_config(config, hdmi=False)
+
+    arguments = pair_arguments(
+        [("a.jpg", (60, 90)), ("b.jpg", (60, 90))], "pair.jpg", half, False, 4
+    )
+
+    assert f"xc:{color}" in arguments
+
+
+def test_pair_arguments_without_gap() -> None:
+    half = ConvertSettings(40, 48, pair_gap="none")
+
+    arguments = pair_arguments(
+        [("a.jpg", (60, 90)), ("b.jpg", (60, 90))], "pair.jpg", half, False, 0
+    )
+
+    assert "-size" not in arguments
+    assert not [argument for argument in arguments if argument.startswith("xc:")]
+    assert arguments[-4:] == ["+append", "-quality", "92", "pair.jpg"]
 
 
 def test_pair(run: Any) -> None:

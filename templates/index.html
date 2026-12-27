@@ -27,7 +27,13 @@
 				</div>
 			</details>
 		</form>
-		<div class="d-flex flex-column justify-content-center">
+		<div class="d-flex flex-column justify-content-center gap-2">
+			<button class="btn btn-outline-primary" type="button" id="previous"
+				hx-get="{{ url_for('action', action='previous') }}" hx-swap="none"
+				hx-confirm="Are you sure you want to show the previous photo?"
+				data-done="The previous photo is on its way.">
+				<i class="bi bi-skip-start me-2"></i>Show Previous Photo
+			</button>
 			<button class="btn btn-primary" type="button" id="next"
 				hx-get="{{ url_for('action', action='next') }}" hx-swap="none"
 				hx-confirm="Are you sure you want to show the next photo?"

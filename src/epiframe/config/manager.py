@@ -17,6 +17,7 @@ from epiframe.display.options import (
     ColorMode,
     DisplayType,
     EpaperType,
+    PairGap,
 )
 from epiframe.mqtt.settings import check_link, check_prefix
 from epiframe.photos import selection
@@ -235,6 +236,7 @@ def _image_settings() -> list[ConfigProperty]:
             possible=Blur.values(),
         ),
         ConfigProperty("photo_pairs", BOOLEAN),
+        ConfigProperty("pair_gap", dependency="photo_pairs", possible=PairGap.values()),
         ConfigProperty("auto_orientation", BOOLEAN),
         ConfigProperty("horizontal", BOOLEAN),
         ConfigProperty("turned", BOOLEAN, dependency="horizontal"),

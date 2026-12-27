@@ -210,16 +210,16 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 
 .drop-zone { width: 15rem; }
 .drop-zone-wide { width: auto; max-width: 32rem; }
-.drop-zone label {
+.drop-zone > label {
 	position: relative;
 	min-height: 8rem;
 	border: 2px dashed var(--bs-border-color);
 	background: var(--bs-tertiary-bg);
 	cursor: pointer;
 }
-.drop-zone label:hover,
-.drop-zone label:focus-within,
-.drop-zone.dragging label {
+.drop-zone > label:hover,
+.drop-zone > label:focus-within,
+.drop-zone.dragging > label {
 	border-color: var(--bs-primary);
 	color: var(--bs-primary);
 }

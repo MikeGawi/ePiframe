@@ -19,6 +19,7 @@ from pathlib import Path
 
 from epiframe.config.property import ValueSource
 from epiframe.core.logs import get_logger
+from epiframe.display.options import PairGap
 from epiframe.photos.index import PhotoIndex
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection
@@ -74,6 +75,8 @@ def pair_shape(settings: ConvertSettings) -> Shape:
         width, height = height, width
     stacked = height > width
     gap = max(round(max(width, height) * PAIR_GAP / 100), 1)
+    if settings.pair_gap == PairGap.NONE:
+        gap = 0
     half = (
         (width, max((height - gap) // 2, 1))
         if stacked

@@ -660,7 +660,7 @@ show it. Home Assistant doesn't check the signature: use a long random id.
 ePiframe has a web interface ([Flask](https://flask.palletsprojects.com/) + [htmx](https://htmx.org/)), which runs in the ePiframe service:
 
 * **Home** - the current photo (original and as displayed), upload photos to show them (several at once, with the
-  options of the [queue](#uploaded-photos): how long, a caption, keep in the library), *Show Next Photo*
+  options of the [queue](#uploaded-photos): how long, a caption, keep in the library), *Show Previous Photo*, *Show Next Photo*
 * **Logs** - the log, following new lines, download
 * **Stats** - charts of the load, CPU, memory, temperature and disk use (24 hours to a year)
 * **Settings** - every option with its help text, grouped like `config.cfg`; save, discard, reset to defaults, [backup and restore](#backup-and-restore), the [setup step by step](#setup-in-the-browser)
@@ -1243,6 +1243,8 @@ of a wide background (on a vertical frame: two landscape photos one above the ot
 
 * Each photo fills its half as a single photo fills the display: `background_color` (white, black, crop, a blurred
   copy of the photo, auto) and `background_blur` apply to each half
+* `pair_gap` is the gap between them: `auto` (the color of `background_color`; white with crop, photo and auto),
+  `white`, `black` or `none` (the photos touch)
 * The second photo is the next one of the same shape: in the order of the settings, in the random order one not shown
   in this cycle yet; with the [prefetch queue](#without-the-internet) the first fitting photo of the queue. Both count
   as shown; the order then goes on after the first one

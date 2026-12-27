@@ -45,6 +45,14 @@ def test_pages(client: FlaskClient, url: str, text: str) -> None:
     assert text in response.text
 
 
+def test_home_buttons(client: FlaskClient) -> None:
+    page = client.get("/").text
+
+    assert 'id="previous"' in page
+    assert "/api/action=previous" in page
+    assert 'id="next"' in page
+
+
 def test_tools_buttons(client: FlaskClient) -> None:
     page = client.get("/tools").text
 

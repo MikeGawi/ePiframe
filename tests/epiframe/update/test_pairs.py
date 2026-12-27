@@ -42,6 +42,9 @@ def test_pair_shape() -> None:
     assert (margins.half.width, margins.half.height, margins.gap) == (297, 480, 6)
     assert margins.half.margins == SafeMargins()
 
+    touching = pair_shape(ConvertSettings(800, 480, pair_gap="none"))
+    assert (touching.gap, touching.half.width, touching.half.height) == (0, 400, 480)
+
 
 @pytest.fixture
 def make_update(

@@ -468,6 +468,12 @@ background_blur=medium
 # Default: 0 (off)
 photo_pairs=0
 
+# The gap between the two photos of photo_pairs: auto (the color of
+# background_color, white with photo, crop or auto), white, black or none (the
+# photos touch).
+# Default: auto
+pair_gap=auto
+
 # Rotate the photo according to its EXIF orientation (set by the camera's
 # orientation sensor). The original photo file stays as it is.
 # Default: 0 (off)
