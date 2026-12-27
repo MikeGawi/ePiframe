@@ -53,6 +53,7 @@ def test_new_config_is_the_default(config_file: Path) -> None:
         "Image",
         "Filtering",
         "Weather",
+        "Photo info",
         "Telegram bot",
         "Notifications",
         "Web interface",

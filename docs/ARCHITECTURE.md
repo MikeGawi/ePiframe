@@ -115,8 +115,11 @@ sequenceDiagram
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo
    (`clean_photo.bmp`; a strip of tiles takes its edge from the photo), then the overlays on a copy of it: the
    plugins' `postprocess_photo`, the tiles ([`tiles/`](../src/epiframe/tiles/)), the weather stamp
-   ([`weather/`](../src/epiframe/weather/)). `prepare --overlays` repeats only this step (a plugin's picture
-   changed). After a failed conversion the
+   ([`weather/`](../src/epiframe/weather/)) and the photo info stamp (date taken, place, caption:
+   [`photos/stamp.py`](../src/epiframe/photos/stamp.py)). The photo info is made before the conversion
+   ([`update/info.py`](../src/epiframe/update/info.py); the place name by Nominatim, kept in the photo index) and kept
+   in `info_photo.json` next to the converted photo. `prepare --overlays` repeats only this step (a plugin's picture
+   changed) and draws the kept photo info, without the network. After a failed conversion the
    next photo is tried (three photos at most). When another one was converted, the failed ones are broken, not the
    settings: after two such failures the index skips them for 30 days or until their file changes.
 7. The service shows the converted photo through a display process, which also ends the busy and the error

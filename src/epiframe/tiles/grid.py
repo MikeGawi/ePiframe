@@ -47,6 +47,10 @@ CORE_OFF = {
     "epiframe.weather": (
         "weather: not a tile now (Weather: show_weather is off or position isn't 4)"
     ),
+    "epiframe.photo_info": (
+        "photo info: not a tile now"
+        " (Photo info: show_photo_info is off or info_position isn't 4)"
+    ),
 }
 
 

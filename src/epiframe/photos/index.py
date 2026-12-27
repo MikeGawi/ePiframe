@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS source_state (
     value TEXT NOT NULL,
     PRIMARY KEY (source, key)
 );
+CREATE TABLE IF NOT EXISTS places (
+    latitude INTEGER NOT NULL,
+    longitude INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (latitude, longitude, language)
+);
 CREATE TABLE IF NOT EXISTS broken (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -563,6 +570,28 @@ class PhotoIndex:
             (photo.source, photo.id),
         ).fetchone()
         return _details(row) if row else None
+
+    # ------------------------------------------------------------------ places
+
+    def place(self, latitude: int, longitude: int, language: str) -> str | None:
+        """The kept name of a place (``None``: not looked up yet); the position
+        is rounded by the caller (:mod:`epiframe.photos.places`)."""
+        row = self._connection.execute(
+            "SELECT name FROM places WHERE latitude = ? AND longitude = ?"
+            " AND language = ?",
+            (latitude, longitude, language),
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def set_place(
+        self, latitude: int, longitude: int, language: str, name: str
+    ) -> None:
+        with self._write():
+            self._connection.execute(
+                "INSERT OR REPLACE INTO places (latitude, longitude, language, name)"
+                " VALUES (?, ?, ?, ?)",
+                (latitude, longitude, language, name),
+            )
 
     def has_photos(self, source: str) -> bool:
         """Whether ``source`` has a photo (cheap: :meth:`count_source` reads all)."""

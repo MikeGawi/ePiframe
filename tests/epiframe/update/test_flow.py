@@ -10,7 +10,8 @@ from epiframe.core.files import try_lock
 from epiframe.core.interval import IntervalMultiplier
 from epiframe.core.media_types import EXTENSIONS
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
+from epiframe.photos.info import PhotoInfo
+from epiframe.photos.model import Details, Photo
 from epiframe.photos.selection import Selection
 from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.sources.drive import DRIVE_SOURCE, DriveSource
@@ -324,6 +325,35 @@ def test_drive_photo(
     magick.comment.assert_not_called()
     assert update.drive() is update.drive()
     assert len(created) == 1
+
+
+def test_photo_info_of_the_drive_photo(
+    make_update: MakeUpdate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = FakeDrive()
+    drive.files["p1"] = photo("p1")
+    drive.descriptions["p1"] = "Frame 2 Beach"
+    monkeypatch.setattr(
+        flow_module,
+        "drive_source",
+        lambda config: DriveSource(drive, ["root"], True, ["jpg"]),
+    )
+    update = make_update(
+        Mode.PREPARE,
+        use_local="0",
+        use_drive="1",
+        show_photo_info="1",
+        info_caption="1",
+    )
+    update.sources.sync = lambda index, **_: None  # type: ignore[method-assign]
+    taken = datetime(2023, 8, 1, 9)
+    with PhotoIndex("photos.db") as index:
+        details = Details(taken, 40, 30)
+        index.add_photos([Photo("p1", DRIVE_SOURCE, datetime(2024, 5, 1), details)])
+
+    update.run()
+
+    assert update.pipeline.stored_info() == PhotoInfo(taken, caption="Beach")
 
 
 # ------------------------------------------------------- background indexing

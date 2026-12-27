@@ -20,6 +20,7 @@ from epiframe.display.options import (
 )
 from epiframe.mqtt.settings import check_link, check_prefix
 from epiframe.photos import selection
+from epiframe.photos import stamp as info_stamp
 from epiframe.processing import imagemagick
 from epiframe.processing.orientation import (
     SAFE_MARGIN_ENTRIES,
@@ -289,6 +290,27 @@ def _weather_settings() -> list[ConfigProperty]:
     ]
 
 
+def _photo_info_settings() -> list[ConfigProperty]:
+    on = "show_photo_info"
+    return [
+        ConfigProperty("show_photo_info", BOOLEAN),
+        ConfigProperty("info_date", BOOLEAN, dependency=on),
+        ConfigProperty("info_place", BOOLEAN, dependency=on),
+        ConfigProperty("info_caption", BOOLEAN, dependency=on),
+        ConfigProperty(
+            "info_position",
+            INTEGER,
+            possible=[*Position.values(), info_stamp.TILE_POSITION],
+            cross_check=CrossCheck(
+                info_stamp.check_corner, info_stamp.CORNER_CHECK_ENTRIES, warning=True
+            ),
+            dependency=on,
+        ),
+        ConfigProperty("info_font", INTEGER, min_value=8, dependency=on),
+        ConfigProperty("info_font_color", possible=FontColor.values(), dependency=on),
+    ]
+
+
 def _telegram_settings() -> list[ConfigProperty]:
     return [
         ConfigProperty("use_telebot", BOOLEAN, reset_needed=True),
@@ -439,6 +461,7 @@ class ConfigManager(ConfigBase):
             *_image_settings(),
             *_filtering_settings(),
             *_weather_settings(),
+            *_photo_info_settings(),
             *_telegram_settings(),
             *_notification_settings(),
             *_web_settings(),

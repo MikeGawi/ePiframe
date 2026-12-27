@@ -157,6 +157,10 @@ HDMI:
 - [ ] Google Drive: `epiframe setup-drive` (console) and the WebUI setup (`--web` or *Settings → Sources*);
       photos shown, a new photo in Drive picked up
 - [ ] Weather stamp: `epiframe test-weather`, the stamp on the photo in the configured corner
+- [ ] Photo info stamp (`show_photo_info=1`, `info_place=1`, `info_caption=1`, `language=pl`): a local phone photo
+      and a Drive photo with GPS get the date and the place in Polish; a Drive description and a JPEG comment are the
+      caption (the hot word left out); the same place again makes no request (log); offline: the photo is shown with
+      the date only; `info_position=4` as a tile; `weather_refresh` keeps the stamp between the photo changes
 - [ ] Telegram: `epiframe test-telegram` finds the chat id; `/ping`, `/status`, `/next`, `/current`,
       `/original`, `/longer 2`; a photo sent as a file is shown; another chat is refused
 - [ ] Telegram buttons under `/current`: *Next* changes the photo (popup *OK*, *busy* during a change),

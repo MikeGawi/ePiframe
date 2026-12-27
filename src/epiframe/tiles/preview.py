@@ -1,17 +1,21 @@
 """The preview of the tiles in the WebUI: the clean converted photo, the tiles drawn
-by their sources (the weather with a sample) and the grid of cells over it."""
+by their sources (the weather with a sample, the photo info of the shown photo or a
+sample) and the grid of cells over it."""
 
 import io
+from datetime import datetime
 from itertools import product
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from epiframe.photos.info import PhotoInfo
 from epiframe.tiles.compose import FrameTiles
 from epiframe.tiles.grid import Cell
 from epiframe.weather.openweather import Weather
 
 SAMPLE_WEATHER = Weather(21.0, "02d")
+SAMPLE_INFO = PhotoInfo(datetime(2024, 7, 14), "Paris, France", "A day by the river")
 GRID_COLOR = (13, 110, 253)  # the WebUI's blue: no display shows it
 LINE = 1
 FRAME = 3  # around a placed tile
