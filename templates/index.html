@@ -7,7 +7,7 @@
 		<div class="text-center py-4">{{ loader(64, "Loading the photos…") }}</div>
 	</div>
 	{%- if can_control %}{# a viewer only looks #}
-	<div class="d-flex flex-wrap justify-content-center align-items-stretch gap-3 mt-4">
+	<div class="d-flex flex-wrap justify-content-center align-items-start gap-3 mt-4">
 		<form action="{{ url_for('upload_photo_page') }}" method="POST" enctype="multipart/form-data" class="drop-zone">
 			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 			<label class="d-flex flex-column align-items-center justify-content-center rounded-3 p-3 text-center">
@@ -27,7 +27,7 @@
 				</div>
 			</details>
 		</form>
-		<div class="d-flex flex-column justify-content-center gap-2">
+		<div class="home-actions d-flex flex-column justify-content-center gap-2">
 			<button class="btn btn-outline-primary" type="button" id="previous"
 				hx-get="{{ url_for('action', action='previous') }}" hx-swap="none"
 				hx-confirm="Are you sure you want to show the previous photo?"

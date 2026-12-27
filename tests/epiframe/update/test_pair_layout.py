@@ -27,20 +27,34 @@ def test_stamp_margins_stacked_on_a_vertical_frame() -> None:
 
 
 def test_stamp_margins_keep_the_wider_margins() -> None:
-    first, second = stamp_margins(ConvertSettings(800, 480), SafeMargins(500, 0, 450, 0))
+    first, second = stamp_margins(
+        ConvertSettings(800, 480), SafeMargins(500, 0, 450, 0)
+    )
 
     assert first.right == 450
     assert second.left == 500
 
 
 HALVES = (SafeMargins(right=404), SafeMargins(left=404))
+LEFT_CLEAR = (SafeMargins(50, 0, 404), HALVES[1])
+RIGHT_CLEAR = (HALVES[0], SafeMargins(404, 0, 50))
 
 
 @pytest.mark.parametrize(
     ("stacked", "weather", "info", "halves"),
     [
-        (False, Position.BOTTOM_LEFT, Position.BOTTOM_RIGHT, (SafeMargins(50, 0, 404), HALVES[1])),
-        (False, Position.TOP_RIGHT, Position.TOP_LEFT, (HALVES[0], SafeMargins(404, 0, 50))),
+        (
+            False,
+            Position.BOTTOM_LEFT,
+            Position.BOTTOM_RIGHT,
+            (SafeMargins(50, 0, 404), HALVES[1]),
+        ),
+        (
+            False,
+            Position.TOP_RIGHT,
+            Position.TOP_LEFT,
+            (HALVES[0], SafeMargins(404, 0, 50)),
+        ),
         (False, Position.TOP_LEFT, Position.BOTTOM_RIGHT, HALVES),  # another row
         (True, Position.BOTTOM_LEFT, Position.BOTTOM_RIGHT, HALVES),  # full rows
     ],
