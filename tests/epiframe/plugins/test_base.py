@@ -69,6 +69,8 @@ def test_default_hooks_do_nothing(folder: Path, tmp_path: Path) -> None:
 
     assert list(plugin.source_photos()) == []
     with pytest.raises(NotImplementedError):
+        plugin.source_changes(None)
+    with pytest.raises(NotImplementedError):
         plugin.fetch_photo(
             Photo("a", plugin.source, datetime(2024, 1, 1)), tmp_path, "photo"
         )

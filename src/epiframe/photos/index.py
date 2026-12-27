@@ -401,6 +401,13 @@ class PhotoIndex:
                 ((source, *row) for row in _rows(source, photos)),
             )
 
+    def has_listing(self, source: str) -> bool:
+        """Whether the staged listing of ``source`` has a photo."""
+        (found,) = self._connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM listing WHERE source = ?)", (source,)
+        ).fetchone()
+        return bool(found)
+
     def clear_listing(self, source: str) -> None:
         with self._write():
             self._connection.execute("DELETE FROM listing WHERE source = ?", (source,))
