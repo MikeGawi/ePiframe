@@ -8,6 +8,7 @@ from epiframe.photos.model import local_time
 
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 LEGACY_DATE_FORMAT = "%Y.%m.%d %H:%M:%S"
+MAX_SERIES_MINUTES = 24 * 60  # the largest no_series_minutes
 
 
 class Sorting(StrEnum):

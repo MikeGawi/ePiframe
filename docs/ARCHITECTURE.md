@@ -108,8 +108,10 @@ sequenceDiagram
    `source_photos` of the plugins (or their `source_changes` since the stored token). A full scan (a whole listing)
    that is due is left to the background indexing. A plugin source that fails, or lists nothing while the index has
    its photos, keeps them: the error is the plugin's problem, the other sources go on.
-4. It filters the photos (dates, number of photos) and picks one: random (each photo once per cycle, never the
-   one on the frame) or the next one in order ([`photos/`](../src/epiframe/photos/)). The cadence of the plugin
+4. It filters the photos (dates, number of photos) and picks one ([`update/order.py`](../src/epiframe/update/order.py)):
+   a new photo first (found after the first whole scan of its source, `fresh` in the index, taken in the last 30
+   days; it doesn't move the order), else random (each photo once per cycle, never the one on the frame, no series:
+   one taken minutes from it is drawn again) or the next one in order ([`photos/`](../src/epiframe/photos/)). The cadence of the plugin
    sources ([`update/cadence.py`](../src/epiframe/update/cadence.py), settings in
    [`plugins/cadence.py`](../src/epiframe/plugins/cadence.py)) can give the turn to a source instead: a random
    picture of a source `between` the photos whose wait (`cadence:waited` in its source state) came, or only the
@@ -118,7 +120,10 @@ sequenceDiagram
    photo is its first entry that still fits ([`update/queued.py`](../src/epiframe/update/queued.py)); the background
    prefetch ([`update/prefetch.py`](../src/epiframe/update/prefetch.py), `epiframe prefetch`, run by the service)
    picked it before and fetched its file into `cache_path`. When nothing can be fetched, a shown photo of the pool is
-   shown again (the cycle isn't touched), else a local one.
+   shown again (the cycle isn't touched), else a local one. Every shown photo goes to the history of the index
+   ([`photos/history.py`](../src/epiframe/photos/history.py), the last 20): `prepare --previous` (the `previous`
+   command) shows the one before the photo on the frame, from the pool or fetched again, without the sync and
+   without touching the order.
 5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
    ([`update/fetch.py`](../src/epiframe/update/fetch.py)). A photo that can't be fetched is skipped, three
    tries at most. The hot word of the photo's description sets how much longer it stays.

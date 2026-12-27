@@ -23,6 +23,7 @@ from epiframe.sources.local import LocalSource
 from epiframe.update import UpdateError
 from epiframe.update import flow as flow_module
 from epiframe.update.cadence import Turn
+from epiframe.update.fetch import Fetched
 from epiframe.update.flow import ATTEMPTS, INDEX_POLL, INDEX_WAIT, Mode, PhotoUpdate
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import NO_SOURCES, index_lock_file
@@ -140,6 +141,7 @@ def test_broken_filtering(make_update: MakeUpdate) -> None:
 def test_photo_removed_meanwhile(make_update: MakeUpdate) -> None:
     index: MagicMock = MagicMock(spec=PhotoIndex)
     index.next_photo.return_value = None
+    index.new_photo.return_value = None
 
     with pytest.raises(UpdateError, match="No photos after filtering!"):
         make_update()._next(index, Turn(Selection()), None)
@@ -602,3 +604,67 @@ def test_no_skip_leaves_the_frame_photo(
 
     with PhotoIndex(tmp_path / "photos.db") as index:
         assert index.on_frame() is None
+
+
+# ------------------------------------------------------------- previous photo
+
+
+def test_no_photo_to_go_back_to(make_update: MakeUpdate) -> None:
+    with pytest.raises(UpdateError, match=flow_module.NO_PREVIOUS):
+        make_update().previous()
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo(
+    make_update: MakeUpdate, display: MagicMock, tmp_path: Path, magick: MagicMock
+) -> None:
+    make_update(sorting="asc").run()
+    make_update(sorting="asc").run()
+    display.reset_mock()
+    magick.comment.return_value = "Frame 2"
+
+    make_update(sorting="asc", interval_mult="1").previous()
+
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        on_frame = index.on_frame()
+        assert on_frame is not None
+        assert Path(on_frame.id).name == "a.jpg"
+        assert index.previous(on_frame) is None  # nothing before it
+    assert shown(tmp_path) == ["b.jpg"]  # the order goes on from it
+    display.show.assert_called_once_with(Path("photo.bmp"))
+    assert Path("time").read_text().strip() == "2"  # its hot word
+
+    make_update(sorting="asc").run()
+    assert shown(tmp_path) == ["a.jpg"]
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo_from_the_pool(
+    make_update: MakeUpdate, display: MagicMock, tmp_path: Path
+) -> None:
+    make_update(sorting="asc").run()
+    make_update(sorting="asc").run()
+    display.reset_mock()
+    update = make_update(Mode.PREPARE)
+    update.queue.pooled_file = MagicMock(  # type: ignore[method-assign]
+        return_value=Fetched(Path("pooled.jpg"), "")
+    )
+    update.pipeline.prepare = MagicMock()  # type: ignore[method-assign]
+
+    update.previous()
+
+    update.pipeline.prepare.assert_called_once()
+    assert update.pipeline.prepare.call_args.args[0] == Path("pooled.jpg")
+    display.show.assert_not_called()
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo_not_retrieved(
+    make_update: MakeUpdate, photos: list[Path]
+) -> None:
+    make_update(sorting="asc").run()
+    make_update(sorting="asc").run()
+    photos[1].unlink()  # a.jpg
+
+    with pytest.raises(UpdateError, match="The photo shown before wasn't retrieved"):
+        make_update(sorting="asc").previous()

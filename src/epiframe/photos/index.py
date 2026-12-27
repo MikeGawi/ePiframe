@@ -19,6 +19,11 @@ Local photos are added unchecked and read by the background indexing
 (:meth:`PhotoIndex.unchecked`, :meth:`PhotoIndex.set_details`); a changed file is
 unchecked again.
 
+A photo found after the first whole scan of its source (``scanned``) is new
+(``fresh``) until it is shown: the photo changes may show the new photos first
+(:meth:`PhotoIndex.new_photo`). The ``history`` table keeps the photos shown
+last (:mod:`epiframe.photos.history`).
+
 The ``broken`` table counts the failed conversions of a photo, so a damaged file is
 not tried in every cycle (:meth:`PhotoIndex.converted`, :meth:`PhotoIndex.is_broken`).
 
@@ -41,13 +46,14 @@ from datetime import datetime, timedelta
 from types import TracebackType
 from typing import Self
 
+from epiframe.photos.history import HISTORY_SCHEMA, HistoryTable
 from epiframe.photos.model import Details, Photo
 from epiframe.photos.queue import QUEUE_SCHEMA, UNQUEUED, QueueTable
 from epiframe.photos.selection import Selection, Sorting
 
 # 2: index of the shown flag, 3: the listing table, 4: the broken photos,
-# 5: the details of the photos and their date
-SCHEMA_VERSION = 5
+# 5: the details of the photos and their date, 6: the new photos and the history
+SCHEMA_VERSION = 6
 # a photo is broken after so many failed conversions; it gets another chance when
 # its file (time) changes, or so many days after the last failure
 BROKEN_AFTER = 2
@@ -70,6 +76,8 @@ DETAIL_COLUMNS = {
 }
 DETAILS = ", ".join(DETAIL_COLUMNS)
 DATE_COLUMN = "date TEXT GENERATED ALWAYS AS (coalesce(taken, created)) VIRTUAL"
+# found after the first whole scan of its source (a new photo) and not shown yet
+FRESH_COLUMN = "fresh INTEGER NOT NULL DEFAULT 0"
 _DEFINITIONS = ",\n    ".join(f"{name} {kind}" for name, kind in DETAIL_COLUMNS.items())
 
 SCHEMA = f"""
@@ -80,6 +88,7 @@ CREATE TABLE IF NOT EXISTS photos (
     shown INTEGER NOT NULL DEFAULT 0,
     {_DEFINITIONS},
     {DATE_COLUMN},
+    {FRESH_COLUMN},
     PRIMARY KEY (source, id)
 );
 CREATE TABLE IF NOT EXISTS state (
@@ -114,13 +123,17 @@ CREATE TABLE IF NOT EXISTS broken (
     failed TEXT NOT NULL,
     PRIMARY KEY (source, id)
 );
-{QUEUE_SCHEMA}"""
+CREATE TABLE IF NOT EXISTS scanned (
+    source TEXT PRIMARY KEY
+);
+{QUEUE_SCHEMA}{HISTORY_SCHEMA}"""
 # after the columns of an older index were added; the unchecked photos of a
 # source are found in their own small index
 INDEXES = """
 CREATE INDEX IF NOT EXISTS photos_date ON photos (date);
 CREATE INDEX IF NOT EXISTS photos_shown ON photos (shown);
 CREATE INDEX IF NOT EXISTS photos_unchecked ON photos (source) WHERE checked = 0;
+CREATE INDEX IF NOT EXISTS photos_fresh ON photos (date) WHERE fresh = 1;
 """
 
 # one more failure; from 1 again when the file has changed since the last one
@@ -154,7 +167,8 @@ CHANGED = (
     + "))"
 )
 UPSERT = (
-    f"INSERT INTO photos (source, id, created, {DETAILS}) VALUES (?, {ROW_MARKS})"
+    f"INSERT INTO photos (source, id, created, {DETAILS}, fresh)"
+    f" VALUES (?, {ROW_MARKS}, ?)"
     " ON CONFLICT (source, id) DO UPDATE SET created = excluded.created, "
     + ", ".join(f"{name} = excluded.{name}" for name in DETAIL_COLUMNS)
     + " WHERE "
@@ -170,7 +184,8 @@ SET_DETAILS = (
 # applied in the natural order, before sorting (1.x behaviour). Only the needed
 # conditions are added, so the date filter can use the "date" index.
 SELECT_CANDIDATES = (
-    "SELECT rowid AS position, source, id, created, date, shown FROM photos"
+    "SELECT rowid AS position, source, id, created, date, shown, fresh, checked"
+    " FROM photos"
 )
 AFTER = "date > :after"
 BEFORE = "date < :before"
@@ -203,6 +218,12 @@ PROBES = 64
 # the skipped photo by its rowid (in every index: the pick reads only the index)
 SKIP = "position IS NOT :skip"
 MAX_ROWID = 2**63 - 1
+# picks drawn again when a random photo is of the series of the previous one
+SERIES_TRIES = 5
+# a new photo: fresh and taken since :since; of the sources whose details are
+# read later (local photos: the background indexing) only once they are read
+NEW = "fresh = 1 AND date > :since"
+UNREAD = "(checked = 1 OR source NOT IN ({marks}))"
 
 
 def _format(value: datetime | None) -> str | None:
@@ -277,6 +298,17 @@ def _unshown(selection: Selection) -> str:
     return "+shown = 0" if dated else "shown = 0"
 
 
+def _new_condition(unread: Collection[str]) -> str:
+    """The condition of a new photo (:data:`NEW`, the ``unread`` sources)."""
+    if not unread:
+        return NEW
+    return f"{NEW} AND {UNREAD.format(marks=_marks('unread', unread))}"
+
+
+def _new_parameters(since: datetime, unread: Collection[str]) -> dict[str, object]:
+    return {"since": _format(since), **_named("unread", unread)}
+
+
 def check_sqlite_version(version: tuple[int, int, int] | None = None) -> None:
     """Raise ``RuntimeError`` if the SQLite library is too old for the index."""
     version = version or sqlite3.sqlite_version_info
@@ -306,7 +338,7 @@ def _rows(source: str, photos: Iterable[Photo]) -> Iterator[tuple[object, ...]]:
         yield _row(photo)
 
 
-class PhotoIndex(QueueTable):
+class PhotoIndex(QueueTable, HistoryTable):
     """Photo index stored in the SQLite database at ``path``."""
 
     def __init__(
@@ -332,17 +364,27 @@ class PhotoIndex(QueueTable):
         update was rolled back) and drop what isn't used anymore."""
         details = [f"{name} {kind}" for name, kind in DETAIL_COLUMNS.items()]
         with self._connection:
-            self._add_columns("photos", [*details, DATE_COLUMN])
+            added = self._add_columns("photos", [*details, DATE_COLUMN, FRESH_COLUMN])
             self._add_columns("listing", details)
             self._connection.execute("DROP INDEX IF EXISTS photos_created")
+            if "fresh" in added:  # the photos of the index were scanned
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO scanned (source)"
+                    " SELECT DISTINCT source FROM photos"
+                )
 
-    def _add_columns(self, table: str, definitions: list[str]) -> None:
-        """Add the columns of ``definitions`` that ``table`` lacks."""
+    def _add_columns(self, table: str, definitions: list[str]) -> set[str]:
+        """Add the columns of ``definitions`` that ``table`` lacks; return
+        their names."""
         rows = self._connection.execute(f"PRAGMA table_xinfo({table})")
         columns = {row[1] for row in rows}
+        added = set()
         for definition in definitions:
-            if definition.split()[0] not in columns:
+            name = definition.split()[0]
+            if name not in columns:
                 self._connection.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+                added.add(name)
+        return added
 
     def close(self) -> None:
         self._connection.close()
@@ -396,9 +438,23 @@ class PhotoIndex(QueueTable):
             self._connection.execute("DELETE FROM incoming")
         return self.count_source(source)
 
+    def _scanned(self, source: str) -> bool:
+        """Whether a whole scan of ``source`` ended (its new photos are new)."""
+        row = self._connection.execute(
+            "SELECT 1 FROM scanned WHERE source = ?", (source,)
+        ).fetchone()
+        return row is not None
+
+    def _scan_ended(self, source: str) -> None:
+        """A whole scan of ``source`` ended (inside a write)."""
+        self._connection.execute(
+            "INSERT OR IGNORE INTO scanned (source) VALUES (?)", (source,)
+        )
+
     def _replace_from_incoming(self, source: str) -> None:
         """Make the rows of ``incoming`` (in found order) the photos of
         ``source``; only changes are written."""
+        fresh = int(self._scanned(source))
         for statement in (
             "DELETE FROM photos WHERE source = :source"
             " AND id NOT IN (SELECT id FROM incoming)",
@@ -408,11 +464,12 @@ class PhotoIndex(QueueTable):
             " AND photos.id = incoming.id AND ("
             + CHANGED.format(photos="photos.", new="incoming.")
             + ")",
-            f"INSERT INTO photos (source, id, created, {DETAILS})"
-            f" SELECT :source, id, created, {DETAILS} FROM incoming"
+            f"INSERT INTO photos (source, id, created, {DETAILS}, fresh)"
+            f" SELECT :source, id, created, {DETAILS}, :fresh FROM incoming"
             " WHERE true ORDER BY rowid ON CONFLICT (source, id) DO NOTHING",
         ):
-            self._connection.execute(statement, {"source": source})
+            self._connection.execute(statement, {"source": source, "fresh": fresh})
+        self._scan_ended(source)
 
     # ------------------------------------------------------------------ listing
 
@@ -455,11 +512,24 @@ class PhotoIndex(QueueTable):
         return self.count_source(source)
 
     def add_photos(self, photos: Iterable[Photo]) -> None:
-        """Add new photos (appended) and update the time of known ones."""
+        """Add new photos (appended) and update the time of known ones; a photo
+        added after the first whole scan of its source is new."""
+        scanned: dict[str, bool] = {}
         with self._write():
             self._connection.executemany(
-                UPSERT, ((photo.source, *_row(photo)) for photo in photos)
+                UPSERT,
+                (
+                    (photo.source, *_row(photo), self._fresh(photo.source, scanned))
+                    for photo in photos
+                ),
             )
+
+    def _fresh(self, source: str, scanned: dict[str, bool]) -> int:
+        """The ``fresh`` value of a photo added to ``source`` (``scanned``: the
+        sources looked up so far)."""
+        if source not in scanned:
+            scanned[source] = self._scanned(source)
+        return int(scanned[source])
 
     def remove_photos(self, source: str, ids: Iterable[str]) -> None:
         with self._write():
@@ -515,6 +585,7 @@ class PhotoIndex(QueueTable):
                 )
         with self._write():
             self._connection.execute("DELETE FROM kept")
+            self._scan_ended(source)
 
     def source_state(self, source: str) -> dict[str, str]:
         """Synchronization state stored by ``source``."""
@@ -544,7 +615,7 @@ class PhotoIndex(QueueTable):
         """Remove the photos of all sources except ``sources`` (disabled ones)."""
         marks = ", ".join("?" * len(sources))
         with self._write():
-            for table in ("photos", "source_state", "listing"):
+            for table in ("photos", "source_state", "listing", "scanned"):
                 self._connection.execute(
                     f"DELETE FROM {table} WHERE source NOT IN ({marks})",
                     tuple(sources),
@@ -734,22 +805,103 @@ class PhotoIndex(QueueTable):
         return {"last_date": date, "last_position": position}
 
     def random_photo(
-        self, selection: Selection, exclude: Photo | None = None
+        self,
+        selection: Selection,
+        exclude: Photo | None = None,
+        apart: timedelta | None = None,
     ) -> Photo | None:
         """Return a random photo not shown in this cycle.
 
-        ``exclude`` (default: the last shown photo) is not picked again unless it
-        is the only one. When all photos were shown, any photo can be picked
-        (``mark_shown`` then starts a new cycle).
+        ``exclude`` (default: the photo on the frame, else the last shown one) is
+        not picked again unless it is the only one. When all photos were shown,
+        any photo can be picked (``mark_shown`` then starts a new cycle).
+        ``apart``: a photo taken closer than that to ``exclude`` (its series) is
+        drawn again, up to :data:`SERIES_TRIES` times (then it is kept).
         """
-        excluded = exclude if exclude is not None else self.last_shown()
-        skipped = self._rowid(excluded)
+        excluded = exclude if exclude is not None else self.on_frame()
+        excluded = excluded or self.last_shown()
+        taken = self._taken(excluded) if apart else None
+        return self._apart(selection, self._rowid(excluded), taken, apart)
+
+    def _apart(
+        self,
+        selection: Selection,
+        skipped: int | None,
+        taken: datetime | None,
+        apart: timedelta | None,
+    ) -> Photo | None:
+        """A random photo not taken within ``apart`` of ``taken``, if one is drawn
+        in :data:`SERIES_TRIES` more tries."""
+        photo = self._random_pick(selection, skipped)
+        for _ in range(SERIES_TRIES if taken else 0):
+            if photo is None or not self._near(photo, taken, apart):
+                break
+            photo = self._random_pick(selection, skipped)
+        return photo
+
+    def _random_pick(self, selection: Selection, skipped: int | None) -> Photo | None:
         for unshown_only in (True, False):
             for skip in (skipped, None):
                 row = self._random_row(selection, unshown_only, skip)
                 if row:
                     return _photo(row)
         return None
+
+    def _taken(self, photo: Photo | None) -> datetime | None:
+        """The time ``photo`` was taken (``None``: unknown, not in the index)."""
+        if photo is None:
+            return None
+        row = self._connection.execute(
+            "SELECT taken FROM photos WHERE source = ? AND id = ?",
+            (photo.source, photo.id),
+        ).fetchone()
+        return _parse(row[0]) if row and row[0] else None
+
+    def _near(
+        self, photo: Photo, taken: datetime | None, apart: timedelta | None
+    ) -> bool:
+        """Whether ``photo`` was taken less than ``apart`` from ``taken``."""
+        other = self._taken(photo)
+        if other is None or taken is None or apart is None:
+            return False
+        return abs(other - taken) < apart
+
+    def new_photo(
+        self,
+        selection: Selection,
+        since: datetime,
+        unread: Collection[str] = (),
+        exclude: Photo | None = None,
+    ) -> Photo | None:
+        """The first found new photo of the selection taken after ``since``,
+        except ``exclude``; the photos of the ``unread`` sources only once their
+        details are read (a time taken in the past makes an old photo of them)."""
+        parameters = (
+            self._parameters(selection)
+            | _new_parameters(since, unread)
+            | {"skip": self._rowid(exclude)}
+        )
+        row = self._connection.execute(
+            f"{self._candidates(selection)} SELECT {COLUMNS} FROM candidates"
+            f" WHERE {_new_condition(unread)} AND {SKIP} ORDER BY position LIMIT 1",
+            parameters,
+        ).fetchone()
+        return _photo(row) if row else None
+
+    def is_new(
+        self, photo: Photo, since: datetime, unread: Collection[str] = ()
+    ) -> bool:
+        """Whether ``photo`` is a new photo for :meth:`new_photo`."""
+        parameters = _new_parameters(since, unread) | {
+            "photo_source": photo.source,
+            "photo_id": photo.id,
+        }
+        row = self._connection.execute(
+            f"SELECT 1 FROM photos WHERE source = :photo_source AND id = :photo_id"
+            f" AND {_new_condition(unread)}",
+            parameters,
+        ).fetchone()
+        return row is not None
 
     def _rowid(self, photo: Photo | None) -> int | None:
         """The rowid of ``photo`` (``None``: no photo or not in the index)."""
@@ -819,7 +971,8 @@ class PhotoIndex(QueueTable):
         When no photo of the selection is unshown (``random_photo`` had to pick a
         shown one), a new random cycle starts: the flags of the selection are
         cleared first. ``remember=False``: only flagged, the last shown photo
-        stays (a picture between the photos: the order goes on after it).
+        stays (a picture between the photos, a new photo shown first: the order
+        goes on after it). A new photo isn't new anymore.
         """
         parameters = self._parameters(selection)
         candidates = self._candidates(selection)
@@ -837,7 +990,7 @@ class PhotoIndex(QueueTable):
                     parameters,
                 )
             row = self._connection.execute(
-                "UPDATE photos SET shown = 1 WHERE source = ? AND id = ?"
+                "UPDATE photos SET shown = 1, fresh = 0 WHERE source = ? AND id = ?"
                 " RETURNING created, date, rowid",
                 (photo.source, photo.id),
             ).fetchone()

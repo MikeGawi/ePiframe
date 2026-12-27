@@ -337,6 +337,7 @@ def test_next_update_text_of_frame(make_frame: MakeFrame) -> None:
     ("action", "trigger"),
     [
         ("next_photo", Trigger.NEXT_PHOTO),
+        ("previous_photo", Trigger.PREVIOUS),
         ("redisplay", Trigger.REDISPLAY),
         ("calibrate", Trigger.CALIBRATE),
         ("test_pattern", Trigger.TEST_PATTERN),
@@ -456,7 +457,7 @@ def test_commands_are_made_once(frame: Frame) -> None:
     commands = frame.commands
 
     assert frame.commands is commands
-    assert [command.name for command in commands][:2] == ["next", "longer"]
+    assert [command.name for command in commands][:3] == ["next", "previous", "longer"]
 
 
 def test_overlays_keep_the_display_time(

@@ -397,6 +397,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
     commands = check(response, "/api/get_commands")["commands"]
     assert [command["name"] for command in commands] == [
         "next",
+        "previous",
         "longer",
         "hold",
         "message",
@@ -415,7 +416,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "times",
         "sleep",
     ]
-    assert commands[1] == {
+    assert commands[2] == {
         "name": "longer",
         "description": "Show the current photo # times longer",
         "level": "control",

@@ -26,6 +26,7 @@ Commands:
 /stats # - Show statistics charts (# = day, week, month or year)
 /log # - Show the last lines of the log (# = how many)
 /next - Show the next photo
+/previous - Show the photo shown before (again: one further back)
 /longer # - Show the current photo # times longer
 /hold # - Keep the current photo (# = 2h, 18:00, tomorrow; without: until resumed)
 /resume - Change the photos again after a hold
@@ -65,6 +66,7 @@ def test_menu_has_the_frame_commands_for_the_bot(commands: Commands) -> None:
 
     assert names[len(COMMANDS) :] == [
         "next",
+        "previous",
         "longer",
         "hold",
         "resume",
@@ -219,7 +221,12 @@ def test_current(commands: Commands, frame: FakeFrame) -> None:
     commands.run("/current", chat)
 
     assert chat.sent == [("photo", Path("/frame/photo.bmp"))]
-    assert [button.data for button in chat.buttons] == ["next", "longer 2", "original"]
+    assert [button.data for button in chat.buttons] == [
+        "previous",
+        "next",
+        "longer 2",
+        "original",
+    ]
 
 
 def test_original(commands: Commands, frame: FakeFrame) -> None:
@@ -229,8 +236,14 @@ def test_original(commands: Commands, frame: FakeFrame) -> None:
     commands.run("/original", chat)
 
     assert chat.sent == [("photo", Path("/frame/origphoto.jpg"))]
-    assert [button.data for button in chat.buttons] == ["next", "longer 2", "current"]
+    assert [button.data for button in chat.buttons] == [
+        "previous",
+        "next",
+        "longer 2",
+        "current",
+    ]
     assert [button.text for button in chat.buttons] == [
+        "\N{BLACK LEFT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Previous",
         "\N{BLACK RIGHT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Next",
         "\N{HOURGLASS WITH FLOWING SAND} Longer \N{MULTIPLICATION SIGN}2",
         "\N{FRAME WITH PICTURE} Current",

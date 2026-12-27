@@ -73,6 +73,13 @@ class FakeFrame:
     def next_photo(self) -> None:
         self.calls.append(("next_photo",))
 
+    def previous_photo(self) -> None:
+        self.calls.append(("previous_photo",))
+
+    @property
+    def has_previous(self) -> bool:
+        return True
+
     def redisplay(self) -> None:
         self.calls.append(("redisplay",))
 

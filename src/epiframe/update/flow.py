@@ -23,7 +23,7 @@ from epiframe.plugins.manager import PluginManager
 from epiframe.processing.imagemagick import ImageMagick, ImageMagickError
 from epiframe.sources.drive import DriveSource
 from epiframe.sources.local import LOCAL_SOURCE
-from epiframe.update import UpdateError
+from epiframe.update import UpdateError, order
 from epiframe.update.cadence import Turn, plan_turn, turn_shown
 from epiframe.update.fetch import Fetched, Fetcher, Originals
 from epiframe.update.info import stamp_info
@@ -38,6 +38,7 @@ SKIPS = 20  # photos known as broken that are skipped in one update
 # the photo change waits for its first photos, checking every INDEX_POLL seconds
 INDEX_WAIT = 90
 INDEX_POLL = 5
+NO_PREVIOUS = "No photo shown before to go back to"
 
 log = get_logger("update")
 
@@ -93,6 +94,47 @@ class PhotoUpdate:
         if self.mode is Mode.SHOW:
             self.pipeline.show(self.pipeline.target)
 
+    def previous(self) -> None:
+        """Show the photo shown before the one on the frame (each time one
+        further back); the cycle and the order of the photos don't change."""
+        times = StepTimes()
+        with PhotoIndex(self.config.get("photo_db_file")) as index:
+            found = index.previous(index.on_frame())
+            if found is None:
+                raise UpdateError(NO_PREVIOUS)
+            number, photo = found
+            with times.measure(Step.GETTING):
+                fetched = self._previous_file(index, photo)
+                self._multiplier(fetched)
+                info = stamp_info(
+                    self.config,
+                    self.magick,
+                    index,
+                    fetched.path,
+                    photo=photo,
+                    description=fetched.description,
+                )
+            with times.measure(Step.CONVERSION):
+                self.pipeline.prepare(fetched.path, photo, info)
+            index.set_on_frame(photo)
+            index.went_back(number)
+        times.log()
+        if self.mode is Mode.SHOW:
+            self.pipeline.show(self.pipeline.target)
+
+    def _previous_file(self, index: PhotoIndex, photo: Photo) -> Fetched:
+        log.info(f"The photo shown before:\n{photo}")
+        self.originals.remove()
+        fetched = self.queue.pooled_file(index, photo)
+        if fetched is not None:
+            return fetched
+        try:
+            return self.fetcher.fetch(photo)
+        except Exception as error:
+            raise UpdateError(
+                f"The photo shown before wasn't retrieved: {error}"
+            ) from error
+
     def _sync(self, index: PhotoIndex) -> Selection:
         """Bring the index up to date; return which photos may be shown."""
         log.info("Checking sources...")
@@ -142,6 +184,7 @@ class PhotoUpdate:
         if self.mode is Mode.NO_SKIP:
             return
         index.set_on_frame(taken.photo)
+        index.add_history(taken.photo)
         if not taken.pooled:
             turn_shown(index, turn)
 
@@ -164,7 +207,9 @@ class PhotoUpdate:
 
     def _mark_shown(self, index: PhotoIndex, turn: Turn, photo: Photo) -> None:
         if self.mode is not Mode.NO_SKIP:
-            index.mark_shown(photo, turn.selection, remember=turn.usual)
+            # a new photo shown first doesn't move the order of the others
+            remember = turn.usual and not order.is_new(self.config, index, photo)
+            index.mark_shown(photo, turn.selection, remember=remember)
 
     def _full_scans(self) -> AbstractContextManager[bool]:
         """Whether this update does due full scans: not the service's (its
@@ -227,10 +272,7 @@ class PhotoUpdate:
 
     def _next(self, index: PhotoIndex, turn: Turn, failed: Photo | None) -> Photo:
         # after a failed photo the next one is picked as if it was shown
-        if bool(self.config.getint("randomize")) or not turn.usual:
-            photo = index.random_photo(turn.selection, exclude=failed)
-        else:
-            photo = index.next_photo(turn.selection, after=failed)
+        photo = order.pick(self.config, index, turn, after=failed, exclude=failed)
         if photo is None:  # the photos were counted before; removed meanwhile?
             raise UpdateError("No photos after filtering!")
         return photo

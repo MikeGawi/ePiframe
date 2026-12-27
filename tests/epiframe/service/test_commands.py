@@ -1,12 +1,16 @@
 import logging
+from datetime import datetime
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from epiframe.core import releases, updater
+from epiframe.photos.index import PhotoIndex
+from epiframe.photos.model import Photo
 from epiframe.service.commands import (
     BUSY,
+    NO_PREVIOUS,
     NOT_EPAPER,
     OK,
     UPDATING,
@@ -21,7 +25,7 @@ from epiframe.service.commands import (
     positive,
     update,
 )
-from epiframe.service.frame import Care, Request
+from epiframe.service.frame import Care, Request, Trigger
 from epiframe.web.extensions import Action, Level
 from tests.epiframe.service.conftest import MakeFrame
 
@@ -210,6 +214,32 @@ def test_no_cleaning_during_a_photo_change(make_frame: MakeFrame) -> None:
 
     with frame.changing(), pytest.raises(Refused, match=BUSY):
         found.run("")
+
+
+# -------------------------------------------------------------------- previous
+
+
+def test_previous_photo(make_frame: MakeFrame, triggers: list[Request]) -> None:
+    frame = make_frame()
+    previous = frame.commands.get("previous")
+    assert previous is not None
+    with pytest.raises(Refused, match=NO_PREVIOUS):  # no index yet
+        previous.run("")
+    first, second = (Photo(name, "Local", datetime(2024, 5, 1)) for name in "ab")
+    with PhotoIndex(frame.config.get("photo_db_file")) as index:
+        index.replace_source("Local", [first, second])
+        index.add_history(first)
+        with pytest.raises(Refused, match=NO_PREVIOUS):  # only the photo on it
+            previous.run("")
+        index.add_history(second)
+        index.set_on_frame(second)
+
+    assert previous.run("") == OK
+
+    assert triggers == [Trigger.PREVIOUS]
+    assert previous in frame.commands.buttons()
+    with frame.changing(), pytest.raises(Refused, match=BUSY):
+        previous.run("")
 
 
 # ------------------------------------------------------------------------ hold

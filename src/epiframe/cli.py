@@ -237,6 +237,9 @@ def prepare(
     if instead:
         INSTEAD[instead](FileCommands(pipeline(config, plugins)))
         return
+    if arguments.previous:
+        PhotoUpdate(config, plugins, pipeline(config, plugins), Mode.PREPARE).previous()
+        return
     # run by the service: its background indexing does the full scans
     deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
     PhotoUpdate(
@@ -318,6 +321,12 @@ def _frame_parsers(
         "--again",
         action="store_true",
         help="convert the original photo again instead (e.g. a new one uploaded)",
+    )
+    instead.add_argument(
+        "--previous",
+        action="store_true",
+        help="get and convert the photo shown before instead (each time one "
+        "further back)",
     )
     instead.add_argument(
         "--calibrate",

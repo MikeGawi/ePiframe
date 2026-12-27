@@ -43,6 +43,7 @@ ARGUMENTS = {"longer": "2"}
 NAMES = {"longer": "Show Longer \N{MULTIPLICATION SIGN}2"}
 ICONS = {
     "next": "mdi:skip-next",
+    "previous": "mdi:skip-previous",
     "longer": "mdi:timer-sand",
     "poweroff": "mdi:power",
     "clean": "mdi:broom",

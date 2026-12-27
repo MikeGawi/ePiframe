@@ -79,6 +79,9 @@ class Button:
 NEXT_BUTTON = Button(
     "\N{BLACK RIGHT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Next", "next"
 )
+PREVIOUS_BUTTON = Button(
+    "\N{BLACK LEFT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Previous", "previous"
+)
 LONGER_BUTTON = Button(
     "\N{HOURGLASS WITH FLOWING SAND} Longer \N{MULTIPLICATION SIGN}2", "longer 2"
 )
@@ -86,8 +89,8 @@ ORIGINAL_BUTTON = Button("\N{FRAME WITH PICTURE} Original", "original")
 CURRENT_BUTTON = Button("\N{FRAME WITH PICTURE} Current", "current")
 # the buttons under the photo of /current and of /original
 PHOTO_BUTTONS = {
-    "current": (NEXT_BUTTON, LONGER_BUTTON, ORIGINAL_BUTTON),
-    "original": (NEXT_BUTTON, LONGER_BUTTON, CURRENT_BUTTON),
+    "current": (PREVIOUS_BUTTON, NEXT_BUTTON, LONGER_BUTTON, ORIGINAL_BUTTON),
+    "original": (PREVIOUS_BUTTON, NEXT_BUTTON, LONGER_BUTTON, CURRENT_BUTTON),
 }
 
 

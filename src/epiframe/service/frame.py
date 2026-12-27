@@ -30,6 +30,7 @@ from epiframe.core.rhythm import AtTimes, ByInterval, Rhythm, local, parse_times
 from epiframe.core.schedule import DELIMITER, WeeklySchedule
 from epiframe.display.hdmi import HdmiPower
 from epiframe.display.options import DisplayType
+from epiframe.photos.index import PhotoIndex
 from epiframe.plugins.manager import PluginManager
 from epiframe.service.commands import (
     Command,
@@ -57,6 +58,7 @@ class Trigger(Enum):
     """A photo change asked for from outside the schedule (WebUI, bot, API)."""
 
     NEXT_PHOTO = ("prepare",)
+    PREVIOUS = ("prepare", "--previous")  # the photo shown before, again
     REDISPLAY = ("prepare", "--again")  # the downloaded photo again
     CALIBRATE = ("prepare", "--calibrate")  # the safe area pattern instead of the photo
     TEST_PATTERN = ("prepare", "--pattern")  # the test pattern of the display
@@ -440,6 +442,19 @@ class Frame:
 
     def next_photo(self) -> None:
         self._trigger(Trigger.NEXT_PHOTO)
+
+    def previous_photo(self) -> None:
+        """Show the photo shown before (each time one further back)."""
+        self._trigger(Trigger.PREVIOUS)
+
+    @property
+    def has_previous(self) -> bool:
+        """Whether a photo shown before can be shown again."""
+        path = Path(self.config.get("photo_db_file"))
+        if not path.is_file():
+            return False
+        with PhotoIndex(path) as index:
+            return index.previous(index.on_frame()) is not None
 
     def redisplay(self) -> None:
         """Convert and show the downloaded photo again (e.g. a new one uploaded)."""

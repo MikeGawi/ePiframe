@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -365,3 +365,30 @@ def test_the_order_goes_on_after_a_cadence_picture(make_prefetch: MakePrefetch) 
     prefetch.run()
 
     assert queued(prefetch) == ["c.jpg"]
+
+
+@pytest.mark.usefixtures("album")
+def test_new_photos_are_queued_first(make_prefetch: MakePrefetch) -> None:
+    prefetch = make_prefetch(prefetch_photos="3")
+    new = Photo("new.jpg", ALBUM, datetime.now() - timedelta(days=1))
+    with index_of(prefetch) as index:
+        index.replace_source(ALBUM, [*ALBUM_PHOTOS, new])  # found after the scan
+        shown_on_frame(index, ALBUM_PHOTOS[1])
+
+    prefetch.run()
+
+    # the order goes on from the last usual photo, not from the new one
+    assert queued(prefetch) == ["new.jpg", "c.jpg", "d.jpg"]
+
+
+@pytest.mark.usefixtures("album")
+def test_new_photos_first_off(make_prefetch: MakePrefetch) -> None:
+    prefetch = make_prefetch(prefetch_photos="2", new_photos_first="0")
+    new = Photo("new.jpg", ALBUM, datetime.now() - timedelta(days=1))
+    with index_of(prefetch) as index:
+        index.replace_source(ALBUM, [*ALBUM_PHOTOS, new])
+        shown_on_frame(index, ALBUM_PHOTOS[5])
+
+    prefetch.run()
+
+    assert queued(prefetch) == ["g.jpg", "new.jpg"]

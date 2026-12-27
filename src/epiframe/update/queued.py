@@ -121,6 +121,15 @@ class QueuedPhotos:
             return Taken(entry.photo, fetched, rotated, pooled=True)
         return None
 
+    def pooled_file(self, index: PhotoIndex, photo: Photo) -> Fetched | None:
+        """The pooled file of ``photo`` (this version of it), if there is one;
+        the pool keeps its order (going back to a photo shown before)."""
+        for entry in index.pooled():
+            if entry.photo == photo and entry.path and Path(entry.path).is_file():
+                log.info("The photo is in the pool")
+                return Fetched(self.originals.copy(Path(entry.path)), entry.description)
+        return None
+
     @staticmethod
     def forget(index: PhotoIndex, entry: Entry) -> None:
         """Drop ``entry`` and its file (it can't be shown)."""
