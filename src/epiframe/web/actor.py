@@ -19,3 +19,12 @@ def who() -> str:
     # API key (the request loader) is loaded for each request instead
     how = "WebUI user" if session.get("_user_id") else "API key of"
     return f"{how} {user.username!r} ({address()})"
+
+
+def current_name() -> str:
+    """The name of the user of the request (empty without login), e.g. for the
+    caption of an uploaded photo."""
+    user = flask_login.current_user
+    if current_app.config.get("LOGIN_DISABLED") or not user.is_authenticated:
+        return ""
+    return str(user.username)

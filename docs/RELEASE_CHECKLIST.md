@@ -165,6 +165,10 @@ HDMI:
       changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
       the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
       `prefetch_photos=0` empties `cache/`
+- [ ] Uploaded photos on the frame: a Telegram album of 3 with the caption `5m keep Test` (the first at once, the others
+      after 5 minutes each, one answer; *Uploads* folder in the local folder, the photo not shown again at once with
+      `new_photos_first`); `/queue`, `/next`, `/queue clear`; several files with a time on the WebUI *Home*; the API
+      with `time`; a restart of the service with photos waiting goes on with them; `/current` has the caption
 - [ ] Immich and Nextcloud on the frame (Pi Zero): both installed from *Plugins → Install*; the first listing in the
       background (`epiframe index`), a photo of each shown; a new photo in Immich / Nextcloud comes at the next change
       (Nextcloud: listed again in the background); a HEIC photo comes as the preview; with the server stopped the frame
@@ -178,7 +182,9 @@ HDMI:
       of a vertical frame
 - [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
       (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
-      photos stand one above the other; the info stamp shows both; *Original* in the WebUI shows the pair
+      photos stand one above the other; each photo has its own info stamp (in its half, clear
+      of the weather stamp); *Original* in the WebUI shows the pair;
+      `pair_gap` black and none
 - [ ] Photo order: a few photos copied into a new folder of the local photos (taken this month) are shown next, after the
       queued ones, then the order goes on where it was; an old folder copied in is not; with `randomize=1` a burst of
       shots (seconds apart) doesn't come one after another; *Previous Photo* (WebUI, `/previous`, Home Assistant) goes

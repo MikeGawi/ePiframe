@@ -229,7 +229,9 @@ def test_overlays(make_commands: MakeCommands, magick: MagicMock) -> None:
 
 
 def test_overlays_with_the_photo_info(make_commands: MakeCommands) -> None:
-    commands = make_commands(show_photo_info="1", info_font_color="black")
+    commands = make_commands(
+        show_photo_info="1", info_caption="1", info_font_color="black"
+    )
     Image.new("RGB", (400, 200), "white").save(commands.pipeline.clean, format="BMP")
     commands.pipeline.keep_info(PhotoInfo(caption="Grandma"))
 

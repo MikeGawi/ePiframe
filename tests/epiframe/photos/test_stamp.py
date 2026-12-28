@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from epiframe import fonts
 from epiframe.photos.stamp import (
     CORNER_CHECK_ENTRIES,
     TILE_KEY,
@@ -17,7 +18,9 @@ from epiframe.photos.stamp import (
 from epiframe.processing.orientation import Position, SafeMargins
 from epiframe.tiles.model import Tile, TileSize
 from epiframe.tiles.theme import LIGHT
-from epiframe.weather.stamp import FontColor, StampSettings
+from epiframe.weather.openweather import Weather
+from epiframe.weather.stamp import ICONS, MARGIN, SPACE, FontColor, StampSettings
+from epiframe.weather.stamp import draw_stamp as draw_weather
 
 LINES = ["A day by the river", "14 July 2024 · Paris, France"]
 DEFAULTS = {
@@ -118,6 +121,42 @@ def test_stamp_in_its_corner(tmp_path: Path, corner: Position) -> None:
     top = (0, 0, 400, 100)
     assert (dark(image, left) > dark(image, (200, 0, 400, 200))) is not corner.right
     assert (dark(image, top) > dark(image, (0, 100, 400, 200))) is not corner.bottom
+
+
+def lowest_dark_row(image: Image.Image, columns: tuple[int, int]) -> int:
+    gray = image.convert("L")
+    return max(
+        y
+        for y in range(gray.height)
+        if any(gray.getpixel((x, y)) < 128 for x in range(*columns))  # type: ignore[operator]
+    )
+
+
+@pytest.mark.parametrize("margins", [SafeMargins(), SafeMargins(bottom=40)])
+def test_last_line_on_the_baseline_of_the_weather(
+    tmp_path: Path, margins: SafeMargins
+) -> None:
+    corner = Position.BOTTOM_LEFT
+    settings = StampSettings(20, FontColor.BLACK, corner, margins=margins)
+    weather = tmp_path / "weather.bmp"
+    Image.new("RGB", (400, 200), "white").save(weather)
+    draw_weather(weather, Weather(2, "01d"), "metric", settings)
+    icon = fonts.icon_font(20).getlength(ICONS["01d"])
+
+    info = stamped(tmp_path, ["Party", "2°C"], settings)
+
+    text = round(MARGIN + icon + SPACE)
+    with Image.open(weather) as drawn:
+        expected = lowest_dark_row(drawn, (text, 200))
+    assert lowest_dark_row(info, (0, 200)) == expected
+
+
+def test_big_descenders_lift_the_last_line(tmp_path: Path) -> None:
+    settings = StampSettings(32, FontColor.BLACK, Position.BOTTOM_RIGHT)
+
+    image = stamped(tmp_path, ["Bydgoszcz"], settings)
+
+    assert 195 <= lowest_dark_row(image, (0, 400)) < 200
 
 
 def test_long_line_is_shortened(tmp_path: Path) -> None:

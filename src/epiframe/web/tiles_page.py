@@ -20,6 +20,7 @@ from flask import Flask, flash, redirect, render_template, request, url_for
 from epiframe.config.changes import UnsavedSettings
 from epiframe.config.property import ConfigError, ValueSource
 from epiframe.core.audit import audit
+from epiframe.photos import stamp as info_stamp
 from epiframe.photos.info import PhotoInfo, info_file
 from epiframe.photos.stamp import TILE_KEY as INFO_KEY
 from epiframe.service.frame import Frame
@@ -236,7 +237,8 @@ def _posted(frame: Frame, sources: list[TileSource], saved: Arrangement) -> Any:
 
 def _info_lines(frame: Frame) -> list[str]:
     """The lines of the photo info tile: of the shown photo, else a sample."""
-    info = PhotoInfo.read(info_file(frame.path(PHOTO))) or SAMPLE_INFO
+    stored = PhotoInfo.read(info_file(frame.path(PHOTO)))
+    info = info_stamp.shown_info(frame.config, stored) or SAMPLE_INFO
     return info.tile_lines(frame.config.get("language"))
 
 

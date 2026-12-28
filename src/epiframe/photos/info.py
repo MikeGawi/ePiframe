@@ -1,14 +1,17 @@
-"""The information of the shown photo: when it was taken, where, its caption.
+"""The information of the shown photo: when it was taken, where, its caption,
+its source.
 
 Made at the photo change (the place may need the network) and kept as a JSON
 file next to the converted photo (:func:`info_file`): the overlays put on the
-photo again between the photo changes draw it from there, without the network.
+photo again between the photo changes draw it from there, without the network,
+and the bot sends it as the caption of the photo (:meth:`PhotoInfo.bot_caption`).
+The stamp shows only what its settings choose (:meth:`PhotoInfo.shown`).
 """
 
 import json
 import re
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -17,6 +20,7 @@ from epiframe.tiles.names import LANGUAGES
 INFO_PREFIX = "info_"
 SEPARATOR = " · "
 PAIR_SEPARATOR = " | "  # between the texts of the two photos of a pair
+MISSING = "\N{EN DASH}"  # the text of the photo of a pair that has none
 MAX_CAPTION = 120  # characters; the stamp shortens it to its width too
 ELLIPSIS = "…"
 # comments that programs and cameras write into the image files
@@ -30,25 +34,56 @@ CAMERAS = re.compile(r"(\w+ )?(digital (still )?camera|dsc)", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class PhotoInfo:
-    """What the photo info stamp shows (empty values: not shown); ``second``:
-    the info of the second photo of a pair (each line shows both, the same text
-    once)."""
+    """What the photo info stamp shows (empty values: not shown); ``source``:
+    where the photo comes from (only in the caption of the bot); ``second``: the
+    info of the second photo of a pair, empty when it has none (the corner stamp
+    goes on each photo, a line of the tile and of the bot shows both: the first
+    one, then the second one, a dash for one without it, the same text once)."""
 
     taken: datetime | None = None
     place: str = ""
     caption: str = ""
     second: "PhotoInfo | None" = None
+    source: str = ""
 
     def __bool__(self) -> bool:
         return bool(self.taken or self.place or self.caption or self.second)
 
+    def shown(self, *, date: bool, place: bool, caption: bool) -> "PhotoInfo":
+        """Only the parts the stamp shows (no source)."""
+        return PhotoInfo(
+            self.taken if date else None,
+            self.place if place else "",
+            self.caption if caption else "",
+            self.second.shown(date=date, place=place, caption=caption)
+            if self.second is not None
+            else None,
+        )
+
+    def halves(self) -> tuple["PhotoInfo", "PhotoInfo"]:
+        """The info of each photo of a pair (the second one empty when this is
+        no pair)."""
+        return replace(self, second=None), self.second or PhotoInfo()
+
+    def bot_caption(self, language: str) -> str:
+        """The caption of the photo sent by the bot: the caption, the date and the
+        place, the source (each line: one of a pair or both)."""
+        lines = (
+            self._both(lambda info: info.caption),
+            self._both(lambda info: info.when_where(language)),
+            self._both(lambda info: info.source),
+        )
+        return "\n".join(text for text in lines if text)
+
     def _both(self, text: Callable[["PhotoInfo"], str]) -> str:
         """``text`` of this photo and of the second one of a pair."""
         first = text(self)
-        other = text(self.second) if self.second is not None else ""
-        if not other or other == first:
+        if self.second is None:
             return first
-        return f"{first}{PAIR_SEPARATOR}{other}" if first else other
+        other = text(self.second)
+        if other == first:
+            return first
+        return f"{first or MISSING}{PAIR_SEPARATOR}{other or MISSING}"
 
     def date(self, language: str) -> str:
         """The date taken in ``language``, e.g. ``15 December 2024``."""
@@ -93,7 +128,7 @@ class PhotoInfo:
     def _data(self) -> dict[str, object]:
         data = asdict(self)
         data["taken"] = self.taken.isoformat() if self.taken else None
-        data["second"] = self.second._data() if self.second else None
+        data["second"] = self.second._data() if self.second is not None else None
         return data
 
     @classmethod
@@ -109,10 +144,15 @@ class PhotoInfo:
         taken, second = data.get("taken"), data.get("second")
         return cls(
             datetime.fromisoformat(str(taken)) if taken else None,
-            str(data.get("place") or ""),
-            str(data.get("caption") or ""),
+            _text(data, "place"),
+            _text(data, "caption"),
             cls._from(second) if isinstance(second, dict) else None,
+            _text(data, "source"),
         )
+
+
+def _text(data: dict[str, object], name: str) -> str:
+    return str(data.get(name) or "")
 
 
 def info_file(target: Path) -> Path:

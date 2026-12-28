@@ -14,6 +14,7 @@ The photo is shown through the :class:`~epiframe.display.controller.DisplayContr
 """
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 from epiframe.config.property import ValueSource
@@ -36,9 +37,10 @@ from epiframe.tiles.area import photo_margins, rest_color
 from epiframe.tiles.compose import FrameTiles
 from epiframe.tiles.sources import tile_sources
 from epiframe.update import UpdateError
+from epiframe.update.pair_layout import clear_of_weather, pair_shape, stamp_margins
 from epiframe.weather.current import current_weather
 from epiframe.weather.openweather import Weather
-from epiframe.weather.stamp import StampSettings, draw_stamp
+from epiframe.weather.stamp import MARGIN, StampSettings, draw_stamp, stamp_width
 from epiframe.weather.tile import is_tile
 
 WORK_PREFIX = "pre_"  # the copy of the original edited by the plugins
@@ -99,10 +101,11 @@ class Pipeline:
     # -------------------------------------------------------------- the update
 
     def prepare(
-        self, original: Path, photo: Photo, info: PhotoInfo | None = None
+        self, original: Path, photo: Photo | None, info: PhotoInfo | None = None
     ) -> None:
-        """Make :attr:`target` from the fetched ``original`` photo with its
-        ``info`` (kept for the overlays put on again)."""
+        """Make :attr:`target` from the fetched ``original`` photo (``None``: an
+        upload, not of the library) with its ``info`` (kept for the overlays put
+        on again)."""
         self.keep_info(info)
         if bool(self.config.getint("convert")):
             self.convert(original, self.target, photo, info=info)
@@ -154,12 +157,13 @@ class Pipeline:
         try:
             self._plugins("postprocess_photo", new, photo)
             weather = self._weather()
-            lines = self._info_lines(info)
-            self._tiles(new, photo, weather, lines)
-            if weather is not None and not is_tile(self.config):
-                self._stamp(new, weather)
-            if lines and not info_stamp.is_tile(self.config):
-                self._info_stamp(new, lines)
+            shown = info_stamp.shown_info(self.config, info)
+            self._tiles(new, photo, weather, self._tile_lines(shown))
+            weather_stamp = None if is_tile(self.config) else weather
+            if weather_stamp is not None:
+                self._stamp(new, weather_stamp)
+            if shown and not info_stamp.is_tile(self.config):
+                self._info_stamp(new, shown, weather_stamp)
             new.replace(target)
         finally:
             new.unlink(missing_ok=True)
@@ -287,21 +291,48 @@ class Pipeline:
             return
         log.info("Success!")
 
-    def _info_lines(self, info: PhotoInfo | None) -> list[str]:
-        """The lines of the photo info stamp or tile (none: it is off)."""
-        if info is None or not info_stamp.is_on(self.config):
-            return []
-        language = self.config.get("language")
-        if info_stamp.is_tile(self.config):
-            return info.tile_lines(language)
-        return info.stamp_lines(language)
+    def _pair_margins(
+        self, settings: StampSettings, weather: Weather | None
+    ) -> tuple[SafeMargins, SafeMargins]:
+        """The margins of the photo info stamp of each photo of a pair."""
+        converted = self.convert_settings()
+        halves = stamp_margins(converted, settings.margins)
+        if weather is None:
+            return halves
+        own = StampSettings.from_config(self.config)
+        width = stamp_width(weather, self.config.get("units"), own.font_size)
+        return clear_of_weather(
+            halves,
+            stacked=pair_shape(converted).stacked,
+            corners=(own.position, settings.position),
+            room=width + 2 * MARGIN,
+        )
 
-    def _info_stamp(self, target: Path, lines: list[str]) -> None:
+    def _tile_lines(self, shown: PhotoInfo | None) -> list[str]:
+        """The lines of the photo info tile (none: it is off or no tile)."""
+        if shown is None or not info_stamp.is_tile(self.config):
+            return []
+        return shown.tile_lines(self.config.get("language"))
+
+    def _info_stamp(
+        self, target: Path, shown: PhotoInfo, weather: Weather | None
+    ) -> None:
+        """The photo info stamp in its corner; of a pair: on each photo, clear of
+        the ``weather`` stamp."""
         log.info("Putting photo info stamp...")
+        settings = info_stamp.stamp_settings(self.config)
+        language = self.config.get("language")
         try:
-            info_stamp.draw_stamp(
-                str(target), lines, info_stamp.stamp_settings(self.config)
-            )
+            parts = [(shown, settings.margins)]
+            if shown.second is not None:
+                margins = self._pair_margins(settings, weather)
+                parts = list(zip(shown.halves(), margins, strict=True))
+            for part, edges in parts:
+                info_stamp.draw_stamp(
+                    str(target),
+                    part.stamp_lines(language),
+                    replace(settings, margins=edges),
+                )
         except Exception as error:
             log.error(f"Fail! {error}")
             return

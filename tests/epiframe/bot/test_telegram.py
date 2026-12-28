@@ -15,6 +15,7 @@ from epiframe.bot import telegram
 from epiframe.bot.commands import COMMANDS, Button, help_text
 from epiframe.bot.telegram import (
     API_URL,
+    CAPTION_LIMIT,
     CONNECTION_TIMEOUT,
     HIDDEN,
     POLL_TIMEOUT,
@@ -27,6 +28,7 @@ from epiframe.bot.telegram import (
     hide_token,
     keyboard,
 )
+from epiframe.uploads.queue import Options
 from tests.epiframe.bot.conftest import FakeFrame, message
 
 TOKEN = "123456:SECRET-token"  # noqa: S105 (fake)
@@ -199,6 +201,16 @@ def test_chat_send_photo(api: MagicMock, tmp_path: Path) -> None:
 
     api.send_chat_action.assert_called_once_with(5, "upload_photo")
     assert sent == [b"BM"]
+    assert api.send_photo.call_args.kwargs["caption"] is None
+
+
+def test_chat_send_photo_with_a_caption(api: MagicMock, tmp_path: Path) -> None:
+    photo = tmp_path / "photo.bmp"
+    photo.write_bytes(b"BM")
+
+    TelegramChat(api, 5).send_photo(photo, caption="x" * 2000)
+
+    assert api.send_photo.call_args.kwargs["caption"] == "x" * CAPTION_LIMIT
 
 
 # ------------------------------------------------------------------ bot
@@ -318,6 +330,10 @@ def test_handle_unsupported_content(api: MagicMock, bot: TelegramBot) -> None:
     )
 
 
+def uploads(frame: FakeFrame) -> list[tuple[Any, ...]]:
+    return [call[1:] for call in frame.calls if call[0] == "upload"]
+
+
 def test_handle_photo(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> None:
     api.get_file.return_value.file_path = "photos/file_1.jpg"
     api.download_file.return_value = b"JPEG"
@@ -326,11 +342,76 @@ def test_handle_photo(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> Non
 
     api.get_file.assert_called_once_with("big")
     api.download_file.assert_called_once_with("photos/file_1.jpg")
-    assert Path(f"{frame.download}.jpg").read_bytes() == b"JPEG"
-    assert frame.calls[-1] == ("redisplay",)
+    assert uploads(frame) == [(b"JPEG", "jpg", Options(), "", "")]
     api.send_message.assert_called_once_with(
         1, "Sending photo to display", parse_mode=""
     )
+
+
+def test_handle_photos_one_after_another(
+    frame: FakeFrame, api: MagicMock, bot: TelegramBot
+) -> None:
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
+    sender = {"id": 1, "type": "private", "first_name": "Bob"}
+
+    bot.handle([message(photo=photo_sizes("big"), chat=sender)])
+    bot.handle([message(photo=photo_sizes("big"), chat=sender)])
+
+    assert [upload[3] for upload in uploads(frame)] == ["Bob", "Bob"]
+    assert api.send_message.call_args_list[-1] == call(
+        1, "In the queue: number 2 (/next shows the next one now)", parse_mode=""
+    )
+
+
+def test_handle_photo_with_a_caption(
+    frame: FakeFrame, api: MagicMock, bot: TelegramBot
+) -> None:
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
+
+    bot.handle([message(photo=photo_sizes("big"), caption="2h keep At the beach")])
+
+    assert uploads(frame)[0][2] == Options("2h", True, "At the beach")
+
+
+def test_album_with_one_caption(
+    frame: FakeFrame, api: MagicMock, bot: TelegramBot
+) -> None:
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
+    album: dict[str, Any] = {"photo": photo_sizes("big"), "media_group_id": "a1"}
+
+    bot.handle(
+        [
+            message(**album),
+            message(**album, caption="18:00 Wedding"),
+            message(**album),
+        ]
+    )
+
+    wedding = Options("18:00", False, "Wedding")
+    assert [upload[2] for upload in uploads(frame)] == [Options(), wedding, wedding]
+    # the caption came later: the photo that waits already gets it too
+    assert [upload.options for upload in frame.uploads.waiting()] == [wedding] * 3
+    api.send_message.assert_called_once()  # one answer for the album
+
+
+def test_albums_remembered(
+    frame: FakeFrame,
+    api: MagicMock,
+    bot: TelegramBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(telegram, "ALBUMS", 1)
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
+
+    for group in ("a1", "a2", "a1"):
+        bot.handle([message(photo=photo_sizes("big"), media_group_id=group)])
+
+    assert list(bot.albums) == ["a1"]  # the oldest one forgotten: answered again
+    assert api.send_message.call_count == 3
 
 
 @pytest.mark.parametrize(
@@ -368,20 +449,17 @@ def test_handle_document(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> 
     bot.handle([message(document=document(mime_type="image/png"))])
 
     api.get_file.assert_called_once_with("doc")
-    assert Path(f"{frame.download}.png").read_bytes() == b"PNG"
-    assert frame.calls[-1] == ("redisplay",)
+    assert uploads(frame) == [(b"PNG", "png", Options(), "", "")]
 
 
 def test_handle_photo_busy(frame: FakeFrame, api: MagicMock, bot: TelegramBot) -> None:
-    frame.busy = True
+    frame.busy = True  # the queue takes it: it waits for the change that runs
+    api.get_file.return_value.file_path = "photos/file_1.jpg"
+    api.download_file.return_value = b"JPEG"
 
     bot.handle([message(photo=photo_sizes("big"))])
 
-    api.get_file.assert_not_called()
-    assert ("redisplay",) not in frame.calls
-    api.send_message.assert_called_once_with(
-        1, "Frame update already in progress\nTry again later", parse_mode=""
-    )
+    assert len(uploads(frame)) == 1
 
 
 def test_handle_photo_without_path(
@@ -392,7 +470,7 @@ def test_handle_photo_without_path(
     bot.handle([message(photo=photo_sizes("big"))])
 
     api.download_file.assert_not_called()
-    assert ("redisplay",) not in frame.calls
+    assert uploads(frame) == []
     api.send_message.assert_called_once_with(1, "Error", parse_mode="")
 
 
@@ -406,7 +484,7 @@ def test_handle_photo_download_error(
 
     bot.handle([message(photo=photo_sizes("big"))])
 
-    assert ("redisplay",) not in frame.calls
+    assert uploads(frame) == []
     api.send_message.assert_called_once_with(1, "Error", parse_mode="")
     assert f"Telegram bot error: url /file/bot{HIDDEN}/" in caplog.text
     assert TOKEN not in caplog.text

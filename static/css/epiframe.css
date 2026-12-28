@@ -209,17 +209,19 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .photo .no-photo { width: 200px; height: 120px; }
 
 .drop-zone { width: 15rem; }
+/* the buttons next to the drop zone stay level with it when the options open */
+.home-actions { min-height: 8rem; }
 .drop-zone-wide { width: auto; max-width: 32rem; }
-.drop-zone label {
+.drop-zone > label {
 	position: relative;
 	min-height: 8rem;
 	border: 2px dashed var(--bs-border-color);
 	background: var(--bs-tertiary-bg);
 	cursor: pointer;
 }
-.drop-zone label:hover,
-.drop-zone label:focus-within,
-.drop-zone.dragging label {
+.drop-zone > label:hover,
+.drop-zone > label:focus-within,
+.drop-zone.dragging > label {
 	border-color: var(--bs-primary);
 	color: var(--bs-primary);
 }

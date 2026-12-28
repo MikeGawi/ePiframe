@@ -1,7 +1,7 @@
 import os
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -27,6 +27,7 @@ from epiframe.update.fetch import Fetched
 from epiframe.update.flow import ATTEMPTS, INDEX_POLL, INDEX_WAIT, Mode, PhotoUpdate
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.sources import NO_SOURCES, index_lock_file
+from epiframe.uploads.queue import KEPT_FOLDER, Options
 from tests.epiframe.update.conftest import add_photo, fake_convert, make_plugin
 from tests.helpers.fake_drive import FakeDrive, photo
 
@@ -361,7 +362,9 @@ def test_photo_info_of_the_drive_photo(
 
     update.run()
 
-    assert update.pipeline.stored_info() == PhotoInfo(taken, caption="Beach")
+    assert update.pipeline.stored_info() == PhotoInfo(
+        taken, caption="Beach", source="Google Drive"
+    )
 
 
 # ------------------------------------------------------- background indexing
@@ -668,3 +671,212 @@ def test_previous_photo_not_retrieved(
 
     with pytest.raises(UpdateError, match="The photo shown before wasn't retrieved"):
         make_update(sorting="asc").previous()
+
+
+# ------------------------------------------------------------------- uploads
+
+NOW = datetime(2026, 12, 26, 10, 0).astimezone()
+
+
+def uploading(update: PhotoUpdate) -> PhotoUpdate:
+    update.now = lambda: NOW
+    return update
+
+
+@pytest.mark.usefixtures("photos")
+def test_upload_before_the_photos_of_the_library(
+    make_update: MakeUpdate, display: MagicMock, tmp_path: Path
+) -> None:
+    update = uploading(make_update(show_photo_info="1", info_caption="1"))
+    update.uploads.add(b"JPEG", "jpg", Options("2h", caption="Party"), "Bob")
+
+    update.run()
+
+    upload = update.uploads.shown()
+    assert upload is not None
+    assert upload.until == (NOW + timedelta(hours=2)).timestamp()
+    assert Path("origphoto.jpg").read_bytes() == b"JPEG"
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        assert index.last_shown() is None  # the order of the library stays
+    info = update.pipeline.stored_info()
+    assert (info.caption, info.source) == ("Party", "Uploaded by Bob")
+    display.show.assert_called_once_with(Path("photo.bmp"))
+
+
+@pytest.mark.usefixtures("photos")
+def test_library_after_the_uploads(make_update: MakeUpdate, tmp_path: Path) -> None:
+    update = uploading(make_update(sorting="asc"))
+    update.uploads.add(b"JPEG", "jpg", Options())
+    update.run()
+
+    update.run()
+
+    assert update.uploads.shown() is None
+    assert list(update.uploads.folder.glob("upload-*")) == []
+    assert shown(tmp_path) == ["a.jpg"]
+    assert update.pipeline.stored_info().source == "Local folder"
+
+
+@pytest.mark.usefixtures("photos")
+def test_upload_without_sender(make_update: MakeUpdate) -> None:
+    update = uploading(make_update(Mode.PREPARE))
+    update.uploads.add(b"JPEG", "jpg", Options())
+
+    update.run()
+
+    assert update.pipeline.stored_info().source == "Uploaded"
+
+
+@pytest.mark.usefixtures("photos")
+def test_upload_that_cant_be_converted(
+    make_update: MakeUpdate,
+    magick: MagicMock,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    update = uploading(make_update(sorting="asc"))
+    update.uploads.add(b"broken", "jpg", Options())
+    failures = iter([ImageMagickError("broken")])
+
+    def convert(source: str, target: str, *arguments: object) -> None:
+        error = next(failures, None)
+        if error:
+            raise error
+        fake_convert(source, target)
+
+    magick.convert.side_effect = convert
+
+    update.run()
+
+    assert any("The uploaded photo can't be shown" in m for m in caplog.messages)
+    assert update.uploads.shown() is None
+    assert shown(tmp_path) == ["a.jpg"]  # a photo of the library instead
+
+
+@pytest.mark.usefixtures("photos")
+def test_upload_without_its_file(
+    make_update: MakeUpdate, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    update = uploading(make_update(sorting="asc"))
+    update.uploads.add(b"JPEG", "jpg", Options())
+    for path in update.uploads.folder.glob("upload-*"):
+        path.unlink()
+
+    update.run()
+
+    assert any("No file of the upload" in message for message in caplog.messages)
+    assert shown(tmp_path) == ["a.jpg"]
+
+
+@pytest.mark.usefixtures("photos")
+def test_test_mode_leaves_the_uploads(make_update: MakeUpdate) -> None:
+    update = make_update(Mode.NO_SKIP)
+    update.uploads.add(b"JPEG", "jpg", Options())
+
+    update.run()
+
+    assert len(update.uploads.waiting()) == 1
+
+
+@pytest.mark.usefixtures("photos")
+def test_kept_upload_is_a_photo_of_the_library(
+    make_update: MakeUpdate, tmp_path: Path
+) -> None:
+    update = uploading(make_update(new_photos_first="1"))
+    update.run()  # the library is indexed
+    update.uploads.add(b"JPEG", "jpg", Options(keep=True))
+
+    update.run()
+
+    (kept,) = (tmp_path / "photos" / KEPT_FOLDER).iterdir()
+    assert kept.name.startswith("20261226-100000-")
+    assert kept.read_bytes() == b"JPEG"
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        photo = Photo(os.path.join("photos", KEPT_FOLDER, kept.name), "Local", NOW)
+        assert index.is_shown(photo)  # not shown again as a new photo
+        assert index.on_frame() == photo
+
+
+@pytest.mark.usefixtures("photos")
+def test_kept_without_subfolders(make_update: MakeUpdate, tmp_path: Path) -> None:
+    update = uploading(make_update(local_subfolders="0"))
+    update.uploads.add(b"JPEG", "png", Options(keep=True))
+
+    update.run()
+
+    assert [path.suffix for path in (tmp_path / "photos").glob("2026*")] == [".png"]
+
+
+def test_not_kept_without_the_local_source(
+    make_update: MakeUpdate, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    update = uploading(make_update(use_local="0"))
+    update.sources.sync = lambda index, **_: None  # type: ignore[method-assign]
+    update.uploads.add(b"JPEG", "jpg", Options(keep=True))
+
+    update.run()
+
+    assert "The uploaded photo isn't kept: the local source is off" in caplog.messages
+    assert not (tmp_path / "photos" / KEPT_FOLDER).exists()
+
+
+@pytest.mark.usefixtures("photos")
+def test_not_kept_in_a_read_only_folder(
+    make_update: MakeUpdate, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    update = uploading(make_update())
+    (tmp_path / "photos" / KEPT_FOLDER).write_text("a file, not a folder")
+    update.uploads.add(b"JPEG", "jpg", Options(keep=True))
+
+    update.run()
+
+    assert any("isn't kept in the local folder" in m for m in caplog.messages)
+    assert update.uploads.shown() is not None  # shown anyway
+
+
+@pytest.mark.usefixtures("photos")
+def test_kept_while_the_sources_fail(
+    make_update: MakeUpdate, caplog: pytest.LogCaptureFixture
+) -> None:
+    update = uploading(make_update())
+
+    def fail(index: PhotoIndex, **_: object) -> None:
+        raise UpdateError("The local folder is missing")
+
+    update.sources.sync = fail  # type: ignore[method-assign]
+    update.uploads.add(b"JPEG", "jpg", Options(keep=True))
+
+    update.run()
+
+    assert "The sources couldn't be checked: The local folder is missing" in (
+        caplog.messages
+    )
+    assert update.uploads.shown() is not None
+
+
+@pytest.mark.usefixtures("photos")
+def test_previous_photo_after_an_upload(make_update: MakeUpdate) -> None:
+    update = uploading(make_update(Mode.PREPARE, sorting="asc"))
+    update.run()
+    update.run()
+    update.uploads.add(b"JPEG", "jpg", Options())
+    update.run()
+
+    update.previous()
+
+    assert update.uploads.shown() is None
+
+
+def test_source_names_of_the_plugins(
+    make_update: MakeUpdate, plugins: MagicMock
+) -> None:
+    clock = make_plugin("Immich")
+    clock.source = "plugin_immich_ePiframe"
+    plugins.sources.return_value = [clock]
+    update = make_update()
+
+    assert (
+        update._source_name(Photo("1", "plugin_immich_ePiframe", CREATED)) == "Immich"
+    )
+    assert update._source_name(Photo("1", DRIVE_SOURCE, CREATED)) == "Google Drive"
+    assert update._source_name(Photo("1", "plugin_gone", CREATED)) == "plugin_gone"

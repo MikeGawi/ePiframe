@@ -21,7 +21,7 @@ from dataclasses import astuple, dataclass, field, replace
 from typing import Protocol, Self
 
 from epiframe.core.logs import get_logger
-from epiframe.display.options import Background, Blur, ColorMode
+from epiframe.display.options import Background, Blur, ColorMode, PairGap
 from epiframe.processing.orientation import SafeMargins
 
 log = get_logger("processing")
@@ -96,6 +96,7 @@ class ConvertSettings:
     option: str = DEFAULT_OPTION  # e-Paper black & white preset
     background: str = Background.WHITE
     blur: str = Blur.MEDIUM  # of the photo background
+    pair_gap: str = PairGap.AUTO  # between the two photos of a pair
     invert: bool = False
     rotation: int = 0  # degrees, 0 = none
     auto_orient: bool = False  # turn the photo upright by its EXIF orientation
@@ -131,6 +132,7 @@ class ConvertSettings:
             option=_option(config.get("convert_option")),
             background=_background(config.get("background_color")),
             blur=_blur(config.get("background_blur")),
+            pair_gap=_pair_gap(config.get("pair_gap")),
             invert=bool(flag("invert_colors")),
             rotation=_rotation(config),
             auto_orient=bool(flag("auto_orientation")),
@@ -157,6 +159,11 @@ class ConvertSettings:
         """Color of the empty area (only a color background leaves one)."""
         colors = (Background.WHITE, Background.BLACK)
         return self.background if self.background in colors else Background.WHITE
+
+    @property
+    def gap_color(self) -> str:
+        """Color of the gap between the two photos of a pair."""
+        return self.fill if self.pair_gap == PairGap.AUTO else self.pair_gap
 
 
 def _image_margins(config: Settings, reserved: SafeMargins | None) -> SafeMargins:
@@ -189,6 +196,11 @@ def _option(value: str) -> str:
 def _background(value: str) -> str:
     value = value.strip().lower()
     return value if value in Background.values() else Background.WHITE
+
+
+def _pair_gap(value: str) -> str:
+    value = value.strip().lower()
+    return value if value in PairGap.values() else PairGap.AUTO
 
 
 def _blur(value: str) -> str:
@@ -393,7 +405,7 @@ def pair_arguments(
     """``convert`` arguments that join the two ``sources`` (with their upright
     sizes) into ``target``: each fills a ``half`` of it as a whole photo fills the
     display (its background), side by side or ``stacked``, ``gap`` pixels
-    between them."""
+    between them (none: they touch)."""
     gap_size = f"{half.width}x{gap}" if stacked else f"{gap}x{half.height}"
     parts = [
         [
@@ -407,7 +419,7 @@ def pair_arguments(
     return [
         *("-define", f"jpeg:size={longest}x{longest}", "-limit", "thread", "1"),
         *parts[0],
-        *("(", "-size", gap_size, f"xc:{half.fill}", ")"),
+        *(("(", "-size", gap_size, f"xc:{half.gap_color}", ")") if gap else ()),
         *parts[1],
         *("-append" if stacked else "+append", "-quality", str(PAIR_QUALITY), target),
     ]

@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,8 @@ from epiframe.tiles.layout import write_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
 from epiframe.update import UpdateError
 from epiframe.update.pipeline import NEW_PREFIX, WORK_PREFIX, Pipeline, clean_file
-from epiframe.weather.openweather import API_URL, FORECAST_URL
+from epiframe.weather.openweather import API_URL, FORECAST_URL, Weather
+from epiframe.weather.stamp import MARGIN, stamp_width
 from tests.epiframe.update.conftest import add_photo, make_plugin
 
 MakePipeline = Callable[..., Pipeline]
@@ -517,6 +519,77 @@ def test_info_stamp(
         gray = shown.convert("L")
         assert sum(gray.crop((0, 100, 200, 200)).histogram()[:128]) > 0  # left-bottom
         assert sum(gray.crop((0, 0, 400, 100)).histogram()[:128]) == 0
+
+
+def dark(image: Image.Image, box: tuple[int, int, int, int]) -> int:
+    return sum(image.convert("L").crop(box).histogram()[:128])
+
+
+def test_info_stamp_on_each_photo_of_a_pair(
+    make_pipeline: MakePipeline, original: Path
+) -> None:
+    pipeline = make_pipeline(
+        show_photo_info="1", info_font_color="black", info_caption="1"
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pair = replace(INFO, second=PhotoInfo(caption="Sanki"))
+
+    pipeline.prepare(original, PHOTO, pair)
+
+    with Image.open(pipeline.target) as shown:
+        assert dark(shown, (0, 380, 396, 480)) > 0  # the first photo: its corner
+        assert dark(shown, (404, 380, 600, 480)) > 0  # the second: its corner
+        assert dark(shown, (600, 380, 800, 480)) == 0  # one short caption
+        assert dark(shown, (0, 0, 800, 380)) == 0
+
+
+def test_info_stamp_of_a_pair_only_on_the_photo_with_info(
+    make_pipeline: MakePipeline, original: Path
+) -> None:
+    pipeline = make_pipeline(
+        show_photo_info="1",
+        info_font_color="black",
+        info_position="3",
+        info_caption="1",
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+
+    pipeline.prepare(original, PHOTO, PhotoInfo(second=PhotoInfo(caption="Sanki")))
+
+    with Image.open(pipeline.target) as shown:
+        assert dark(shown, (0, 0, 404, 480)) == 0  # the first one has none
+        assert dark(shown, (600, 380, 800, 480)) > 0
+
+
+def test_info_stamp_of_a_pair_clear_of_the_weather(
+    make_pipeline: MakePipeline, original: Path
+) -> None:
+    pipeline = make_pipeline(
+        show_photo_info="1",
+        info_font_color="black",
+        info_position="3",
+        info_place="1",
+        show_weather="1",
+        position="2",
+        apikey="key",
+        lat="53.2",
+        lon="7.7",
+        font_color="black",
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    long = PhotoInfo(place="A place with a long name " * 3)
+    pair = replace(long, second=long)
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER)
+        mocker.get(FORECAST_URL, json=FORECAST)
+        pipeline.prepare(original, PHOTO, pair)
+
+    with Image.open(pipeline.target) as shown:
+        # the weather in the left corner, the first info shortened up to it
+        end = MARGIN + stamp_width(Weather(21.4, "01d"), "metric", 20) + 3
+        assert dark(shown, (end, 440, end + MARGIN, 480)) == 0
+        assert dark(shown, (end + MARGIN, 440, 396, 480)) > 0
 
 
 @pytest.mark.parametrize(

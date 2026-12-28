@@ -69,6 +69,8 @@ DISPLAY_LOCK_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.loc
 DISPLAY_STATE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "display.json")
 SCHEDULE_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "schedule.json")
 TEMPORARY_FILE = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "temporary.json")
+# the queue of the uploaded photos (the files and queue.json)
+UPLOAD_DIR = str(_directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "uploads")
 PLUGIN_PROBLEMS_FILE = str(
     _directory(DATA_DIR_ENV, LEGACY_DATA_DIR) / "plugin_problems.json"
 )

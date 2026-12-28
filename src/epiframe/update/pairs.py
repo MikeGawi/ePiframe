@@ -22,15 +22,10 @@ from epiframe.core.logs import get_logger
 from epiframe.photos.index import PhotoIndex
 from epiframe.photos.model import Photo
 from epiframe.photos.selection import Selection
-from epiframe.processing.imagemagick import (
-    PAIR_GAP,
-    ROTATIONS,
-    ConvertSettings,
-    ImageMagickError,
-)
-from epiframe.processing.orientation import SafeMargins
+from epiframe.processing.imagemagick import ImageMagickError
 from epiframe.update.cadence import Turn
 from epiframe.update.fetch import Fetched, Fetcher, Originals
+from epiframe.update.pair_layout import Shape, pair_shape
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.prefetch import same
 from epiframe.update.queued import QueuedPhotos, Taken
@@ -42,17 +37,6 @@ log = get_logger("update")
 
 
 @dataclass(frozen=True)
-class Shape:
-    """How the photos are paired: of which shape, one above the other or side by
-    side, the conversion of each half and the gap between them."""
-
-    portrait: bool
-    stacked: bool
-    half: ConvertSettings
-    gap: int
-
-
-@dataclass(frozen=True)
 class Pair:
     """The two photos with their files aside (``original``: where the first
     one's file goes back when they aren't joined)."""
@@ -61,33 +45,6 @@ class Pair:
     second: Taken
     original: Path
     shape: Shape
-
-
-def pair_shape(settings: ConvertSettings) -> Shape:
-    """The shape of the pairs for the conversion ``settings`` (the visible area
-    of the display as the viewer sees it)."""
-    left, top, right, bottom = settings.margins.bounds(
-        (settings.width, settings.height)
-    )
-    width, height = right - left, bottom - top
-    if settings.rotation in ROTATIONS:
-        width, height = height, width
-    stacked = height > width
-    gap = max(round(max(width, height) * PAIR_GAP / 100), 1)
-    half = (
-        (width, max((height - gap) // 2, 1))
-        if stacked
-        else (max((width - gap) // 2, 1), height)
-    )
-    converted = replace(
-        settings,
-        width=half[0],
-        height=half[1],
-        rotation=0,
-        margins=SafeMargins(),
-        enhance=True,  # scaled with a good filter: converted once more
-    )
-    return Shape(portrait=not stacked, stacked=stacked, half=converted, gap=gap)
 
 
 def _aside(taken: Taken, number: int) -> Taken:

@@ -43,17 +43,40 @@ def original(tmp_path: Path) -> Path:
     return path
 
 
-def test_off(
+def test_stamp_off_for_the_bot(
     make_config: MakeConfig,
     magick: MagicMock,
     index: PhotoIndex,
     original: Path,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    info = stamp_info(make_config(), magick, index, original, photo=PHOTO)
+    index.replace_source("Local", [PHOTO])
+    config = make_config(info_place="1", info_caption="1")
 
-    assert info is None
-    assert caplog.messages == []
+    with requests_mock.Mocker() as mocker:  # no request: the place isn't asked for
+        info = stamp_info(
+            config,
+            magick,
+            index,
+            original,
+            photo=PHOTO,
+            description="Rynek",
+            source="Local folder",
+        )
+
+    assert info == PhotoInfo(TAKEN, caption="Rynek", source="Local folder")
+    assert not mocker.called
+    magick.comment.assert_not_called()
+
+
+def test_stamp_off_no_image_comment(
+    make_config: MakeConfig, magick: MagicMock, index: PhotoIndex, original: Path
+) -> None:
+    config = make_config(info_caption="1")
+
+    info = photo_info(config, magick, index, original, photo=None)
+
+    assert info.caption == ""
+    magick.comment.assert_not_called()  # ImageMagick only for the stamp
 
 
 def test_details_of_the_index(
@@ -101,7 +124,7 @@ def test_only_what_is_wanted(
 
     info = photo_info(config, magick, index, original, photo=PHOTO)
 
-    assert info == PhotoInfo()
+    assert info == PhotoInfo(TAKEN)  # the date for the bot; the stamp leaves it out
     magick.comment.assert_not_called()
 
 

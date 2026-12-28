@@ -8,6 +8,7 @@ from telebot.types import Message
 
 from epiframe.bot.commands import Button, Commands
 from epiframe.service import commands as frame_commands
+from epiframe.uploads.queue import Added, Options, UploadQueue
 
 
 def message(chat_id: int = 1, **fields: Any) -> Message:
@@ -44,6 +45,17 @@ class FakeHdmi:
         return self.on
 
 
+class FakeConfig:
+    def __init__(self, **values: str) -> None:
+        self.values = {"use_local": "1", "language": "en"} | values
+
+    def get(self, name: str) -> str:
+        return self.values[name]
+
+    def getint(self, name: str) -> int:
+        return int(self.values[name])
+
+
 class FakeFrame:
     """:class:`epiframe.bot.commands.Frame` recording the actions in ``calls``."""
 
@@ -66,6 +78,29 @@ class FakeFrame:
         self.stats_enabled = True
         self.stats_file = tmp_path / "stats.db"
         self.log_file = tmp_path / "ePiframe.log"
+        self.config = FakeConfig()
+        self.uploads = UploadQueue(tmp_path / "uploads")
+        self.triggers_enabled = True
+        self.awake = True
+        self.caption = ""
+
+    def working(self, now: datetime | None = None) -> bool:
+        return self.awake
+
+    def upload(
+        self,
+        content: bytes,
+        extension: str,
+        options: Options,
+        *,
+        sender: str = "",
+        group: str = "",
+    ) -> Added:
+        self.calls.append(("upload", content, extension, options, sender, group))
+        return self.uploads.add(content, extension, options, sender, group)
+
+    def photo_caption(self) -> str:
+        return self.caption
 
     def refresh(self) -> None:
         self.calls.append(("refresh",))
@@ -128,9 +163,12 @@ class FakeChat:
     def send_text(self, text: str, markdown: bool = False) -> None:
         self.sent.append(("markdown" if markdown else "text", text))
 
-    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None:
+    def send_photo(
+        self, path: Path, buttons: Sequence[Button] = (), caption: str = ""
+    ) -> None:
         self.sent.append(("photo", path))
         self.buttons = list(buttons)
+        self.caption = caption
 
     def send_image(self, data: bytes, caption: str) -> None:
         self.sent.append(("image", caption))
