@@ -7,7 +7,7 @@ import pytest
 
 from epiframe.config.manager import ConfigManager
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
+from epiframe.photos.model import Details, Photo
 from epiframe.photos.queue import Entry, State
 from epiframe.photos.selection import Selection
 from epiframe.update.fetch import Fetched, Fetcher, Originals
@@ -185,3 +185,25 @@ def test_pooled_file_of_a_photo_shown_before(
     assert queue.pooled_file(index, C) is None
     changed = Photo(A.id, A.source, datetime(2024, 6, 1))
     assert queue.pooled_file(index, changed) is None  # another version of it
+
+
+def test_take_matching(index: PhotoIndex, queue: QueuedPhotos) -> None:
+    index.enqueue(A, State.READY)
+    index.enqueue(B, State.READY)
+    index.enqueue(C, State.READY)
+    index.enqueue(D, State.READY)
+    index.set_details(
+        [
+            Photo(photo.id, photo.source, photo.created, Details(width=3, height=4))
+            for photo in (A, B, C, D)
+        ]
+    )
+    index.converted(A, [B])
+    index.converted(A, [B])  # broken
+
+    taken = queue.take_matching(index, Selection(portrait=True), A)
+
+    assert taken is not None
+    assert taken.photo == C
+    assert [entry.photo for entry in index.queued()] == [A, B, D]
+    assert queue.take_matching(index, Selection(portrait=False), A) is None

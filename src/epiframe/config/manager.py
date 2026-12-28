@@ -223,6 +223,7 @@ def _image_settings() -> list[ConfigProperty]:
             dependency_value=(Background.PHOTO, Background.AUTO),
             possible=Blur.values(),
         ),
+        ConfigProperty("photo_pairs", BOOLEAN),
         ConfigProperty("auto_orientation", BOOLEAN),
         ConfigProperty("horizontal", BOOLEAN),
         ConfigProperty("turned", BOOLEAN, dependency="horizontal"),

@@ -696,3 +696,19 @@ def test_shown_between_the_photos(index: PhotoIndex) -> None:
     # its cycle: the only picture was shown, a new cycle starts with the next one
     index.mark_shown(photo("s1", 1, "plugin:stars"), stars, remember=False)
     assert index.random_photo(stars, exclude=first) == photo("s1", 1, "plugin:stars")
+
+
+def test_photos_of_a_shape(index: PhotoIndex) -> None:
+    index.set_details(
+        [
+            with_details(PHOTOS[0], Details(width=30, height=40)),
+            with_details(PHOTOS[1], Details(width=40, height=30)),
+            with_details(PHOTOS[2], Details(width=40, height=40)),
+        ]
+    )
+
+    assert index.count(Selection(portrait=True)) == 1
+    assert index.next_photo(Selection(portrait=True)) == PHOTOS[0]
+    assert index.next_photo(Selection(portrait=False)) == PHOTOS[1]
+    assert index.selects(PHOTOS[0], Selection(portrait=True))
+    assert not index.selects(PHOTOS[3], Selection(portrait=False))  # size unknown

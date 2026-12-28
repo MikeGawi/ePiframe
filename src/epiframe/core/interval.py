@@ -44,12 +44,19 @@ class IntervalMultiplier:
         Nothing is stored when the hot word is missing or the rest of the
         description is not a number; the value is capped at ``max_multiplier``.
         """
-        text = description.lower()
-        word = hot_word.lower()
-        if word not in text:
-            return
-        try:
-            multiplier = int(text.replace(word, "").strip())
-        except ValueError:
-            return
-        self.save(min(multiplier, max_multiplier))
+        multiplier = multiplier_of(description, hot_word)
+        if multiplier != NO_MULTIPLIER:
+            self.save(min(multiplier, max_multiplier))
+
+
+def multiplier_of(description: str, hot_word: str) -> int:
+    """The multiplier of a description like ``"<hot word> 3"`` (``NO_MULTIPLIER``:
+    no hot word, or the rest isn't a number)."""
+    text = description.lower()
+    word = hot_word.lower()
+    if word not in text:
+        return NO_MULTIPLIER
+    try:
+        return int(text.replace(word, "").strip())
+    except ValueError:
+        return NO_MULTIPLIER

@@ -7,6 +7,7 @@ photo again between the photo changes draw it from there, without the network.
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from epiframe.tiles.names import LANGUAGES
 
 INFO_PREFIX = "info_"
 SEPARATOR = " · "
+PAIR_SEPARATOR = " | "  # between the texts of the two photos of a pair
 MAX_CAPTION = 120  # characters; the stamp shortens it to its width too
 ELLIPSIS = "…"
 # comments that programs and cameras write into the image files
@@ -28,14 +30,25 @@ CAMERAS = re.compile(r"(\w+ )?(digital (still )?camera|dsc)", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class PhotoInfo:
-    """What the photo info stamp shows (empty values: not shown)."""
+    """What the photo info stamp shows (empty values: not shown); ``second``:
+    the info of the second photo of a pair (each line shows both, the same text
+    once)."""
 
     taken: datetime | None = None
     place: str = ""
     caption: str = ""
+    second: "PhotoInfo | None" = None
 
     def __bool__(self) -> bool:
-        return bool(self.taken or self.place or self.caption)
+        return bool(self.taken or self.place or self.caption or self.second)
+
+    def _both(self, text: Callable[["PhotoInfo"], str]) -> str:
+        """``text`` of this photo and of the second one of a pair."""
+        first = text(self)
+        other = text(self.second) if self.second is not None else ""
+        if not other or other == first:
+            return first
+        return f"{first}{PAIR_SEPARATOR}{other}" if first else other
 
     def date(self, language: str) -> str:
         """The date taken in ``language``, e.g. ``15 December 2024``."""
@@ -47,39 +60,59 @@ class PhotoInfo:
 
     def stamp_lines(self, language: str) -> list[str]:
         """The lines of the corner stamp: the caption, then the date and the place."""
-        when_where = SEPARATOR.join(
+        lines = (
+            self._both(lambda info: info.caption),
+            self._both(lambda info: info.when_where(language)),
+        )
+        return [text for text in lines if text]
+
+    def when_where(self, language: str) -> str:
+        """The date and the place of this photo in one line."""
+        return SEPARATOR.join(
             text for text in (self.date(language), self.place) if text
         )
-        return [text for text in (self.caption, when_where) if text]
 
     def tile_lines(self, language: str) -> list[str]:
         """The lines of the tile: the date, the place, the caption."""
-        return [
-            text for text in (self.date(language), self.place, self.caption) if text
-        ]
+        lines = (
+            self._both(lambda info: info.date(language)),
+            self._both(lambda info: info.place),
+            self._both(lambda info: info.caption),
+        )
+        return [text for text in lines if text]
 
     # ------------------------------------------------------------------- file
 
     def write(self, path: Path) -> None:
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(self._data(), ensure_ascii=False), encoding="utf-8"
+        )
+        temporary.replace(path)  # the overlays may be reading it
+
+    def _data(self) -> dict[str, object]:
         data = asdict(self)
         data["taken"] = self.taken.isoformat() if self.taken else None
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(path)  # the overlays may be reading it
+        data["second"] = self.second._data() if self.second else None
+        return data
 
     @classmethod
     def read(cls, path: Path) -> "PhotoInfo":
         """The info in ``path`` (empty when there is none or it can't be read)."""
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            taken = data.get("taken")
-            return cls(
-                datetime.fromisoformat(taken) if taken else None,
-                str(data.get("place") or ""),
-                str(data.get("caption") or ""),
-            )
+            return cls._from(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError, AttributeError):
             return cls()
+
+    @classmethod
+    def _from(cls, data: dict[str, object]) -> "PhotoInfo":
+        taken, second = data.get("taken"), data.get("second")
+        return cls(
+            datetime.fromisoformat(str(taken)) if taken else None,
+            str(data.get("place") or ""),
+            str(data.get("caption") or ""),
+            cls._from(second) if isinstance(second, dict) else None,
+        )
 
 
 def info_file(target: Path) -> Path:

@@ -23,6 +23,7 @@ from epiframe.processing.imagemagick import (
     background_for,
     convert_arguments,
     decoding_arguments,
+    pair_arguments,
 )
 from epiframe.processing.orientation import SafeMargins
 
@@ -730,3 +731,74 @@ def test_image_safe_margins_require_visible_area(margins: SafeMargins) -> None:
     settings = ConvertSettings(80, 60, margins=margins)
     with pytest.raises(ImageMagickError, match="no visible image area"):
         convert_arguments("in", "out.bmp", settings, (120, 60))
+
+
+# ----------------------------------------------------------------- pairs
+
+
+@pytest.mark.parametrize(
+    ("stacked", "gap_size", "append"),
+    [(False, "4x48", "+append"), (True, "40x4", "-append")],
+)
+def test_pair_arguments(stacked: bool, gap_size: str, append: str) -> None:
+    half = ConvertSettings(40, 48, background="black", auto_orient=True)
+
+    arguments = pair_arguments(
+        [("a.jpg[0]", (60, 90)), ("b.jpg[0]", (40, 100))], "pair.jpg", half, stacked, 4
+    )
+
+    assert arguments[:2] == ["-define", "jpeg:size=48x48"]
+    assert arguments.count("-auto-orient") == 2
+    assert arguments.count("40x48") >= 2  # each photo fills its half
+    assert ["-size", gap_size, "xc:black"] == arguments[
+        arguments.index("-size") : arguments.index("-size") + 3
+    ]
+    assert arguments.index("a.jpg[0]") < arguments.index("-size")
+    assert arguments.index("-size") < arguments.index("b.jpg[0]")
+    assert arguments[-4:] == [append, "-quality", "92", "pair.jpg"]
+
+
+def test_pair(run: Any) -> None:
+    run.side_effect = [
+        completed("60,90,Undefined"),
+        completed("100,40,RightTop"),  # turned upright: 40x100
+        completed(),
+    ]
+    half = ConvertSettings(40, 48, auto_orient=True)
+
+    ImageMagick("convert").pair(
+        ("a.jpg", "b.jpg"), "pair.jpg", half, stacked=False, gap=2
+    )
+
+    assert run.call_args.args[0] == [
+        "convert",
+        *pair_arguments(
+            [("a.jpg[0]", (60, 90)), ("b.jpg[0]", (40, 100))],
+            "pair.jpg",
+            half,
+            False,
+            2,
+        ),
+    ]
+
+
+@needs_imagemagick
+@pytest.mark.parametrize("background", ["white", "crop", "photo", "auto"])
+def test_real_pair(tmp_path: Path, background: str) -> None:
+    for name, size, color in (("a", (60, 90), "red"), ("b", (40, 100), "blue")):
+        Image.new("RGB", size, color).save(tmp_path / f"{name}.jpg")
+    half = ConvertSettings(39, 48, background=background)
+
+    ImageMagick(str(CONVERT)).pair(
+        (str(tmp_path / "a.jpg"), str(tmp_path / "b.jpg")),
+        str(tmp_path / "pair.jpg"),
+        half,
+        stacked=False,
+        gap=2,
+    )
+
+    with Image.open(tmp_path / "pair.jpg") as pair:
+        assert pair.size == (80, 48)
+        red, blue = pair.convert("RGB").getpixel((19, 24)), pair.getpixel((60, 24))
+    assert red[0] > 200 > red[2]  # type: ignore[index]
+    assert blue[2] > 200 > blue[0]  # type: ignore[index]

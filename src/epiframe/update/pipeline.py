@@ -210,6 +210,12 @@ class Pipeline:
             raise UpdateError(f"Fail! {error}") from error
         log.info("Success!")
 
+    def convert_settings(self) -> ConvertSettings:
+        """How a photo is converted now (the strips of tiles left out)."""
+        return ConvertSettings.from_config(
+            self.config, self.hdmi, self.tiles().reserved()
+        )
+
     def _photo_file(self, path: Path, photo: Photo | None) -> PhotoFile:
         return PhotoFile(
             path=path,

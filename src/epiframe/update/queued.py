@@ -72,6 +72,20 @@ class QueuedPhotos:
             if self._fits(index, entry, selection, on_frame)
         )
 
+    def take_matching(
+        self, index: PhotoIndex, selection: Selection, exclude: Photo
+    ) -> Taken | None:
+        """The first entry of ``selection`` (the second photo of a pair) that
+        isn't ``exclude``; the others stay queued."""
+        for entry in index.queued():
+            if (
+                not same(entry.photo, exclude)
+                and index.selects(entry.photo, selection)
+                and not index.is_broken(entry.photo)
+            ):
+                return self._take(index, entry)
+        return None
+
     def _take(self, index: PhotoIndex, entry: Entry) -> Taken | None:
         try:
             fetched = self._file(entry)

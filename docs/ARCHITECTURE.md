@@ -126,7 +126,10 @@ sequenceDiagram
    without touching the order.
 5. It fetches the original: a copy of a local photo, a download from Drive, or the plugin's `fetch_photo`
    ([`update/fetch.py`](../src/epiframe/update/fetch.py)). A photo that can't be fetched is skipped, three
-   tries at most. The hot word of the photo's description sets how much longer it stays.
+   tries at most. The hot word of the photo's description sets how much longer it stays. With `photo_pairs` a
+   photo of the paired shape gets a second one of that shape (the queue first, else picked and fetched) and
+   ImageMagick joins both into the original file, each half like a whole photo
+   ([`update/pairs.py`](../src/epiframe/update/pairs.py)); the photo info then holds both.
 6. It converts the photo for the display ([`update/pipeline.py`](../src/epiframe/update/pipeline.py)):
    orientation from EXIF, the plugins' `preprocess_photo`, ImageMagick (size, colors, dithering:
    [`processing/imagemagick.py`](../src/epiframe/processing/imagemagick.py)) into the clean converted photo

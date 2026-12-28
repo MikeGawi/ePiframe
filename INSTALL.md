@@ -47,6 +47,7 @@
       * [Times of the photo changes](#times-of-the-photo-changes)
       * [Hold the photo](#hold-the-photo)
       * [Order of the photos](#order-of-the-photos)
+      * [Two photos side by side](#two-photos-side-by-side)
       * [Working hours](#working-hours)
       * [Safe margins](#safe-margins)
    * [Command line](#command-line)
@@ -1153,6 +1154,22 @@ API (`action=previous`), a button in [Home Assistant](#home-assistant) and can b
 [button](#buttons-on-the-frame). The file comes from the cache of the shown photos when it is there, else it is
 fetched again; photos removed from their source are passed over. It doesn't change the order or the random cycle:
 the next photo change goes on as before, and *Previous Photo* after it starts from the end again.
+
+### Two photos side by side
+
+With `[Image]->photo_pairs=1` a portrait photo on a horizontal frame gets a second portrait photo next to it instead
+of a wide background (on a vertical frame: two landscape photos one above the other), with a narrow gap between them.
+
+* Each photo fills its half as a single photo fills the display: `background_color` (white, black, crop, a blurred
+  copy of the photo, auto) and `background_blur` apply to each half
+* The second photo is the next one of the same shape: in the order of the settings, in the random order one not shown
+  in this cycle yet; with the [prefetch queue](#without-the-internet) the first fitting photo of the queue. Both count
+  as shown; the order then goes on after the first one
+* A photo is paired once its size is known (Google Drive at once, local photos after the background indexing read
+  them); without a second photo, or when they can't be joined, it is shown alone as before
+* The photo info stamp shows both photos (`date · place | date · place`, the same text once), the
+  [hot word](#configuration) gives the longer time of the two. *Original* in the WebUI and the bot shows the pair;
+  plugins get it as one photo; *Previous Photo* shows the first one alone
 
 ### Message on the frame
 
