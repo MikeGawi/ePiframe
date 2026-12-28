@@ -67,9 +67,32 @@ def tiles(
     write_layout(tmp_path / "tiles.cfg", placements)
     sources = [
         TileSource("clock", "Clock", [TileSize.SMALL], record),
-        TileSource("calendar", "Calendar", [TileSize.STRIP], black),
+        TileSource("calendar", "Calendar", [TileSize.STRIP, TileSize.CELLS], record),
     ]
     return FrameTiles(config or Config(), sources, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("placement", "cells", "size"),
+    [
+        (
+            Placement("calendar", TileSize.CELLS, 1, 0, columns=3, rows=2),
+            (3, 2),
+            (480, 320),
+        ),
+        (Placement("calendar", TileSize.STRIP, edge=Edge.BOTTOM), (5, 1), (800, 160)),
+        (Placement("clock", TileSize.SMALL, 4, 2), (1, 1), (160, 160)),
+    ],
+)
+def test_the_tile_knows_its_cells(
+    tmp_path: Path, placement: Placement, cells: tuple[int, int], size: tuple[int, int]
+) -> None:
+    SEEN.clear()
+    image = Image.new("RGB", (800, 480), "white")
+
+    tiles(tmp_path, [placement]).draw_on(image, PHOTO)
+
+    assert [(tile.cells, tile.image.size) for tile in SEEN] == [(cells, size)]
 
 
 @pytest.mark.parametrize("mode", ["1", "L", "RGB", "P"])
@@ -230,8 +253,8 @@ def test_plugin_sources(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_tile_size_cells() -> None:
-    assert [size.cells for size in TileSize] == [(1, 1), (2, 1), (2, 2), (1, 1)]
-    assert TileSize.values() == ["small", "wide", "large", "strip"]
+    assert [size.cells for size in TileSize] == [(1, 1), (2, 1), (2, 2), (1, 1), (1, 1)]
+    assert TileSize.values() == ["small", "wide", "large", "strip", "cells"]
     assert Edge.values() == ["left", "top", "right", "bottom"]
 
 

@@ -30,6 +30,7 @@ class TileSize(StrEnum):
     WIDE = "wide"
     LARGE = "large"
     STRIP = "strip"
+    CELLS = "cells"  # any rectangle of cells, chosen on the Tiles page (2.6)
 
     @classmethod
     def values(cls) -> list[str]:
@@ -37,7 +38,8 @@ class TileSize(StrEnum):
 
     @property
     def cells(self) -> tuple[int, int]:
-        """Columns and rows of the tile (a strip: as long as the grid)."""
+        """Columns and rows of the tile (a strip: as long as the grid; cells: as
+        its placement says)."""
         return {"small": (1, 1), "wide": (2, 1), "large": (2, 2)}.get(self, (1, 1))
 
 
@@ -70,12 +72,29 @@ class Placement:
     row: int = 0
     edge: Edge = Edge.LEFT  # only for a strip
     theme: ThemeName | None = None  # None: the one of tile_theme
+    columns: int = 1  # only for cells
+    rows: int = 1  # only for cells
+
+    def __post_init__(self) -> None:
+        if min(self.columns, self.rows) < 1:
+            raise ValueError("A tile has at least one column and one row")
+
+    @property
+    def span(self) -> tuple[int, int]:
+        """Columns and rows of the tile (a strip: one cell, see the grid)."""
+        if self.size is TileSize.CELLS:
+            return self.columns, self.rows
+        return self.size.cells
 
     def text(self) -> str:
-        """For people: ``wide at column 2, row 1`` or ``strip at the right``."""
+        """For people: ``wide at column 2, row 1``, ``3 x 2 cells at column 1,
+        row 1`` or ``strip at the right``."""
         if self.size is TileSize.STRIP:
             return f"strip at the {self.edge}"
-        return f"{self.size} at column {self.column + 1}, row {self.row + 1}"
+        where = f"at column {self.column + 1}, row {self.row + 1}"
+        if self.size is TileSize.CELLS:
+            return f"{self.columns} x {self.rows} cells {where}"
+        return f"{self.size} {where}"
 
 
 class AreaKind(StrEnum):
@@ -161,6 +180,13 @@ class Tile:
     language: str = "en"  # [General] language: epiframe.tiles.names
     # left, top, right, bottom in the tile: dithered like the photo
     pictures: list[tuple[int, int, int, int]] = field(default_factory=list)
+    # columns and rows of the grid the tile takes (a strip: as long as the grid);
+    # (0, 0): those of ``size``. Lay the content out by them (2.6).
+    cells: tuple[int, int] = (0, 0)
+
+    def __post_init__(self) -> None:
+        if self.cells == (0, 0):
+            self.cells = self.size.cells
 
     @property
     def width(self) -> int:

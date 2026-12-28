@@ -29,7 +29,8 @@
 			{{ grid.columns }} &times; {{ grid.rows }} cells of {{ grid.cell }} px
 			(<code>tile_cell</code> in <a href="{{ url_for('settings', section='Display') }}">Settings → Display</a>).
 			Columns and rows count from the top left; the theme of all tiles is <code>tile_theme</code>, a tile can have its own. A <em>strip</em> takes a whole edge (its edge, not the column
-			and the row) and the photo is fitted into the rest.
+			and the row) and the photo is fitted into the rest. <em>Cells</em> is a rectangle of <em>Columns</em> &times;
+			<em>Rows</em> cells from its column and row (for plugins that draw it).
 		</p>
 		{% if problems %}
 		<div class="alert alert-warning py-2" role="alert" id="tiles-problems">
@@ -87,7 +88,7 @@
 			{% else %}
 			<div class="table-responsive">
 			<table class="table table-sm align-middle mb-2">
-				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Strip edge</th><th scope="col">Theme</th></tr></thead>
+				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Columns</th><th scope="col">Rows</th><th scope="col">Strip edge</th><th scope="col">Theme</th></tr></thead>
 				<tbody>
 				{% for row in rows %}
 				{% set key = row.source.key %}
@@ -116,6 +117,17 @@
 							{% endfor %}
 						</select>
 					</td>
+					{% for part, count in (('columns', grid.columns), ('rows', grid.rows)) %}
+					<td>
+						{% if sizes.CELLS in row.source.sizes %}
+						<select class="form-select form-select-sm" name="{{ part }}-{{ key }}" aria-label="{{ part | capitalize }} of the cells of the tile of {{ row.source.name }}">
+							{% for number in range(1, count + 1) %}
+							<option value="{{ number }}"{{ ' selected' if placed and placed[part] == number }}>{{ number }}</option>
+							{% endfor %}
+						</select>
+						{% else %}<span class="text-body-secondary">-</span>{% endif %}
+					</td>
+					{% endfor %}
 					<td>
 						{% if sizes.STRIP in row.source.sizes %}
 						<select class="form-select form-select-sm" name="edge-{{ key }}" aria-label="Edge of the strip of {{ row.source.name }}">

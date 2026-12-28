@@ -180,6 +180,12 @@ HDMI:
       green, *Save* converts the photo again; the photo info, the status icons and the message strip stay on the photo;
       a strip on the free side takes nothing from the photo; with `photo_pairs` two landscape photos in a `left` half
       of a vertical frame
+- [ ] A tile of any cells (*Plugins → Tiles*, size `cells`): the calendar 3x2 shows three days side by side, 1x3
+      the agenda; Spotify 3x2 and 1x3 (the cover above the title, in the middle); a cells tile across the photo area
+      or another tile is refused
+- [ ] Long pages in the WebUI (*Settings*, a plugin's settings, *Plugins*, *Tiles*): the menu and the tabs stay in
+      place while the page scrolls, the round arrow at the bottom right (above the Save bar) goes back to the top;
+      on a phone too
 - [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
       (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
       photos stand one above the other; each photo has its own info stamp (in its half, clear

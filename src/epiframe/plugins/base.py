@@ -262,12 +262,15 @@ class Plugin:
 
     def tile_sizes(self) -> Sequence[TileSize]:
         """The sizes of tile the plugin draws (``TileSize.SMALL``, ``WIDE``,
-        ``LARGE``, ``STRIP``); the user picks one and its place in the grid."""
+        ``LARGE``, ``STRIP``, ``CELLS``); the user picks one and its place in the
+        grid. ``CELLS`` (2.6, ``requires = "2.6"``) is any rectangle of cells the
+        user chooses: lay the content out by ``tile.cells``."""
         return ()
 
     def draw_tile(self, tile: Tile) -> None:
         """Draw the tile on ``tile.image`` (its part of the upright photo, RGB):
-        what fits ``tile.size`` (and ``tile.edge`` of a strip). It runs at every
+        what fits ``tile.size`` (and ``tile.edge`` of a strip; ``tile.cells``:
+        its columns and rows of the grid, since 2.6). It runs at every
         photo change and when the overlays are put on again (see
         :meth:`refresh`), after :meth:`postprocess_photo`.
 

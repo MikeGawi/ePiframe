@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from epiframe.plugins import testing
 from epiframe.plugins.testing import (
@@ -15,7 +14,8 @@ from epiframe.plugins.testing import (
     enabled,
     sample_photo,
 )
-from epiframe.tiles.model import TileSize
+from epiframe.tiles.model import Edge, Tile, TileSize
+from epiframe.tiles.theme import LIGHT
 
 DEFAULT = """[General]
 
@@ -41,7 +41,7 @@ class Plugin(PluginBase):
 """
 TILES = """
     def tile_sizes(self):
-        return [TileSize.SMALL, TileSize.STRIP]
+        return [TileSize.SMALL, TileSize.STRIP, TileSize.CELLS]
 
     def draw_tile(self, tile):
         tile.image.paste("black", (0, 0, 4, 4))
@@ -112,7 +112,7 @@ def test_problems_file(make_plugin, plugin_problems_file):
 
 def test_failed_checks(pytester: pytest.Pytester) -> None:
     broken = PLUGIN.replace('requires = "2.4"', 'requires = "two"') + TILES.replace(
-        "[TileSize.SMALL, TileSize.STRIP]", "[]"
+        "[TileSize.SMALL, TileSize.STRIP, TileSize.CELLS]", "[]"
     )
     repository(pytester, broken)
     result = run(
@@ -184,6 +184,8 @@ def test_tiles(make_tile):
     assert (small.theme.name, small.language, small.edge) == ("dark", "pl", None)
     assert (strip.image.size, strip.edge) == ((800, 160), Edge.BOTTOM)
     assert strip.image.getcolors() == [(800 * 160, (255, 255, 255))]
+    cells = make_tile(TileSize.CELLS, cells=(2, 3))
+    assert (cells.image.size, cells.cells) == ((320, 480), (2, 3))
 """,
     )
 
@@ -227,9 +229,29 @@ def test_sample_photo(display: Display) -> None:
     assert len(image.convert("RGB").getcolors(100_000) or []) >= 2
 
 
-def test_tile_sizes_cover_every_size() -> None:
-    assert set(testing.TILE_PIXELS) | {TileSize.STRIP} == set(TileSize)
-    assert isinstance(sample_photo(DISPLAYS["hdmi"]), Image.Image)
+def tile(
+    size: TileSize, edge: Edge = Edge.RIGHT, cells: tuple[int, int] = (3, 2)
+) -> Tile:
+    return testing.tile_of(size, edge, LIGHT, "en", cells)
+
+
+def test_tiles_of_every_size() -> None:
+    pixels = {size: tile(size).image.size for size in TileSize}
+
+    cell = testing.CELL
+    assert pixels == {
+        TileSize.SMALL: (cell, cell),
+        TileSize.WIDE: (2 * cell, cell),
+        TileSize.LARGE: (2 * cell, 2 * cell),
+        TileSize.STRIP: (cell, 3 * cell),  # at the right
+        TileSize.CELLS: (3 * cell, 2 * cell),
+    }
+    tall = tile(TileSize.CELLS, cells=(1, 3))
+    assert (tall.image.size, tall.cells) == ((cell, 3 * cell), (1, 3))
+    assert tile(TileSize.STRIP, Edge.TOP).cells == (5, 1)
+    assert tile(TileSize.WIDE).cells == (2, 1)
+    assert tile(TileSize.STRIP).edge is Edge.RIGHT
+    assert tile(TileSize.SMALL).edge is None
 
 
 def test_default_config_folders_in_the_temporary_path(tmp_path: Path) -> None:

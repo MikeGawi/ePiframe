@@ -21,7 +21,7 @@ class Agenda:
     folder = "agenda"
 
     def tile_sizes(self) -> list[TileSize]:
-        return [TileSize.LARGE, TileSize.STRIP]
+        return [TileSize.LARGE, TileSize.STRIP, TileSize.CELLS]
 
     def draw_tile(self, tile: Tile) -> None:
         ImageDraw.Draw(tile.image).rectangle((0, 0, tile.width, tile.height), "black")
@@ -67,6 +67,43 @@ def test_page(client: FlaskClient) -> None:
     assert 'id="tile-epiframe-weather"' in page
     assert "5 &times; 3 cells of 160 px" in page
     assert preview(page).size == (800, 480)
+
+
+def test_columns_and_rows_only_for_cells(client: FlaskClient) -> None:
+    page = client.get("/plugins/tiles").text
+
+    assert 'name="columns-agenda"' in page
+    assert 'name="rows-agenda"' in page
+    assert 'name="columns-epiframe.weather"' not in page  # no cells tile
+
+
+def test_save_a_cells_tile(client: FlaskClient, web: WebUI) -> None:
+    form = FORM | {
+        "size-agenda": "cells",
+        "column-agenda": "3",
+        "row-agenda": "2",
+        "columns-agenda": "3",
+        "rows-agenda": "2",
+        "action": "save",
+    }
+
+    response = client.post("/plugins/tiles", data=form)
+
+    assert response.status_code == 302
+    assert read_layout(layout_file(web))[0] == Placement(
+        "agenda", TileSize.CELLS, 2, 1, columns=3, rows=2
+    )
+    page = client.get("/plugins/tiles").text
+    assert '<option value="3" selected>3</option>' in page
+
+
+def test_a_cells_tile_outside_the_grid(client: FlaskClient) -> None:
+    form = FORM | {"size-agenda": "cells", "column-agenda": "4", "columns-agenda": "3"}
+
+    page = client.post("/plugins/tiles", data=form | {"action": "save"}).text
+
+    assert "3 x 2 cells" not in page
+    assert "Agenda: 3 x 1 cells at column 4, row 1 is outside the grid" in page
 
 
 def test_nothing_draws_tiles(make_web: MakeWeb) -> None:
