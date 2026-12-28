@@ -29,6 +29,7 @@ from epiframe.config import paths
 from epiframe.config.base import ConfigBase
 from epiframe.core.console import Say
 from epiframe.sources.drive import Drive, DriveClient
+from epiframe.web import assets
 from epiframe.web.drive_setup import MAX_KEY_SIZE, DriveSetup, create_blueprint
 
 TIMEOUT = 15 * 60  # seconds
@@ -99,6 +100,7 @@ class SetupServer:
         app.register_blueprint(create_blueprint(self._guard))
         app.add_url_rule("/", "enter", self._enter)
         app.context_processor(self._template_context)
+        assets.install(app)
         return app
 
     def _template_context(self) -> dict[str, Any]:

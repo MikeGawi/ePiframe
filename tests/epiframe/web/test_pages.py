@@ -52,6 +52,14 @@ def test_back_to_the_top_on_every_page(client: FlaskClient) -> None:
         assert 'aria-label="Back to the top"' in page
 
 
+def test_static_files_with_their_change_time(client: FlaskClient) -> None:
+    page = client.get("/").text
+
+    assert "/static/js/epiframe.js?v=" in page
+    assert "/static/css/epiframe.css?v=" in page
+    assert client.get("/static/js/epiframe.js?v=1").status_code == HTTPStatus.OK
+
+
 def test_home_buttons(client: FlaskClient) -> None:
     page = client.get("/").text
 

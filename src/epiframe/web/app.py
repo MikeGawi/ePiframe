@@ -25,6 +25,7 @@ from epiframe.service.frame import Frame, Request
 from epiframe.users.store import Users
 from epiframe.version import VERSION
 from epiframe.web import (
+    assets,
     auth,
     backup_page,
     csrf,
@@ -128,6 +129,7 @@ class WebUI:
         # LOGIN_DISABLED themselves)
         self.login_from_users = True
         self.context.install(self.app)
+        assets.install(self.app)  # the change time in the static addresses
         self._login()
         pages.register(self.app)
         fragments.register(self.app)

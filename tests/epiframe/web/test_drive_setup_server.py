@@ -72,7 +72,7 @@ def test_link_opens_the_page(
 
     assert "Google Drive source setup" in page
     assert 'class="nav-link' not in page  # no WebUI menu
-    assert "/static/js/htmx.min.js" in page
+    assert "/static/js/htmx.min.js?v=" in page  # the change time
     assert said == ["The setup page was opened in a browser."]
 
 
