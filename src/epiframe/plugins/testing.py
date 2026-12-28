@@ -145,8 +145,20 @@ def plugin_problems_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
 
 @pytest.fixture
 def global_config(tmp_path: Path) -> ConfigManager:
-    """ePiframe's configuration with the defaults."""
-    return ConfigManager(tmp_path / "epiframe.cfg", paths.CONFIG_FILE_DEFAULT)
+    """ePiframe's configuration with the defaults (:func:`default_config`)."""
+    return default_config(tmp_path)
+
+
+def default_config(folder: Path) -> ConfigManager:
+    """ePiframe's configuration with the defaults in ``folder``; its folders (the
+    photos, the cache) there too, not in the folder the tests run in."""
+    file = folder / "epiframe.cfg"
+    file.write_text(
+        f"[Sources]\nlocal_path={folder / 'photos'}\n\n"
+        f"[General]\ncache_path={folder / 'cache'}\n",
+        encoding="utf-8",
+    )
+    return ConfigManager(file, paths.CONFIG_FILE_DEFAULT)
 
 
 @pytest.fixture

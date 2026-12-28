@@ -165,6 +165,12 @@ HDMI:
       changes from the queue, then the shown ones again (never the same twice in a row), then local photos; Wi-Fi on:
       the queue fills again within a minute; the weather stamp shows `~` and the forecast offline;
       `prefetch_photos=0` empties `cache/`
+- [ ] Immich and Nextcloud on the frame (Pi Zero): both installed from *Plugins → Install*; the first listing in the
+      background (`epiframe index`), a photo of each shown; a new photo in Immich / Nextcloud comes at the next change
+      (Nextcloud: listed again in the background); a HEIC photo comes as the preview; with the server stopped the frame
+      goes on with the photos it has, the problem on *Diagnostics*
+- [ ] SMB share as the local folder (INSTALL steps): mounted at the start, the frame starts with the NAS off
+      (`nofail`) and shows its photos once it is up
 - [ ] The photo in a part of the display (*Plugins → Tiles*): `left` with a large tile and the weather on the right
       half (`photo_area_color` white, black, accent on a color e-Paper); `cells` 2,1,3,2; *Preview* shows the area in
       green, *Save* converts the photo again; the photo info, the status icons and the message strip stay on the photo;

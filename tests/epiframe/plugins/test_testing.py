@@ -230,3 +230,13 @@ def test_sample_photo(display: Display) -> None:
 def test_tile_sizes_cover_every_size() -> None:
     assert set(testing.TILE_PIXELS) | {TileSize.STRIP} == set(TileSize)
     assert isinstance(sample_photo(DISPLAYS["hdmi"]), Image.Image)
+
+
+def test_default_config_folders_in_the_temporary_path(tmp_path: Path) -> None:
+    global_config = testing.default_config(tmp_path)
+
+    # not in the folder the tests run in (a plugin checkout)
+    assert global_config.get("local_path") == str(tmp_path / "photos")
+    assert global_config.get("cache_path") == str(tmp_path / "cache")
+    assert not Path("photos").exists()
+    assert not Path("cache").exists()
