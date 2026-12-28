@@ -29,6 +29,7 @@ class Config:
             "turned": "1",
             "rotation": "270",
             "safe_margin_left": "0",
+            "photo_area": "whole",
             "safe_margin_top": "0",
             "safe_margin_right": "0",
             "safe_margin_bottom": "0",

@@ -284,6 +284,26 @@ tile_cell=
 # Default: light
 tile_theme=light
 
+# Where the photo is on the display: whole (the whole display), left, right, top or
+# bottom (a half, rounded to whole cells of the grid of tiles: the photo gets the
+# bigger part) or cells (photo_area_cells). The rest of the display has
+# photo_area_color and is free for tiles (Plugins -> Tiles in the WebUI); the photo
+# info, the weather stamp, the status icons and the message strip stay on the photo.
+# Default: whole
+photo_area=whole
+
+# The cells of the photo with photo_area=cells: first column, first row, columns and
+# rows of the grid of tiles, from 1 (1,1,3,2: three columns and two rows from the top
+# left).
+# Default: 1,1,3,2
+photo_area_cells=1,1,3,2
+
+# Color of the display outside the photo area: white, black or accent (the third
+# color of the display: red or yellow on such an e-Paper, a gray on a 4-gray one,
+# red on a color one and on HDMI, black on a black and white one).
+# Default: white
+photo_area_color=white
+
 # Look of a message on the frame (/message in the Telegram bot, show_message in the
 # API, the Message text in Home Assistant): screen (big text on the whole display, no
 # tiles) or strip (a strip at the bottom of the photo, the tiles above it stay). In the

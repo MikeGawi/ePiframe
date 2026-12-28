@@ -5,8 +5,8 @@ import pytest
 from PIL import Image
 
 from epiframe.tiles.compose import FrameTiles, TileSource
-from epiframe.tiles.model import Placement, TileSize
-from epiframe.tiles.preview import GRID_COLOR, preview_png
+from epiframe.tiles.model import AreaKind, PhotoArea, Placement, TileSize
+from epiframe.tiles.preview import AREA_COLOR, GRID_COLOR, preview_png
 from tests.epiframe.tiles.test_compose import Config, black
 
 
@@ -51,3 +51,16 @@ def test_missing_photo(tmp_path: Path) -> None:
     shown = image(preview_png(tiles(Config(), []), tmp_path / "gone.bmp"))
 
     assert shown.getpixel((80, 80)) == (255, 255, 255)
+
+
+def test_photo_area(tmp_path: Path) -> None:
+    clean = tmp_path / "clean_photo.bmp"
+    Image.new("RGB", (800, 480), "red").save(clean)
+    source = TileSource("clock", "Clock", [TileSize.SMALL], black)
+    frame = FrameTiles(Config(), [source], Path("unused"), [], PhotoArea(AreaKind.LEFT))
+
+    shown = image(preview_png(frame, clean, (0, 0, 0)))
+
+    assert shown.getpixel((240, 240)) == (255, 0, 0)  # the photo
+    assert shown.getpixel((700, 100)) == (0, 0, 0)  # the rest
+    assert shown.getpixel((478, 240)) == AREA_COLOR  # around the area

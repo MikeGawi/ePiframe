@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 
 from epiframe.service.frame import Request, Trigger
 from epiframe.tiles.layout import read_layout, write_layout
-from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.model import AreaKind, Edge, PhotoArea, Placement, Tile, TileSize
 from epiframe.tiles.theme import ThemeName
 from epiframe.web.app import WebUI
 from tests.epiframe.web.conftest import MakeWeb
@@ -178,3 +178,110 @@ def test_saved_problems_are_shown(client: FlaskClient, web: WebUI) -> None:
 
     assert "Left out on the frame:" in page
     assert "Agenda: no small tile" in page
+
+
+AREA = {
+    "area": "cells",
+    "area-column": "2",
+    "area-row": "1",
+    "area-columns": "3",
+    "area-rows": "2",
+    "area-color": "black",
+}
+
+
+def test_the_photo_area_on_the_page(client: FlaskClient, web: WebUI) -> None:
+    page = client.get("/plugins/tiles").text
+
+    assert 'id="photo-area"' in page
+    assert '<option value="whole" selected>whole</option>' in page
+    assert '<option value="white" selected>white</option>' in page
+
+
+def test_preview_of_the_photo_area(client: FlaskClient, web: WebUI) -> None:
+    form = {"size-agenda": "", "action": "preview"} | AREA
+    page = client.post("/plugins/tiles", data=form).text
+
+    shown = preview(page)
+    assert shown.getpixel((80, 400)) == (0, 0, 0)  # the rest in its color
+    assert web.frame.config.get("photo_area") == "whole"
+    assert '<option value="cells" selected>cells</option>' in page
+
+
+def test_save_the_photo_area(
+    client: FlaskClient, web: WebUI, triggers: list[Request]
+) -> None:
+    form = FORM | {"size-agenda": "", "action": "save"} | AREA
+
+    response = client.post("/plugins/tiles", data=form)
+
+    assert response.status_code == 302
+    config = web.frame.saved_config()
+    assert config.get("photo_area") == "cells"
+    assert config.get("photo_area_cells") == "2,1,3,2"
+    assert config.get("photo_area_color") == "black"
+    assert PhotoArea.from_config(config) == PhotoArea(AreaKind.CELLS, 1, 0, 3, 2)
+    assert triggers == [Trigger.REDISPLAY]  # the photo is fitted again
+    assert flashes(client)[0] == (
+        "Saved. The frame converts the photo again for its new place."
+    )
+
+
+def test_a_half_keeps_the_cells(client: FlaskClient, web: WebUI) -> None:
+    form = {"area": "left", "action": "save"}
+
+    client.post("/plugins/tiles", data=form)
+
+    config = web.frame.saved_config()
+    assert config.get("photo_area") == "left"
+    assert config.get("photo_area_cells") == "1,1,3,2"
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"area-columns": "5"}, "photo area: outside the grid of 5 x 3 cells"),
+        ({"area": "corner"}, "photo area: an unknown place"),
+        ({"area-color": "pink"}, "photo area: an unknown color"),
+    ],
+)
+def test_wrong_photo_area(
+    client: FlaskClient,
+    web: WebUI,
+    triggers: list[Request],
+    changes: dict[str, str],
+    problem: str,
+) -> None:
+    form = {"action": "save"} | AREA | changes
+
+    page = client.post("/plugins/tiles", data=form).text
+
+    assert problem in page
+    assert web.frame.saved_config().get("photo_area") == "whole"
+    assert triggers == []
+
+
+def test_photo_area_not_verified(
+    client: FlaskClient, web: WebUI, triggers: list[Request]
+) -> None:
+    form = {"action": "save"} | AREA | {"area-row": "0"}
+
+    page = client.post("/plugins/tiles", data=form).text
+
+    assert "Not saved:" in page
+    assert web.frame.config.get("photo_area") == "whole"  # nothing half-changed
+    assert '<option value="1" selected>1</option>' in page  # the cells from 1
+    assert not layout_file(web).exists()
+    assert triggers == []
+
+
+def test_photo_area_with_unsaved_settings(
+    client: FlaskClient, web: WebUI, triggers: list[Request]
+) -> None:
+    web.frame.config.set("tile_theme", "dark")
+
+    page = client.post("/plugins/tiles", data={"action": "save"} | AREA).text
+
+    assert "Not saved:" in page
+    assert web.frame.saved_config().get("photo_area") == "whole"
+    assert triggers == []

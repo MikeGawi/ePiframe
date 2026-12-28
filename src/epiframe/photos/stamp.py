@@ -14,7 +14,8 @@ from PIL import Image, ImageColor, ImageDraw
 
 from epiframe import fonts
 from epiframe.display.icons import Icon
-from epiframe.processing.orientation import Orientation, Position, SafeMargins
+from epiframe.processing.orientation import Orientation, Position
+from epiframe.tiles.area import photo_margins
 from epiframe.tiles.compose import TileSource
 from epiframe.tiles.model import Tile, TileSize
 from epiframe.tiles.paint import SPACING, Painter, shorten
@@ -60,7 +61,7 @@ def stamp_settings(config: Settings) -> StampSettings:
         horizontal=bool(config.getint("horizontal")),
         rotation=config.getint("rotation"),
         turned=Orientation.from_config(config).turned,
-        margins=SafeMargins.from_config(config),
+        margins=photo_margins(config),
     )
 
 

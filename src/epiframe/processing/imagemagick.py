@@ -112,12 +112,18 @@ class ConvertSettings:
     margins: SafeMargins = field(
         default_factory=SafeMargins
     )  # in stored photo orientation
+    rest: str | None = None  # color outside the photo area (None: as ``fill``)
 
     @classmethod
     def from_config(
-        cls, config: Settings, hdmi: bool, reserved: SafeMargins | None = None
+        cls,
+        config: Settings,
+        hdmi: bool,
+        reserved: SafeMargins | None = None,
+        rest: str | None = None,
     ) -> Self:
-        """``reserved``: the edges the strips of tiles take (the viewer's view)."""
+        """``reserved``: the edges outside the photo area and those the strips of
+        tiles take (the viewer's view); ``rest``: their color."""
         flag = config.getint
         return cls(
             width=flag("image_width"),
@@ -139,6 +145,7 @@ class ConvertSettings:
             bilevel=_shows(config, hdmi, ColorMode.BW),
             grays=_shows(config, hdmi, ColorMode.GRAY4),
             margins=_image_margins(config, reserved),
+            rest=rest,
         )
 
     @property
@@ -355,7 +362,10 @@ def convert_arguments(
         raise ImageMagickError("Safe margins leave no visible image area")
     visible = replace(settings, width=right - left, height=bottom - top)
     canvas = (
-        ["-gravity", "NorthWest", "-extent", f"{settings.size}{-left:+d}{-top:+d}"]
+        [
+            *("-background", settings.rest or settings.fill, "-gravity", "NorthWest"),
+            *("-extent", f"{settings.size}{-left:+d}{-top:+d}"),
+        ]
         if settings.margins != SafeMargins()
         else []
     )

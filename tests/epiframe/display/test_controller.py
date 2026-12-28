@@ -55,6 +55,7 @@ class Config:
             "turned": "0",
             "rotation": "90",
             "safe_margin_left": "0",
+            "photo_area": "whole",
             "safe_margin_top": "0",
             "safe_margin_right": "0",
             "safe_margin_bottom": "0",

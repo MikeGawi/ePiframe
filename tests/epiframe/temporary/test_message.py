@@ -201,3 +201,15 @@ def test_message_picture(tmp_path: Path, mode: str, horizontal: str) -> None:
         assert picture.mode == mode
         assert picture.size == size
         assert picture.convert("L").getextrema() == (0, 255)  # black text
+
+
+def test_strip_in_the_photo_area(tmp_path: Path) -> None:
+    base = tmp_path / "photo.bmp"
+    Image.new("RGB", (800, 480), GREEN).save(base)
+    target = tmp_path / "temporary_photo.bmp"
+
+    message_picture(base, target, "Dinner", Layout.STRIP, Config(photo_area="left"))
+
+    with Image.open(target) as picture:
+        assert picture.getpixel((240, 400)) == WHITE  # the strip on the photo
+        assert colors(picture.crop((480, 0, 800, 480))) == {GREEN}  # not beside it

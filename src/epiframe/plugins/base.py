@@ -126,8 +126,8 @@ class PhotoFile:
     rotation: int  # of a vertical frame: 90 or 270
     image_magick: ImageMagick
     # the edges hidden by the frame's mount, as the viewer sees them (safe_margin_*
-    # settings, all 0 by default): keep text and stamps inside margins.bounds() of
-    # the upright photo
+    # settings, all 0 by default), and those outside the photo area (photo_area):
+    # keep text and stamps inside margins.bounds() of the upright photo
     margins: SafeMargins = field(default_factory=SafeMargins)
 
 

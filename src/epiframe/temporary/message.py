@@ -19,6 +19,7 @@ from epiframe import fonts
 from epiframe.config.property import ValueSource
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.temporary.model import Layout
+from epiframe.tiles.area import photo_margins
 from epiframe.tiles.compose import in_mode
 from epiframe.tiles.grid import Grid, cell_setting
 from epiframe.tiles.model import Tile, TileSize
@@ -176,7 +177,9 @@ def message_picture(
         palette = stored.copy() if mode == "P" else None
         image = orientation.upright(stored).convert("RGB")
     theme = Theme.from_config(config)
-    margins = SafeMargins.from_config(config)
+    # the strip lies on the photo, the screen covers the whole display
+    strip = layout is Layout.STRIP
+    margins = photo_margins(config) if strip else SafeMargins.from_config(config)
     rows, cell = config.getint("message_strip_rows"), cell_setting(config)
     draw_message(image, text, layout, theme, margins, rows=rows, cell=cell)
     orientation.stored(in_mode(image, mode, palette)).save(target)

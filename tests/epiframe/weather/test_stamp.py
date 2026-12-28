@@ -43,6 +43,7 @@ class Config:
                 ),
                 "0",
             )
+            | {"photo_area": "whole"}
             | values
         )
 

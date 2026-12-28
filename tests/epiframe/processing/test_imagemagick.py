@@ -700,6 +700,12 @@ def test_image_safe_margin_settings() -> None:
     arguments = convert_arguments("in", "out.bmp", settings, (120, 60))
     canvas = arguments.index("NorthWest")
     assert arguments[canvas + 1 : canvas + 3] == ["-extent", "800x480-11-13"]
+    assert arguments[canvas - 3 : canvas - 1] == ["-background", "white"]
+
+    rest = replace(settings, rest="#ff0000")
+    arguments = convert_arguments("in", "out.bmp", rest, (120, 60))
+    canvas = arguments.index("NorthWest")
+    assert arguments[canvas - 3 : canvas - 1] == ["-background", "#ff0000"]
 
 
 @pytest.mark.parametrize(

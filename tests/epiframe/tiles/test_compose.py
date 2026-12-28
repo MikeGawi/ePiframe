@@ -12,7 +12,7 @@ from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, TileSource, plugin_sources
 from epiframe.tiles.layout import write_layout
-from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.model import AreaKind, Edge, PhotoArea, Placement, Tile, TileSize
 from epiframe.tiles.paint import Painter
 from epiframe.tiles.theme import ThemeName
 
@@ -37,6 +37,7 @@ class Config:
             "display_type": "SPI",
             "epaper_color": "BW",
             "tile_theme": "light",
+            "photo_area": "whole",
             "language": "en",
             "message_strip_rows": "1",
         } | values
@@ -276,3 +277,25 @@ def test_failed_tile_is_a_problem_of_the_plugin() -> None:
     plugin.error = None
     source.draw(tile)
     assert ProblemStore().problems() == {}
+
+
+def test_photo_area(tmp_path: Path) -> None:
+    strip = Placement("calendar", TileSize.STRIP, edge=Edge.LEFT)
+
+    frame = tiles(tmp_path, [strip], Config(photo_area="right"))
+
+    assert frame.area == PhotoArea(AreaKind.RIGHT)
+    assert frame.reserved() == SafeMargins(left=320)  # the strip lies beside it
+    assert frame.problems == []
+
+
+def test_photo_area_outside_the_grid(tmp_path: Path) -> None:
+    area = PhotoArea(AreaKind.CELLS, 4, 0, 2, 1)
+    sources = [TileSource("clock", "Clock", [TileSize.SMALL], black)]
+
+    frame = FrameTiles(Config(), sources, tmp_path, [], area)
+
+    assert frame.problems == [
+        "photo area: outside the grid of 5 x 3 cells (the whole display)"
+    ]
+    assert frame.reserved() == SafeMargins()

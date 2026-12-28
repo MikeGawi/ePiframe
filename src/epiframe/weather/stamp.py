@@ -10,6 +10,7 @@ from PIL import Image, ImageColor, ImageDraw
 
 from epiframe import fonts
 from epiframe.processing.orientation import Orientation, Position, SafeMargins
+from epiframe.tiles.area import photo_margins
 from epiframe.weather.openweather import Units, Weather, WeatherError
 
 # the font files of ePiframe 2.0-2.3 under their old names: plugins import them
@@ -88,7 +89,7 @@ class StampSettings:
             horizontal=bool(config.getint("horizontal")),
             rotation=config.getint("rotation"),
             turned=Orientation.from_config(config).turned,
-            margins=SafeMargins.from_config(config),
+            margins=photo_margins(config),
         )
 
     @property
