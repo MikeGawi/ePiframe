@@ -139,6 +139,8 @@ def placements_from(
                     int(form.get(f"row-{key}", "1")) - 1,
                     Edge(form.get(f"edge-{key}", Edge.LEFT)),
                     _theme(form.get(f"theme-{key}", "")),
+                    int(form.get(f"columns-{key}", "1")),
+                    int(form.get(f"rows-{key}", "1")),
                 )
             )
         except ValueError:

@@ -148,7 +148,8 @@ class FrameTiles:
         edge: Edge | None = placement.edge if strip else None
         theme = Theme.from_config(self.config, placement.theme)
         language = self.config.get("language")
-        return Tile(image, placement.size, edge, photo, theme, language)
+        cells = self.grid.span(placement)
+        return Tile(image, placement.size, edge, photo, theme, language, cells=cells)
 
 
 def _draw(image: Image.Image, box: Box, tile: Tile, source: TileSource) -> bool:

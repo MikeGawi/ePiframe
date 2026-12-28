@@ -107,7 +107,7 @@ class Grid:
         """The cells ``placement`` takes (outside the grid too)."""
         if placement.size is TileSize.STRIP:
             return self._strip_cells(placement.edge)
-        columns, rows = placement.size.cells
+        columns, rows = placement.span
         return {
             (placement.column + column, placement.row + row)
             for column in range(columns)
@@ -122,6 +122,12 @@ class Grid:
 
     def _row_cells(self, row: int) -> set[Cell]:
         return {(column, row) for column in range(self.columns)}
+
+    def span(self, placement: Placement) -> tuple[int, int]:
+        """Columns and rows of ``placement`` (a strip: as long as the grid)."""
+        if placement.size is not TileSize.STRIP:
+            return placement.span
+        return (1, self.rows) if placement.edge.vertical else (self.columns, 1)
 
     def inside(self, placement: Placement) -> bool:
         cells = self.cells(placement)

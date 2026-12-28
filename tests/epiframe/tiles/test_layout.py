@@ -62,6 +62,32 @@ def test_unreadable_file(
 def test_placement_text() -> None:
     assert PLACEMENTS[0].text() == "strip at the right"
     assert PLACEMENTS[1].text() == "small at column 1, row 3"
+    cells = Placement("calendar", TileSize.CELLS, 1, 0, columns=3, rows=2)
+    assert cells.text() == "3 x 2 cells at column 2, row 1"
+
+
+def test_cells_tile(tmp_path: Path) -> None:
+    path = tmp_path / "tiles.cfg"
+    placement = Placement("calendar", TileSize.CELLS, 1, 0, columns=3, rows=2)
+
+    write_layout(path, [placement])
+
+    assert path.read_text() == (
+        "[calendar]\nsize = cells\ncolumn = 1\nrow = 0\ncolumns = 3\nrows = 2\n"
+    )
+    assert read_layout(path) == [placement]
+    assert placement.span == (3, 2)
+    assert Placement("clock", TileSize.WIDE, columns=3).span == (2, 1)
+
+
+def test_cells_tile_without_cells(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "tiles.cfg"
+    path.write_text("[calendar]\nsize = cells\ncolumns = 0\n")
+
+    assert read_layout(path) == []
+    assert "at least one column and one row" in caplog.text
 
 
 def test_a_tile_with_its_own_theme(tmp_path: Path) -> None:

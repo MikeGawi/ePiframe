@@ -13,9 +13,17 @@ weather stamp), e.g.::
     row = 0
     theme = clear
 
-Columns and rows count from 0 (the WebUI shows them from 1); ``theme`` is
-optional (``tile_theme`` without it). A section that can't be read is logged
-and skipped.
+    [spotify]
+    size = cells
+    column = 1
+    row = 0
+    columns = 3
+    rows = 2
+
+Columns and rows count from 0 (the WebUI shows them from 1); ``columns`` and
+``rows`` (from 1) only with the size ``cells``; ``theme`` is optional
+(``tile_theme`` without it). A section that can't be read is logged and
+skipped.
 """
 
 import configparser
@@ -53,6 +61,8 @@ def read_layout(path: Path) -> list[Placement]:
                     section.getint("row", 0),
                     Edge(section.get("edge", Edge.LEFT)),
                     _theme(section.get("theme", "")),
+                    section.getint("columns", 1),
+                    section.getint("rows", 1),
                 )
             )
         except ValueError as error:
@@ -72,6 +82,8 @@ def write_layout(path: Path, placements: list[Placement]) -> None:
             lines.append(f"edge = {placement.edge}")
         else:
             lines += [f"column = {placement.column}", f"row = {placement.row}"]
+        if placement.size is TileSize.CELLS:
+            lines += [f"columns = {placement.columns}", f"rows = {placement.rows}"]
         if placement.theme:
             lines.append(f"theme = {placement.theme}")
         lines.append("")

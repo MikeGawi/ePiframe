@@ -45,6 +45,13 @@ def test_pages(client: FlaskClient, url: str, text: str) -> None:
     assert text in response.text
 
 
+def test_back_to_the_top_on_every_page(client: FlaskClient) -> None:
+    for url in ("/", "/settings/General", "/plugins"):
+        page = client.get(url, follow_redirects=True).text
+        assert 'id="to-top"' in page
+        assert 'aria-label="Back to the top"' in page
+
+
 def test_home_buttons(client: FlaskClient) -> None:
     page = client.get("/").text
 
