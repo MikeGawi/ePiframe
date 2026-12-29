@@ -954,8 +954,9 @@ icons on.
 
 ### Tiles
 
-Plugins that support it (and the weather stamp) draw a **tile** in a grid on the photo, like the widgets of a phone's
-home screen. The grid has cells of `[Display]->tile_cell` pixels (empty: about a fifth of the longer side, e.g. 160 at
+Plugins that support it, the [weather stamp](#weather-stamp) and the [photo info stamp](#photo-info-stamp) draw a
+**tile** in a grid on the photo, like the widgets of a phone's home screen; the photo itself can also take only a part of
+the grid, the tiles beside it ([The photo in a part of the display](#the-photo-in-a-part-of-the-display)). The grid has cells of `[Display]->tile_cell` pixels (empty: about a fifth of the longer side, e.g. 160 at
 800x480: 5x3 cells), lies inside the [safe margins](#safe-margins) and is aligned to whole bytes of the panel. A tile is
 `small` (1 cell), `wide` (2x1), `large` (2x2), `cells` (any rectangle of cells: the columns and the rows are chosen on
 the *Tiles* page, e.g. 3x2) or a `strip` along an edge (a whole column or row): the photo is then fitted into the rest
@@ -970,7 +971,8 @@ frame (a new or moved strip converts the photo again). The layout is kept in `ti
 of a plugin that is turned off stays there and comes back with it.
 
 The weather stamp becomes a tile with `[Weather]->position=4` (small: the icon above the temperature; wide: side by
-side, both as big as the tile allows); `0`-`3` keep it in a corner as before.
+side, both as big as the tile allows); `0`-`3` keep it in a corner as before. The photo info stamp becomes a tile the
+same way, with `[Photo info]->info_position=4` (the date, the place and the caption one under another).
 
 All tiles have one look, `[Display]->tile_theme`: `light` (a white card), `dark` (a black card) or `clear` (no card,
 white text outlined in black, right on the photo); a tile can have its own theme on the *Tiles* page. The colors follow

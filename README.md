@@ -44,7 +44,8 @@ from a web interface, a Telegram bot or a REST API.
   minutes apart), newest or oldest first, new photos first, the previous photo again, filters by date and number of
   photos.
 * **Weather** from [OpenWeather](https://openweathermap.org/api), as a stamp in a corner or a tile.
-* **[Tiles](INSTALL.md#tiles)** of plugins on the photo: a calendar, the song playing now and more.
+* **[Tiles](INSTALL.md#tiles)** on the photo or beside it: plugins (a calendar, the song playing now and more), the
+  weather and the photo info.
 * **Control from anywhere:**
   * a web interface with live status, logs, statistics charts, all settings with their help texts, tools,
     diagnostics and plugin pages, in a light and a dark theme;
