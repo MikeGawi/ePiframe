@@ -808,10 +808,22 @@ def test_plugin_cadence(
     assert "cadence=between" in path.read_text()
 
 
+def test_cadence_of_a_disabled_plugin(
+    plugin_client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pages, "cadence_file", lambda plugin: tmp_path / "c.cfg")
+
+    response = plugin_client.get("/plugins/plugin3/source/cadence")  # is_enabled=0
+
+    assert response.status_code == HTTPStatus.OK
+    assert 'href="/plugins/plugin3/source/cadence" aria-current="page"' in response.text
+
+
 def test_cadence_of_a_plugin_that_isnt_a_source(
     plugin_web: WebUI, plugin_client: FlaskClient
 ) -> None:
-    with patch.object(type(plugin_web.frame.plugins), "sources", return_value=[]):
+    plugin = next(p for p in plugin_web.frame.plugins.plugins if p.folder == "plugin1")
+    with patch.object(type(plugin), "is_source", return_value=False):
         response = plugin_client.get("/plugins/plugin1/source/cadence")
 
     assert response.status_code == HTTPStatus.NOT_FOUND

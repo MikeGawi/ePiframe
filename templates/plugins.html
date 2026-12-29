@@ -116,7 +116,7 @@
 			</dl>
 		</section>
 		{% set has_login = plugin.implements("oauth_login") %}
-		{% set has_cadence = plugin.implements("source_photos") or plugin.implements("source_changes") %}
+		{% set has_cadence = plugin.is_source() %}
 		{% if sections | length > 1 or has_login or has_cadence %}
 		<nav class="section-tabs section-tabs-sub nav nav-underline flex-nowrap mb-2" aria-label="Sections">
 			{% for name in sections %}

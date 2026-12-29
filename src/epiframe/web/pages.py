@@ -417,10 +417,11 @@ def plugin_settings(folder: str, section: str | None = None) -> Any:
 
 @admin_required
 def plugin_cadence(folder: str) -> Any:
-    """The cadence of a source plugin (:mod:`epiframe.plugins.cadence`)."""
+    """The cadence of a source plugin (:mod:`epiframe.plugins.cadence`), also
+    of a disabled one (it is set before the plugin is turned on)."""
     loaded = _loaded()
     plugin = _plugin(loaded, folder)
-    if plugin not in context().frame.plugins.sources():
+    if not plugin.is_source():
         abort(404)
     config = CadenceConfig(cadence_file(plugin))
     names = config.get_section_properties(CADENCE_SECTION)
