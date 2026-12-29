@@ -61,6 +61,7 @@ def test_minimal_plugin(folder: Path) -> None:
     # not declared entries of the default file are plain strings
     assert plugin.config.get("size") == "7"
     assert [hook for hook in HOOKS if plugin.implements(hook)] == []
+    assert not plugin.is_source()
 
 
 def test_default_hooks_do_nothing(folder: Path, tmp_path: Path) -> None:
@@ -91,6 +92,7 @@ def test_hooks_and_settings(folder: Path, tmp_path: Path) -> None:
 
     assert plugin.implements("source_photos")
     assert plugin.implements("preprocess_photo")
+    assert plugin.is_source()
     assert not plugin.implements("postprocess_photo")
     assert plugin.config.getint("size") == 7
     assert [photo.id for photo in plugin.source_photos()] == ["a.jpg"]

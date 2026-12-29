@@ -210,6 +210,11 @@ class Plugin:
             raise ValueError(f"Unknown plugin hook {hook!r}")
         return getattr(type(self), hook) is not getattr(Plugin, hook)
 
+    def is_source(self) -> bool:
+        """Whether the plugin is a photo source (``source_photos`` or
+        ``source_changes``), enabled or not."""
+        return self.implements("source_photos") or self.implements("source_changes")
+
     # -------------------------------------------------------------- photo source
 
     def source_photos(self) -> Iterable[Photo]:
