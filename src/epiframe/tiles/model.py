@@ -5,11 +5,12 @@ draw (:meth:`~epiframe.plugins.base.Plugin.tile_sizes`) and draws different
 content for each (:meth:`~epiframe.plugins.base.Plugin.draw_tile`):
 
 - ``small``: one cell; ``wide``: two cells side by side; ``large``: 2x2 cells;
+- ``cells``: any rectangle of columns x rows (for plugins made for 2.6);
 - ``strip``: a whole column or row at an edge of the grid; the photo is fitted
   into the rest of the display (a reserved strip, e.g. a calendar beside it).
 
-Each tile source (a plugin, the weather stamp) has one tile at most, and two
-tiles never share a cell.
+Each tile source (a plugin, the weather stamp, the photo info stamp) has one tile
+at most, and two tiles never share a cell.
 
 The photo area (``[Display] photo_area``): the photo fills the whole display, a
 half of it or a rectangle of cells; the rest is free for tiles.

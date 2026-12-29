@@ -186,6 +186,8 @@ HDMI:
 - [ ] Long pages in the WebUI (*Settings*, a plugin's settings, *Plugins*, *Tiles*): the menu and the tabs stay in
       place while the page scrolls, the round arrow at the bottom right (above the Save bar) goes back to the top;
       on a phone too
+- [ ] After the update, without a hard refresh: the pages take the new `epiframe.js` / `epiframe.css` (the
+      addresses end with `?v=<time>`, the browser's network tab shows them fetched again)
 - [ ] Two photos side by side (`photo_pairs=1`, a horizontal frame): two portrait phone photos fill the halves
       (`background_color` white, crop and photo), a landscape one comes alone; turned to a vertical frame two landscape
       photos stand one above the other; each photo has its own info stamp (in its half, clear

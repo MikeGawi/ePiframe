@@ -272,9 +272,10 @@ safe_margin_bottom=0
 # Default: 0 (off)
 safe_margin_image=0
 
-# Size of a cell of the grid of tiles in pixels (plugins and the weather stamp can
-# draw tiles of 1, 2 or 4 cells, or a strip along an edge; see Plugins -> Tiles in
-# the WebUI). A multiple of 8, at least 16.
+# Size of a cell of the grid of tiles in pixels (plugins, the weather stamp and the
+# photo info stamp can draw tiles of 1, 2 or 4 cells, any rectangle of cells or a
+# strip along an edge, and the photo can take a part of the grid; see Plugins ->
+# Tiles in the WebUI). A multiple of 8, at least 16.
 # Default: empty (about a fifth of the longer side of the display, e.g. 160 at 800x480)
 tile_cell=
 
