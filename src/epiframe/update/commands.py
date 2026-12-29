@@ -14,12 +14,16 @@ from epiframe.config import paths
 from epiframe.display.calibration import calibration_image, save_calibration
 from epiframe.display.pattern import Pattern, pattern_image
 from epiframe.display.welcome import Welcome, welcome_image
+from epiframe.photos import stamp as info_stamp
+from epiframe.photos.index import PhotoIndex
+from epiframe.photos.info import PhotoInfo
 from epiframe.processing.imagemagick import ImageMagickError, Thumbnails
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.temporary.message import message_picture
 from epiframe.temporary.model import ContentFile, Kind, Layout, picture_file
 from epiframe.update import UpdateError
 from epiframe.update.fetch import Originals
+from epiframe.update.info import stamp_info
 from epiframe.update.pipeline import Pipeline, clean_file
 from epiframe.update.times import Step, StepTimes
 
@@ -48,8 +52,18 @@ class FileCommands:
         with times.measure(Step.GETTING):
             original = self.originals.copy(source)
         with times.measure(Step.CONVERSION):
-            self.pipeline.convert(original, self.pipeline.target, None)
+            info = self._info(original)
+            self.pipeline.keep_info(info)
+            self.pipeline.convert(original, self.pipeline.target, None, info=info)
         times.log()
+
+    def _info(self, original: Path) -> PhotoInfo | None:
+        """The photo info of the ``original`` file itself (no photo of the index)."""
+        config = self.pipeline.config
+        if not info_stamp.is_on(config):
+            return None
+        with PhotoIndex(config.get("photo_db_file")) as index:  # the place names
+            return stamp_info(config, self.pipeline.magick, index, original)
 
     def _newest_original(self) -> Path:
         newest = self.originals.newest()
@@ -64,7 +78,9 @@ class FileCommands:
         clean = self.pipeline.clean
         if not clean.is_file():  # a calibration pattern, convert=0
             raise UpdateError(f"No converted photo to put the overlays on: {clean}!")
-        self.pipeline.compose(clean, self.pipeline.target, None)
+        self.pipeline.compose(
+            clean, self.pipeline.target, None, self.pipeline.stored_info()
+        )
 
     def temporary(self) -> None:
         """Make the picture of the temporary content (a message on the whole

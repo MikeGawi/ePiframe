@@ -32,10 +32,20 @@ from a web interface, a Telegram bot or a REST API.
 * **Scheduling:** change the photo every N minutes or at fixed times (e.g. every morning), show some photos
   longer (a *hot word* in the photo comment or description), hold a photo, off hours per day of the week (also
   by the sunrise and sunset) with HDMI display power control.
-* **Selection:** random (every photo once per cycle, never the same one twice in a row), newest or oldest first,
-  filters by date and number of photos.
+* **[Uploaded photos one after another](INSTALL.md#uploaded-photos)** - a Telegram album or several files in the WebUI
+  are shown one after another; the caption sets how long (`2h`, `18:00`) or keeps the photo in the library; the
+  photos sent by the bot carry their date, place and source.
+* **[Immich and Nextcloud](INSTALL.md#immich-and-nextcloud)** - official plugins bring the photos of an Immich server
+  or of Nextcloud / WebDAV folders; an SMB share of a NAS as the local folder, step by step.
+* **[The photo in a part of the display](INSTALL.md#the-photo-in-a-part-of-the-display)** - a half or a rectangle of
+  cells, the rest free for tiles.
+* **Two portrait photos side by side** on a horizontal frame (two landscape ones stacked on a vertical frame).
+* **Selection:** random (every photo once per cycle, never the same one twice in a row, no series of shots taken
+  minutes apart), newest or oldest first, new photos first, the previous photo again, filters by date and number of
+  photos.
 * **Weather** from [OpenWeather](https://openweathermap.org/api), as a stamp in a corner or a tile.
-* **[Tiles](INSTALL.md#tiles)** of plugins on the photo: a calendar, the song playing now and more.
+* **[Tiles](INSTALL.md#tiles)** on the photo or beside it: plugins (a calendar, the song playing now and more), the
+  weather and the photo info.
 * **Control from anywhere:**
   * a web interface with live status, logs, statistics charts, all settings with their help texts, tools,
     diagnostics and plugin pages, in a light and a dark theme;
@@ -56,7 +66,33 @@ from a web interface, a Telegram bot or a REST API.
 	<img src="docs/assets/frame.webp" alt="ePiframe changing photos on an e-Paper display">
 </p>
 
-### New in 2.5 🎉
+### New in 2.6 🎉
+
+* **[Photo info stamp](INSTALL.md#photo-info-stamp)** - the date taken, the place (from the GPS of the photo) and the
+  caption, in a corner on the line of the weather stamp or in a tile; on each photo of a pair.
+* **[Two photos side by side](INSTALL.md#two-photos-side-by-side)** - two portrait photos on a horizontal frame (two
+  landscape ones stacked on a vertical frame), with a white, black or no gap.
+* **[The photo in a part of the display](INSTALL.md#the-photo-in-a-part-of-the-display)** - a half or a rectangle of
+  cells, the rest free for tiles; **[tiles of any cells](INSTALL.md#tiles)** too, e.g. a calendar of three days side by
+  side.
+* **[Order of the photos](INSTALL.md#order-of-the-photos)** - new photos first, no series of shots taken minutes apart,
+  the previous photo again (a button, the bot, the API).
+* **[Without the Internet](INSTALL.md#without-the-internet)** - the next photos and the weather forecast fetched ahead,
+  so the frame goes on showing photos offline.
+* **[Immich and Nextcloud](INSTALL.md#immich-and-nextcloud)** plugins, and an SMB share of a NAS as the local folder.
+* **[Cadence of a photo source](INSTALL.md#cadence-of-a-photo-source)** - a source every N-th photo or in a time window
+  (by the sun times, the weekdays), between or instead of the photos.
+* **[Uploaded photos one after another](INSTALL.md#uploaded-photos)** - a Telegram album or several files; the caption
+  sets how long (`2h`, `18:00`) or keeps the photo.
+* **Faster on big libraries** - only the changed folders are scanned again, the next photo in milliseconds even on a
+  Raspberry Pi Zero.
+
+### Earlier in 2.x
+
+<details>
+<summary>New in 2.5, 2.4, 2.3, 2.2, 2.1 and 2.0</summary>
+
+#### 2.5
 
 * **[Setup in the browser](INSTALL.md#setup-in-the-browser)** - a new frame shows its address and a QR code on the
   display (and in the installer); the web interface leads through the display with a test pattern, the photo source and
@@ -74,11 +110,6 @@ from a web interface, a Telegram bot or a REST API.
   Assistant](INSTALL.md#update-from-the-webui-the-bot-or-home-assistant) with the release notes.
 * **[HTTPS](INSTALL.md#https)** - optional, with a self-signed certificate (its fingerprint shown on the frame and in the diagnostics) or your
   own, and [remote access](INSTALL.md#remote-access) guides.
-
-### Earlier in 2.x
-
-<details>
-<summary>New in 2.4, 2.3, 2.2, 2.1 and 2.0</summary>
 
 #### 2.4
 

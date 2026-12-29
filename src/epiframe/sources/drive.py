@@ -24,6 +24,8 @@ index``); a photo change then skips the source while one is due
 
 The id of a Drive photo is its file id; its time is the time the photo was taken
 (EXIF, ``imageMediaMetadata.time``) or, without it, the file modification time.
+Its details (size, place) come from the same metadata, so Drive photos are never
+read by the background indexing.
 """
 
 import re
@@ -40,8 +42,9 @@ from google.oauth2 import service_account
 
 from epiframe.core.media_types import TYPE_TO_EXTENSION
 from epiframe.core.network import download_file
+from epiframe.photos.details import exif_time, place
 from epiframe.photos.index import PhotoIndex
-from epiframe.photos.model import Photo
+from epiframe.photos.model import Details, Photo
 
 DRIVE_SOURCE = "Drive"
 FULL_SCAN_INTERVAL = timedelta(days=7)
@@ -53,9 +56,15 @@ TIMEOUT = 60
 PAGE_SIZE = 1000
 # folders listed with one query ("'a' in parents or 'b' in parents ...")
 FOLDERS_PER_QUERY = 50
-FILE_FIELDS = "id,name,mimeType,parents,trashed,modifiedTime,imageMediaMetadata(time)"
+FILE_FIELDS = (
+    "id,name,mimeType,parents,trashed,modifiedTime,"
+    "imageMediaMetadata(time,width,height,rotation,location)"
+)
 DOWNLOAD_FIELDS = "name,mimeType,description"
 EXIF_TIME_FORMAT = "%Y:%m:%d %H:%M:%S"
+# a new value makes every frame list its tree again once (2: the details of the
+# photos, ePiframe 2.6)
+LISTING_VERSION = "2"
 # shared drives are supported too
 SHARED_DRIVES = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
 
@@ -115,9 +124,17 @@ class DriveFile:
     trashed: bool = False
     modified: str = ""
     taken: str = ""
+    # imageMediaMetadata: the stored size, quarter turns clockwise, the place
+    width: int | None = None
+    height: int | None = None
+    rotation: int = 0
+    latitude: float | None = None
+    longitude: float | None = None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "DriveFile":
+        image = data.get("imageMediaMetadata", {})
+        location = image.get("location", {})
         return cls(
             id=data["id"],
             name=data.get("name", ""),
@@ -125,7 +142,12 @@ class DriveFile:
             parents=tuple(data.get("parents", ())),
             trashed=data.get("trashed", False),
             modified=data.get("modifiedTime", ""),
-            taken=data.get("imageMediaMetadata", {}).get("time", ""),
+            taken=image.get("time", ""),
+            width=image.get("width"),
+            height=image.get("height"),
+            rotation=image.get("rotation", 0),
+            latitude=location.get("latitude"),
+            longitude=location.get("longitude"),
         )
 
     @property
@@ -142,6 +164,14 @@ class DriveFile:
             return datetime.strptime(self.taken, EXIF_TIME_FORMAT)
         except ValueError:  # missing or invalid, e.g. "0000:00:00 00:00:00"
             return datetime.fromisoformat(self.modified)
+
+    def details(self) -> Details:
+        """The details of the photo (the size turned by ``rotation``)."""
+        width, height = self.width or None, self.height or None
+        if self.rotation % 2:
+            width, height = height, width
+        latitude, longitude = place(self.latitude, self.longitude)
+        return Details(exif_time(self.taken), width, height, latitude, longitude)
 
 
 @dataclass(frozen=True)
@@ -293,7 +323,8 @@ class DriveSource:
     def settings(self) -> str:
         """Source settings; a change forces a full listing."""
         extensions = ",".join(sorted(self.extensions))
-        return f"{','.join(self.roots)}|{int(self.recursive)}|{extensions}"
+        roots = ",".join(self.roots)
+        return f"{roots}|{int(self.recursive)}|{extensions}|{LISTING_VERSION}"
 
     def _is_photo(self, file: DriveFile) -> bool:
         return is_photo(file, self.extensions)
@@ -343,7 +374,7 @@ class DriveSource:
                 if self.recursive:
                     subfolders.append(file.id)
             elif self._is_photo(file):
-                yield Photo(file.id, DRIVE_SOURCE, file.created())
+                yield Photo(file.id, DRIVE_SOURCE, file.created(), file.details())
 
     # -------------------------------------------------------------------- index
 
@@ -485,7 +516,8 @@ class DriveSource:
         if file is not None and file.is_folder:
             return  # renamed or moved inside the tree
         if file is not None and self._wanted(file, folders):
-            index.add_photos([Photo(file.id, DRIVE_SOURCE, file.created())])
+            photo = Photo(file.id, DRIVE_SOURCE, file.created(), file.details())
+            index.add_photos([photo])
         else:  # gone, trashed, moved out of the tree or not a photo anymore
             index.remove_photos(DRIVE_SOURCE, [change.file_id])
 

@@ -16,6 +16,7 @@ from epiframe.weather.stamp import (
     StampSettings,
     draw_stamp,
     round_half_up,
+    stamp_width,
     temperature_text,
 )
 
@@ -43,6 +44,7 @@ class Config:
                 ),
                 "0",
             )
+            | {"photo_area": "whole"}
             | values
         )
 
@@ -270,3 +272,17 @@ def test_font_names_of_older_versions() -> None:
     )
     assert TEXT_FONT.is_file()
     assert WEATHER_FONT.is_file()
+
+
+def test_forecast_mark() -> None:
+    assert temperature_text(3.4, "metric", forecast=True) == "~3°C"
+
+
+def test_stamp_width() -> None:
+    sunny = Weather(21, "01d")
+
+    narrow = stamp_width(sunny, "metric", 20)
+
+    assert 40 < narrow < stamp_width(Weather(-21, "01d"), "metric", 20)
+    assert stamp_width(sunny, "metric", 40) > narrow
+    assert stamp_width(Weather(21, "??"), "metric", 20) < narrow  # no icon

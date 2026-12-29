@@ -7,10 +7,13 @@ import requests_mock
 
 from epiframe.weather.openweather import (
     API_URL,
+    FORECAST_URL,
     HIDDEN,
+    Slot,
     Units,
     Weather,
     WeatherError,
+    fetch_forecast,
     fetch_weather,
 )
 
@@ -151,3 +154,29 @@ def test_error_message_hides_the_key(http: requests_mock.Mocker) -> None:
         fetch()
 
     assert KEY not in str(raised.value)
+
+
+FORECAST = {
+    "list": [
+        {"dt": 1_700_000_000, "main": {"temp": 3.5}, "weather": [{"icon": "04n"}]},
+        {"dt": 1_700_010_800, "main": {"temp": 2}, "weather": [{"icon": "13n"}]},
+    ]
+}
+
+
+def test_fetch_forecast(http: requests_mock.Mocker) -> None:
+    http.get(FORECAST_URL, json=FORECAST)
+
+    with requests.Session() as session:
+        slots = fetch_forecast(KEY, "53.27", "7.77", "metric", session=session)
+
+    assert slots == [Slot(1_700_000_000, 3.5, "04n"), Slot(1_700_010_800, 2.0, "13n")]
+    assert http.last_request is not None
+    assert http.last_request.qs["appid"] == [KEY]
+
+
+def test_unexpected_forecast(http: requests_mock.Mocker) -> None:
+    http.get(FORECAST_URL, json={"list": [{"dt": 1}]})
+
+    with pytest.raises(WeatherError, match="Unexpected forecast data"):
+        fetch_forecast(KEY, "1", "2", "metric")

@@ -63,6 +63,20 @@ def test_cells_and_boxes() -> None:
     assert not grid.inside(Placement("clock", TileSize.WIDE, column=4, row=0))
 
 
+def test_cells_of_any_rectangle() -> None:
+    grid = Grid.make((800, 480), SafeMargins())
+    cells = Placement("calendar", TileSize.CELLS, 1, 0, columns=3, rows=2)
+
+    assert grid.cells(cells) == {(1, 0), (2, 0), (3, 0), (1, 1), (2, 1), (3, 1)}
+    assert grid.box(cells) == (160, 0, 640, 320)
+    assert grid.span(cells) == (3, 2)
+    assert grid.inside(cells)
+    assert not grid.inside(Placement("calendar", TileSize.CELLS, 3, 0, columns=3))
+    strip = Placement("calendar", TileSize.STRIP, edge=Edge.TOP)
+    assert grid.span(strip) == (5, 1)
+    assert grid.span(Placement("calendar", TileSize.STRIP)) == (1, 3)
+
+
 @pytest.mark.parametrize(
     ("edge", "box"),
     [

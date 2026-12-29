@@ -145,8 +145,20 @@ def plugin_problems_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
 
 @pytest.fixture
 def global_config(tmp_path: Path) -> ConfigManager:
-    """ePiframe's configuration with the defaults."""
-    return ConfigManager(tmp_path / "epiframe.cfg", paths.CONFIG_FILE_DEFAULT)
+    """ePiframe's configuration with the defaults (:func:`default_config`)."""
+    return default_config(tmp_path)
+
+
+def default_config(folder: Path) -> ConfigManager:
+    """ePiframe's configuration with the defaults in ``folder``; its folders (the
+    photos, the cache) there too, not in the folder the tests run in."""
+    file = folder / "epiframe.cfg"
+    file.write_text(
+        f"[Sources]\nlocal_path={folder / 'photos'}\n\n"
+        f"[General]\ncache_path={folder / 'cache'}\n",
+        encoding="utf-8",
+    )
+    return ConfigManager(file, paths.CONFIG_FILE_DEFAULT)
 
 
 @pytest.fixture
@@ -227,39 +239,58 @@ def make_photo(tmp_path: Path, global_config: ConfigManager) -> MakePhoto:
     return make
 
 
-TILE_PIXELS = {
-    TileSize.SMALL: (CELL, CELL),
-    TileSize.WIDE: (2 * CELL, CELL),
-    TileSize.LARGE: (2 * CELL, 2 * CELL),
+# the cells of a strip at each edge (a grid of 5 x 3 cells)
+STRIP_CELLS = {
+    Edge.LEFT: (1, 3),
+    Edge.RIGHT: (1, 3),
+    Edge.TOP: (5, 1),
+    Edge.BOTTOM: (5, 1),
 }
-STRIP_PIXELS = {
-    Edge.LEFT: (CELL, 3 * CELL),
-    Edge.RIGHT: (CELL, 3 * CELL),
-    Edge.TOP: (5 * CELL, CELL),
-    Edge.BOTTOM: (5 * CELL, CELL),
-}
+# the shapes of the CELLS tiles every plugin should draw
+CELL_SHAPES = ((1, 1), (3, 2), (1, 3), (4, 1), (5, 3))
+
+
+def _span(size: TileSize, edge: Edge, cells: tuple[int, int]) -> tuple[int, int]:
+    if size is TileSize.STRIP:
+        return STRIP_CELLS[edge]
+    return cells if size is TileSize.CELLS else size.cells
 
 
 @pytest.fixture
 def make_tile(global_config: ConfigManager) -> MakeTile:
-    """``make_tile(size, edge=Edge.RIGHT, theme=ThemeName.LIGHT, language="en")``:
-    a tile on the sample photo (a strip on the background color)."""
+    """``make_tile(size, edge=Edge.RIGHT, theme=ThemeName.LIGHT, language="en",
+    cells=(3, 2))``: a tile on the sample photo (a strip on the background
+    color); ``cells``: the columns and rows of a ``CELLS`` tile."""
 
     def make(
         size: TileSize,
         edge: Edge = Edge.RIGHT,
         theme: ThemeName = ThemeName.LIGHT,
         language: str = "en",
+        cells: tuple[int, int] = (3, 2),
     ) -> Tile:
-        strip = size is TileSize.STRIP
-        pixels = STRIP_PIXELS[edge] if strip else TILE_PIXELS[size]
-        image = sample_photo(Display(*pixels, "RGB"))
-        if strip:
-            image = Image.new("RGB", pixels, "white")
         chosen = Theme.from_config(global_config, theme)
-        return Tile(image, size, edge if strip else None, None, chosen, language)
+        return tile_of(size, edge, chosen, language, cells)
 
     return make
+
+
+def tile_of(
+    size: TileSize,
+    edge: Edge,
+    theme: Theme,
+    language: str,
+    cells: tuple[int, int],
+) -> Tile:
+    """The tile of :func:`make_tile`."""
+    strip = size is TileSize.STRIP
+    span = _span(size, edge, cells)
+    pixels = (span[0] * CELL, span[1] * CELL)
+    image = sample_photo(Display(*pixels, "RGB"))
+    if strip:
+        image = Image.new("RGB", pixels, "white")
+    edge_of = edge if strip else None
+    return Tile(image, size, edge_of, None, theme, language, cells=span)
 
 
 # -------------------------------------------------------------------- checks
@@ -287,10 +318,17 @@ def check_tiles(plugin: Plugin, make_tile: MakeTile) -> None:
 
 
 def _tiles(sizes: list[TileSize], make_tile: MakeTile) -> Iterator[Tile]:
-    edges = (Edge.RIGHT, Edge.BOTTOM)
     for size in sizes:
         for theme in ThemeName:
-            if size is TileSize.STRIP:
-                yield from (make_tile(size, edge, theme) for edge in edges)
-            else:
-                yield make_tile(size, theme=theme)
+            yield from _shapes(size, theme, make_tile)
+
+
+def _shapes(size: TileSize, theme: ThemeName, make_tile: MakeTile) -> Iterator[Tile]:
+    """The tiles of ``size`` to check: a strip at two edges, cells of several
+    shapes."""
+    if size is TileSize.STRIP:
+        yield from (make_tile(size, edge, theme) for edge in (Edge.RIGHT, Edge.BOTTOM))
+    elif size is TileSize.CELLS:
+        yield from (make_tile(size, theme=theme, cells=one) for one in CELL_SHAPES)
+    else:
+        yield make_tile(size, theme=theme)

@@ -48,6 +48,19 @@
 		}
 	}, true);
 
+	// the button back to the top shows once a long page is scrolled down
+	const toTop = document.getElementById("to-top");
+	if (toTop) {
+		const shown = function () { toTop.hidden = window.scrollY < 400; };
+		window.addEventListener("scroll", shown, { passive: true });
+		shown();
+		toTop.addEventListener("click", function () {
+			const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+			document.getElementById("content").focus({ preventScroll: true });
+		});
+	}
+
 	// highlight the upload zone while a file is dragged over it
 	document.addEventListener("dragenter", function (event) {
 		const zone = event.target.closest && event.target.closest(".drop-zone");

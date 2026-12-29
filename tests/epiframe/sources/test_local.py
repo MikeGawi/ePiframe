@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from epiframe.photos import index as index_module
 from epiframe.photos.index import PhotoIndex
 from epiframe.photos.selection import Selection
 from epiframe.sources import local as local_module
@@ -550,3 +551,194 @@ def test_empty(tmp_path: Path, entries: list[str] | None, empty: bool) -> None:
         touch(folder / name)
 
     assert LocalSource(str(folder), True, EXTENSIONS).empty() is empty
+
+
+# ------------------------------------------------------ incremental scan (2.6)
+
+
+def listed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The folders the scan lists (``os.scandir``)."""
+    paths: list[str] = []
+    scandir = os.scandir
+
+    def recording(path: str) -> Any:
+        paths.append(os.path.relpath(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", recording)
+    return paths
+
+
+def test_only_changed_folders_are_listed(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    paths = listed(monkeypatch)
+
+    source.sync(index, NOW + timedelta(hours=1))
+    touch(library / "2023" / "deep" / "new.jpg")
+    source.sync(index, NOW + timedelta(hours=2))
+
+    # empty() lists the root (the unavailable check), only "deep" is read
+    assert paths == [os.path.relpath(library)] * 2 + [
+        os.path.relpath(library / "2023" / "deep")
+    ]
+
+
+def test_new_folders_in_a_changed_folder(library: Path, index: PhotoIndex) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+
+    touch(library / "2024" / "trip" / "day1" / "a.jpg")
+    touch(library / "2024" / "trip" / "b.jpg")
+    touch(library / "2024" / "trip" / ".thumbs" / "c.jpg")
+    result = source.sync(index, NOW + timedelta(hours=1))
+
+    assert (result.folders, result.scanned, result.photos) == (6, 3, 6)
+    assert [Path(photo_id).name for photo_id in ids(index)][-2:] == ["b.jpg", "a.jpg"]
+    state = index.source_state(LOCAL_SOURCE)
+    assert FOLDER_KEY + str(library / "2024" / "trip" / "day1") in state
+    assert source.sync(index, NOW + timedelta(hours=2)).scanned == 0
+
+
+def test_renamed_folder(library: Path, index: PhotoIndex) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+
+    (library / "2023").rename(library / "2022")
+    result = source.sync(index, NOW + timedelta(hours=1))
+
+    assert (result.folders, result.scanned, result.photos) == (4, 3, 4)
+    assert "2023" not in " ".join([*ids(index), *index.source_state(LOCAL_SOURCE)])
+    assert os.path.relpath(library / "2022" / "deep" / "z.jpg") in ids(index)
+
+
+def test_new_link_to_a_known_folder_is_not_read_twice(
+    library: Path, index: PhotoIndex
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+
+    (library / "2024" / "same").symlink_to(library / "2023")
+    result = source.sync(index, NOW + timedelta(hours=1))
+
+    assert (result.scanned, result.photos) == (1, 4)
+
+
+def test_changed_folder_gone_before_it_is_read(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    touch(library / "2024" / "new.jpg")
+    monkeypatch.setattr(source, "_read_folder", lambda path, visited: None)
+
+    result = source.sync(index, NOW + timedelta(hours=1))
+
+    assert (result.scanned, result.photos) == (0, 4)  # the next scan finds it gone
+
+
+def test_unavailable_check_doesnt_count_the_photos(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    counts: list[str] = []
+    count = index.count_source
+
+    def counting(name: str) -> int:
+        counts.append(name)
+        return count(name)
+
+    monkeypatch.setattr(index, "count_source", counting)
+
+    source.sync(index, NOW + timedelta(hours=1))
+
+    assert counts == [LOCAL_SOURCE]  # the photos of the result
+
+
+# ----------------------------------------------------- the end of a full scan
+
+
+@pytest.fixture
+def small_transactions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(local_module, "STATE_CHUNK", 1)
+    monkeypatch.setattr(index_module, "SWEEP_ROWS", 1)
+
+
+@pytest.mark.usefixtures("small_transactions")
+def test_end_of_a_full_scan_in_small_transactions(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    for path in (library / "2024").iterdir():
+        path.unlink()
+    (library / "2024").rmdir()
+    removals: list[list[str]] = []
+    remove = index.remove_source_state
+
+    def recording(name: str, keys: Any) -> None:
+        removals.append(list(keys))
+        remove(name, removals[-1])
+
+    monkeypatch.setattr(index, "remove_source_state", recording)
+
+    source.sync(index, NOW + timedelta(days=2))
+
+    assert index.count_source(LOCAL_SOURCE) == 3
+    # the gone folder, the 3 seen marks one by one, then the pass in one
+    assert [len(keys) for keys in removals][-5:] == [1, 1, 1, 1, 3]
+    state = index.source_state(LOCAL_SOURCE)
+    assert not [key for key in state if key.startswith("seen:") or "2024" in key]
+    assert local_module.SWEPT_KEY not in state
+
+
+def stop_at(monkeypatch: pytest.MonkeyPatch, index: PhotoIndex, prefix: str) -> None:
+    """Stop the end of the pass at the first removal of ``prefix`` keys."""
+    remove = index.remove_source_state
+
+    def stopping(source: str, keys: Any) -> None:
+        keys = list(keys)
+        if keys and keys[0].startswith(prefix):
+            raise Stop
+        remove(source, keys)
+
+    monkeypatch.setattr(index, "remove_source_state", stopping)
+
+
+@pytest.mark.parametrize("prefix", [FOLDER_KEY, "seen:"])
+def test_stopped_end_of_a_full_scan_is_done_again(
+    library: Path, index: PhotoIndex, monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    (library / "2024" / "x.png").unlink()
+    (library / "2024").rmdir()
+    stop_at(monkeypatch, index, prefix)
+
+    with pytest.raises(Stop):
+        source.sync(index, NOW + timedelta(days=2))
+    assert index.count_source(LOCAL_SOURCE) == 3  # swept already
+    monkeypatch.undo()
+
+    result = source.sync(index, NOW + timedelta(days=2))
+
+    assert result.full is True
+    assert index.count_source(LOCAL_SOURCE) == 3
+    assert not source.full_scan_pending(index.source_state(LOCAL_SOURCE), NOW)
+    assert sorted(Path(i).name for i in ids(index)) == ["a.JPG", "b.jpg", "z.jpg"]
+
+
+def test_new_settings_forget_a_swept_pass(library: Path, index: PhotoIndex) -> None:
+    source = LocalSource(str(library), True, EXTENSIONS)
+    source.sync(index, NOW)
+    index.set_source_state(
+        LOCAL_SOURCE, {"scan:pass": "old", local_module.SWEPT_KEY: ""}
+    )
+
+    source.sync(index, NOW)
+
+    assert index.count_source(LOCAL_SOURCE) == 4  # swept with this pass
+    assert local_module.SWEPT_KEY not in index.source_state(LOCAL_SOURCE)

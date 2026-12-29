@@ -23,6 +23,8 @@ from epiframe.service.commands import (
 )
 from epiframe.service.frame import Frame
 from epiframe.service.temporary_commands import (
+    BAD_TIME,
+    is_time,
     layout_of,
     show_image,
     show_message,
@@ -30,9 +32,10 @@ from epiframe.service.temporary_commands import (
 )
 from epiframe.stats.charts import Chart, StatsQuery, chart_data, metric_names
 from epiframe.stats.store import MetricsStore
+from epiframe.uploads.queue import Added, Options
 from epiframe.version import VERSION
 from epiframe.web import settings_endpoints
-from epiframe.web.actor import who
+from epiframe.web.actor import current_name, who
 from epiframe.web.api import DONE, ApiError, Done, allowed, api, doc, forbidden_text
 from epiframe.web.context import context
 from epiframe.web.extensions import Level, Route
@@ -82,36 +85,78 @@ def get_image(query: ImageQuery) -> Response:
     return send_file(path.absolute(), mimetype=mimetype)
 
 
+UPLOAD_TIME_DOC = (
+    "How long it stays: 30m, 2h, 1d, or until a time, e.g. 18:00; empty: the usual"
+    " time of a photo change"
+)
+
+
 @dataclass(frozen=True)
 class UploadForm:
     file: FileStorage = field(metadata=doc("The photo"))
+    time: str = field(default="", metadata=doc(UPLOAD_TIME_DOC))
+    keep: bool = field(
+        default=False,
+        metadata=doc("Also keep it in the library (the Uploads folder of local_path)"),
+    )
+    caption: str = field(
+        default="", metadata=doc("The caption of the photo info (and the hot word)")
+    )
 
 
-def save_upload(frame: Frame, file: FileStorage) -> None:
-    """Show the uploaded photo ``file`` now (the timer starts again); not while
-    the photo changes (the update writes the same file)."""
+@dataclass(frozen=True)
+class Uploaded:
+    status: str = field(metadata=doc("Always OK"))
+    position: int = field(
+        metadata=doc("Its place in the queue of the uploads (1: the next one)")
+    )
+    now: bool = field(
+        metadata=doc("Shown now (no uploaded photo on the frame and none waits)")
+    )
+
+
+def upload_options(time: str, keep: bool, caption: str) -> Options:
+    """The options of an upload of the WebUI or the API (a wrong time: 400)."""
+    time = time.strip()
+    if time and not is_time(time):
+        raise ApiError(BAD_TIME.format(time))
+    return Options(time, keep, " ".join(caption.split()))
+
+
+def _extension(file: FileStorage) -> str:
+    """The extension of the photo ``file`` (an unknown one: 400)."""
     extension = Path(file.filename or "").suffix[1:].lower()
     if extension not in EXTENSIONS:
         raise ApiError(f"Unknown file type {file.filename!r}!")
-    if frame.busy:
-        raise ApiError(BUSY_ERROR, CONFLICT)
-    file.save(frame.download_file(extension))
-    audit(who(), f"photo {file.filename!r} uploaded")
-    frame.redisplay()
+    return extension
+
+
+def save_upload(frame: Frame, files: list[FileStorage], options: Options) -> Added:
+    """Put the uploaded photos ``files`` into the queue of the uploads (the first
+    one is shown now when no upload is on the frame and none waits); return
+    where the last one is."""
+    extensions = [_extension(file) for file in files]  # all checked first
+    added = Added(0, at_once=False)
+    for file, extension in zip(files, extensions, strict=True):
+        added = frame.upload(file.read(), extension, options, sender=current_name())
+        audit(who(), f"photo {file.filename!r} uploaded")
+    return added
 
 
 @api(
     "Upload photo",
-    description="Converts and displays the photo; the next change is a full"
-    " interval later. Refused (409) while the frame changes the photo.",
+    description="Puts the photo into the queue of the uploaded photos (with the"
+    " bot and the WebUI): shown now when no uploaded photo is on the frame and"
+    " none waits, else after them, each at a photo change.",
     form=UploadForm,
-    response=Done,
-    errors=(BAD_REQUEST, CONFLICT),
+    response=Uploaded,
+    errors=(BAD_REQUEST,),
     level=Level.CONTROL,
 )
-def upload_photo(form: UploadForm) -> Done:
-    save_upload(context().frame, form.file)
-    return DONE
+def upload_photo(form: UploadForm) -> Uploaded:
+    options = upload_options(form.time, form.keep, form.caption)
+    added = save_upload(context().frame, [form.file], options)
+    return Uploaded(DONE.status, added.position, added.at_once)
 
 
 # ------------------------------------------------------------------------ status

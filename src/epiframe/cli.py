@@ -39,6 +39,7 @@ from epiframe.update.commands import FileCommands
 from epiframe.update.flow import Mode, PhotoUpdate
 from epiframe.update.lock import update_lock
 from epiframe.update.pipeline import Pipeline
+from epiframe.update.prefetch import run_prefetch
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, run_indexing
 from epiframe.users.console import USERS_ACTIONS_TAG, UsersConsole
 from epiframe.users.store import Users
@@ -236,6 +237,9 @@ def prepare(
     if instead:
         INSTEAD[instead](FileCommands(pipeline(config, plugins)))
         return
+    if arguments.previous:
+        PhotoUpdate(config, plugins, pipeline(config, plugins), Mode.PREPARE).previous()
+        return
     # run by the service: its background indexing does the full scans
     deferred = os.environ.get(BACKGROUND_INDEX_ENV) == "1"
     PhotoUpdate(
@@ -252,6 +256,13 @@ def index(
 ) -> None:
     """The background indexing of the service: the due full scans."""
     run_indexing(config, plugins)
+
+
+def prefetch(
+    arguments: argparse.Namespace, config: ConfigManager, plugins: PluginManager
+) -> None:
+    """The background prefetch of the service: the next photos fetched ahead."""
+    run_prefetch(config, plugins)
 
 
 def frame_command(action: Action, locked: bool, arguments: argparse.Namespace) -> int:
@@ -312,6 +323,12 @@ def _frame_parsers(
         help="convert the original photo again instead (e.g. a new one uploaded)",
     )
     instead.add_argument(
+        "--previous",
+        action="store_true",
+        help="get and convert the photo shown before instead (each time one "
+        "further back)",
+    )
+    instead.add_argument(
         "--calibrate",
         action="store_true",
         help="make the pattern of the display safe area (safe_margin_* settings) "
@@ -349,6 +366,13 @@ def _frame_parsers(
         "Drive take minutes for big libraries; the service runs them at a low "
         "priority, photo changes use the photos indexed so far.",
     ).set_defaults(handler=partial(frame_command, index, False))
+    commands.add_parser(
+        "prefetch",
+        help="fetch the next photos ahead (the service runs it in the background)",
+        description="The next photos are picked and their files (Google Drive, "
+        "plugins) fetched into cache_path, prefetch_photos of them, so the photo "
+        "changes go on without the internet.",
+    ).set_defaults(handler=partial(frame_command, prefetch, False))
     for name, help_text in (
         ("test-convert", "convert FILE (default: the original photo) for the display"),
         ("test-display", "show FILE (default: the converted photo) on the display"),

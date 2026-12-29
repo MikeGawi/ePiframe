@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,8 @@ from PIL import Image
 
 from epiframe.config.manager import ConfigManager
 from epiframe.display.controller import NO_SPI, DisplayController
+from epiframe.photos import stamp as info_stamp
+from epiframe.photos.info import PhotoInfo
 from epiframe.photos.model import Photo
 from epiframe.plugins.base import PhotoFile
 from epiframe.processing.imagemagick import (
@@ -23,7 +26,8 @@ from epiframe.tiles.layout import write_layout
 from epiframe.tiles.model import Edge, Placement, Tile, TileSize
 from epiframe.update import UpdateError
 from epiframe.update.pipeline import NEW_PREFIX, WORK_PREFIX, Pipeline, clean_file
-from epiframe.weather.openweather import API_URL
+from epiframe.weather.openweather import API_URL, FORECAST_URL, Weather
+from epiframe.weather.stamp import MARGIN, stamp_width
 from tests.epiframe.update.conftest import add_photo, make_plugin
 
 MakePipeline = Callable[..., Pipeline]
@@ -202,6 +206,7 @@ def test_plugin_error_stops(
 
 
 WEATHER = {"weather": [{"icon": "01d"}], "main": {"temp": 21.4}}
+FORECAST: dict[str, list[object]] = {"list": []}
 
 
 def test_weather_stamp(
@@ -214,6 +219,7 @@ def test_weather_stamp(
 
     with requests_mock.Mocker() as mocker:
         mocker.get(API_URL, json=WEATHER)
+        mocker.get(FORECAST_URL, json=FORECAST)
         pipeline.convert(original, pipeline.target, PHOTO)
 
     assert caplog.messages[-4:] == [
@@ -251,6 +257,7 @@ def test_stamp_error_is_logged(
 
     with requests_mock.Mocker() as mocker:
         mocker.get(API_URL, json=WEATHER | {"weather": [{"icon": "99x"}]})
+        mocker.get(FORECAST_URL, json=FORECAST)
         pipeline.convert(original, pipeline.target, PHOTO)
 
     assert caplog.messages[-2:] == [
@@ -361,6 +368,7 @@ def test_weather_tile_instead_of_the_stamp(
 
     with requests_mock.Mocker() as mocker:
         mocker.get(API_URL, json=WEATHER, status_code=status)
+        mocker.get(FORECAST_URL, json=FORECAST)
         pipeline.convert(original, pipeline.target, PHOTO)
 
     assert "Putting weather stamp..." not in caplog.messages
@@ -479,3 +487,180 @@ def test_postprocessors_get_the_whole_photo_and_the_margins(
     )
     pipeline.convert(original, pipeline.target, PHOTO)
     assert seen == [((100, 80), (100, 80), SafeMargins(7, 11, 13, 17))]
+
+
+# ---------------------------------------------------------------- photo info
+
+INFO = PhotoInfo(datetime(2024, 7, 14), "Paris, France", "A day by the river")
+
+
+def test_prepare_keeps_the_info(make_pipeline: MakePipeline, original: Path) -> None:
+    pipeline = make_pipeline()
+
+    pipeline.prepare(original, PHOTO, INFO)
+    assert pipeline.info_file == Path("info_photo.json")
+    assert pipeline.stored_info() == INFO
+
+    pipeline.prepare(original, PHOTO)
+    assert not pipeline.info_file.exists()
+    assert pipeline.stored_info() == PhotoInfo()
+
+
+def test_info_stamp(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = make_pipeline(show_photo_info="1", info_font_color="black")
+    Image.new("RGB", (400, 200), "white").save(original, format="BMP")
+
+    pipeline.prepare(original, PHOTO, INFO)
+
+    assert caplog.messages[-2:] == ["Putting photo info stamp...", "Success!"]
+    with Image.open(pipeline.target) as shown:
+        gray = shown.convert("L")
+        assert sum(gray.crop((0, 100, 200, 200)).histogram()[:128]) > 0  # left-bottom
+        assert sum(gray.crop((0, 0, 400, 100)).histogram()[:128]) == 0
+
+
+def dark(image: Image.Image, box: tuple[int, int, int, int]) -> int:
+    return sum(image.convert("L").crop(box).histogram()[:128])
+
+
+def test_info_stamp_on_each_photo_of_a_pair(
+    make_pipeline: MakePipeline, original: Path
+) -> None:
+    pipeline = make_pipeline(
+        show_photo_info="1", info_font_color="black", info_caption="1"
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pair = replace(INFO, second=PhotoInfo(caption="Sanki"))
+
+    pipeline.prepare(original, PHOTO, pair)
+
+    with Image.open(pipeline.target) as shown:
+        assert dark(shown, (0, 380, 396, 480)) > 0  # the first photo: its corner
+        assert dark(shown, (404, 380, 600, 480)) > 0  # the second: its corner
+        assert dark(shown, (600, 380, 800, 480)) == 0  # one short caption
+        assert dark(shown, (0, 0, 800, 380)) == 0
+
+
+def test_info_stamp_of_a_pair_only_on_the_photo_with_info(
+    make_pipeline: MakePipeline, original: Path
+) -> None:
+    pipeline = make_pipeline(
+        show_photo_info="1",
+        info_font_color="black",
+        info_position="3",
+        info_caption="1",
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+
+    pipeline.prepare(original, PHOTO, PhotoInfo(second=PhotoInfo(caption="Sanki")))
+
+    with Image.open(pipeline.target) as shown:
+        assert dark(shown, (0, 0, 404, 480)) == 0  # the first one has none
+        assert dark(shown, (600, 380, 800, 480)) > 0
+
+
+def test_info_stamp_of_a_pair_clear_of_the_weather(
+    make_pipeline: MakePipeline, original: Path
+) -> None:
+    pipeline = make_pipeline(
+        show_photo_info="1",
+        info_font_color="black",
+        info_position="3",
+        info_place="1",
+        show_weather="1",
+        position="2",
+        apikey="key",
+        lat="53.2",
+        lon="7.7",
+        font_color="black",
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    long = PhotoInfo(place="A place with a long name " * 3)
+    pair = replace(long, second=long)
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(API_URL, json=WEATHER)
+        mocker.get(FORECAST_URL, json=FORECAST)
+        pipeline.prepare(original, PHOTO, pair)
+
+    with Image.open(pipeline.target) as shown:
+        # the weather in the left corner, the first info shortened up to it
+        end = MARGIN + stamp_width(Weather(21.4, "01d"), "metric", 20) + 3
+        assert dark(shown, (end, 440, end + MARGIN, 480)) == 0
+        assert dark(shown, (end + MARGIN, 440, 396, 480)) > 0
+
+
+@pytest.mark.parametrize(
+    ("entries", "info"),
+    [
+        ({}, INFO),
+        ({"show_photo_info": "1"}, None),
+        ({"show_photo_info": "1"}, PhotoInfo()),
+    ],
+)
+def test_no_info_stamp(
+    make_pipeline: MakePipeline,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+    entries: dict[str, str],
+    info: PhotoInfo | None,
+) -> None:
+    pipeline = make_pipeline(**entries)
+
+    pipeline.convert(original, pipeline.target, PHOTO, info=info)
+
+    assert "Putting photo info stamp..." not in caplog.messages
+
+
+def test_info_stamp_error_is_logged(
+    make_pipeline: MakePipeline,
+    original: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*arguments: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(info_stamp, "draw_stamp", broken)
+    pipeline = make_pipeline(show_photo_info="1")
+
+    pipeline.convert(original, pipeline.target, PHOTO, info=INFO)
+
+    assert caplog.messages[-2:] == ["Putting photo info stamp...", "Fail! disk full"]
+    assert pipeline.target.exists()
+
+
+def test_info_tile_instead_of_the_stamp(
+    make_pipeline: MakePipeline, original: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    Path("plugins").mkdir()
+    write_layout(
+        Path("plugins", "tiles.cfg"),
+        [Placement("epiframe.photo_info", TileSize.WIDE, column=0, row=2)],
+    )
+    Image.new("RGB", (800, 480), "white").save(original, format="BMP")
+    pipeline = make_pipeline(show_photo_info="1", info_position="4")
+
+    pipeline.convert(original, pipeline.target, PHOTO, info=INFO)
+
+    assert "Putting photo info stamp..." not in caplog.messages
+    assert "Drawing the tiles..." in caplog.messages
+    with Image.open(pipeline.target) as shown:
+        tile = shown.convert("L").crop((0, 320, 320, 480))
+        assert sum(tile.histogram()[:128]) > 0
+
+
+def test_the_photo_in_its_area(
+    make_pipeline: MakePipeline, magick: MagicMock, original: Path
+) -> None:
+    Path("plugins").mkdir()
+    pipeline = make_pipeline(photo_area="right", photo_area_color="black")
+
+    pipeline.convert(original, pipeline.target, PHOTO)
+
+    settings = magick.convert.call_args.args[2]
+    assert settings.margins == SafeMargins(left=320)
+    assert settings.rest == "#000000"
+    assert pipeline._photo_file(pipeline.target, PHOTO).margins == SafeMargins(320)

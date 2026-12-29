@@ -28,6 +28,7 @@ from epiframe.sources.local import (
 from epiframe.stats.store import MetricsStore
 from epiframe.temporary.model import Kind as ContentKind
 from epiframe.temporary.model import Layout
+from epiframe.uploads.queue import Options
 from epiframe.version import VERSION
 from epiframe.web.endpoints import BUSY_ERROR, ImageQuery, image_file
 from tests.epiframe.web.conftest import Checker, MakeWeb
@@ -101,22 +102,54 @@ def test_upload_photo(
     response = client.post("/api/upload_photo", data=data)
 
     assert response.status_code == HTTPStatus.OK
-    assert check(response, "/api/upload_photo", "post") == {"status": "OK"}
-    assert frame.download_file("jpg").read_bytes() == b"jpeg data"
-    assert triggers == [Trigger.REDISPLAY]
+    assert check(response, "/api/upload_photo", "post") == {
+        "status": "OK",
+        "position": 1,
+        "now": True,
+    }
+    (upload,) = frame.uploads.waiting()
+    assert frame.uploads.path(upload).read_bytes() == b"jpeg data"
+    assert upload.file.endswith(".jpg")
+    assert upload.options == Options()
+    assert triggers == [Trigger.NEXT_PHOTO]
 
 
-def test_upload_while_busy(
+def test_upload_with_options_while_busy(
     client: FlaskClient, frame: Frame, triggers: list[Trigger], check: Checker
 ) -> None:
-    data = {"file": (BytesIO(b"jpeg data"), "Holiday.jpg")}
+    first = {"file": (BytesIO(b"jpeg data"), "Holiday.jpg")}
+    data = {
+        "file": (BytesIO(b"png data"), "Wedding.png"),
+        "time": "2h",
+        "keep": "1",
+        "caption": " Our  wedding ",
+    }
 
-    with frame.changing():
+    with frame.changing():  # it waits in the queue: not refused
+        client.post("/api/upload_photo", data=first)
         response = client.post("/api/upload_photo", data=data)
 
-    assert response.status_code == HTTPStatus.CONFLICT
-    assert check(response, "/api/upload_photo", "post") == {"error": BUSY_ERROR}
-    assert not frame.download_file("jpg").exists()  # the update reads this file
+    assert check(response, "/api/upload_photo", "post") == {
+        "status": "OK",
+        "position": 2,
+        "now": False,
+    }
+    assert frame.uploads.waiting()[1].options == Options("2h", True, "Our wedding")
+    assert triggers == [Trigger.NEXT_PHOTO]  # only for the first one
+
+
+def test_upload_wrong_time(
+    client: FlaskClient, frame: Frame, triggers: list[Trigger], check: Checker
+) -> None:
+    data = {"file": (BytesIO(b"jpeg data"), "Holiday.jpg"), "time": "soon"}
+
+    response = client.post("/api/upload_photo", data=data)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert check(response, "/api/upload_photo", "post") == {
+        "error": "Wrong time 'soon': use e.g. 30m, 2h, 1d or 18:00"
+    }
+    assert frame.uploads.waiting() == []
     assert triggers == []
 
 
@@ -397,10 +430,12 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
     commands = check(response, "/api/get_commands")["commands"]
     assert [command["name"] for command in commands] == [
         "next",
+        "previous",
         "longer",
         "hold",
         "message",
         "image",
+        "queue",
         "resume",
         "display",
         "clean",
@@ -415,7 +450,7 @@ def test_get_commands(client: FlaskClient, check: Checker) -> None:
         "times",
         "sleep",
     ]
-    assert commands[1] == {
+    assert commands[2] == {
         "name": "longer",
         "description": "Show the current photo # times longer",
         "level": "control",

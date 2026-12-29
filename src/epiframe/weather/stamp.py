@@ -6,10 +6,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, Self
 
-from PIL import Image, ImageColor, ImageDraw
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from epiframe import fonts
 from epiframe.processing.orientation import Orientation, Position, SafeMargins
+from epiframe.tiles.area import photo_margins
 from epiframe.weather.openweather import Units, Weather, WeatherError
 
 # the font files of ePiframe 2.0-2.3 under their old names: plugins import them
@@ -22,6 +23,7 @@ MARGIN = 10
 SPACE = 5  # between the icon and the temperature
 STROKE_WIDTH = 2
 DEGREES = "°"
+FORECAST_MARK = "~"  # before the temperature of the stored forecast (offline)
 
 # OpenWeather icon code -> Weather Icons glyph
 ICONS = {
@@ -87,7 +89,7 @@ class StampSettings:
             horizontal=bool(config.getint("horizontal")),
             rotation=config.getint("rotation"),
             turned=Orientation.from_config(config).turned,
-            margins=SafeMargins.from_config(config),
+            margins=photo_margins(config),
         )
 
     @property
@@ -105,35 +107,46 @@ def round_half_up(value: float) -> int:
     return -rounded if value < 0 else rounded
 
 
-def temperature_text(temperature: float, units: str) -> str:
-    """E.g. ``21°C``."""
+def temperature_text(temperature: float, units: str, *, forecast: bool = False) -> str:
+    """E.g. ``21°C``; ``~21°C`` from the forecast."""
     degrees = round_half_up(temperature)
-    return f"{degrees}{DEGREES}{'C' if Units.is_metric(units) else 'F'}"
+    mark = FORECAST_MARK if forecast else ""
+    return f"{mark}{degrees}{DEGREES}{'C' if Units.is_metric(units) else 'F'}"
 
 
-def _safe_position(
-    position: Position,
-    area: tuple[int, int, int, int],
-    box: tuple[float, float, float, float],
-) -> tuple[float, float] | None:
-    left, top, right, bottom = area
-    if min(right - left - (box[2] - box[0]), bottom - top - (box[3] - box[1])) < 0:
-        return None
-    return (
-        right - box[2] if position.right else left - box[0],
-        bottom - box[3] if position.bottom else top - box[1],
-    )
+def corner_baseline(bottom: int, font: ImageFont.FreeTypeFont) -> int:
+    """The baseline of the text in ``font`` of the weather in a bottom corner of
+    the area that ends at ``bottom`` (its top is ``font.size`` above it); the
+    photo info stamp puts its last line on it too."""
+    return round(bottom - font.size + font.getmetrics()[0])
 
 
-def _default_position(
-    image: Image.Image, width: float, settings: StampSettings
+def _position(
+    area: tuple[int, int, int, int], width: float, settings: StampSettings
 ) -> tuple[float, float]:
+    """The top left point of the weather in its corner of the ``area`` (the
+    image less ``MARGIN`` and the safe margins), as in 1.x."""
+    left, top, right, bottom = area
     return (
-        image.width - width - MARGIN if settings.position.right else MARGIN,
-        image.height - MARGIN - settings.font_size
-        if settings.position.bottom
-        else MARGIN,
+        right - width if settings.position.right else left,
+        bottom - settings.font_size if settings.position.bottom else top,
     )
+
+
+def _fits(
+    limits: tuple[int, int, int, int], box: tuple[float, float, float, float]
+) -> bool:
+    left, top, right, bottom = limits
+    return left <= box[0] and top <= box[1] and box[2] <= right and box[3] <= bottom
+
+
+def stamp_width(weather: Weather, units: str, size: int) -> int:
+    """How wide the weather stamp in the font ``size`` is (its icon and its
+    temperature, without the outline)."""
+    glyph = ICONS.get(weather.icon, "")
+    text = temperature_text(weather.temperature, units, forecast=weather.forecast)
+    icon = fonts.icon_font(size).getlength(glyph)
+    return math.ceil(icon + SPACE + fonts.text_font(size).getlength(text))
 
 
 def draw_stamp(
@@ -149,17 +162,19 @@ def draw_stamp(
     draw = ImageDraw.Draw(image)
     icon_font = fonts.icon_font(settings.font_size)
     text_font = fonts.text_font(settings.font_size)
-    text = temperature_text(weather.temperature, units)
+    text = temperature_text(weather.temperature, units, forecast=weather.forecast)
     icon_width = draw.textlength(glyph, font=icon_font)
     width = icon_width + SPACE + draw.textlength(text, font=text_font)
-    x, y = _default_position(image, width, settings)
+    x, y = _position(settings.margins.bounds(image.size, MARGIN), width, settings)
     if settings.margins != SafeMargins():
-        left, top, right, bottom = settings.margins.bounds(image.size, MARGIN)
         icon_box = draw.textbbox(
-            (0, 0), glyph, font=icon_font, stroke_width=STROKE_WIDTH
+            (x, y), glyph, font=icon_font, stroke_width=STROKE_WIDTH
         )
         text_box = draw.textbbox(
-            (icon_width + SPACE, 0), text, font=text_font, stroke_width=STROKE_WIDTH
+            (x + icon_width + SPACE, y),
+            text,
+            font=text_font,
+            stroke_width=STROKE_WIDTH,
         )
         box = (
             min(icon_box[0], text_box[0]),
@@ -167,10 +182,8 @@ def draw_stamp(
             max(icon_box[2], text_box[2]),
             max(icon_box[3], text_box[3]),
         )
-        position = _safe_position(settings.position, (left, top, right, bottom), box)
-        if position is None:
+        if not _fits(settings.margins.bounds(image.size), box):
             return
-        x, y = position
     fill = ImageColor.getcolor(settings.color, image.mode)
     outline = ImageColor.getcolor(settings.color.opposite, image.mode)
     for position, value, font in (

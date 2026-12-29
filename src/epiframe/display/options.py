@@ -34,6 +34,15 @@ class Background(_Option):
     AUTO = "auto"  # crop or photo, by the shape of the photo
 
 
+class PairGap(_Option):
+    """The gap between two photos side by side (``pair_gap`` setting)."""
+
+    AUTO = "auto"  # the color of the empty area (white with a photo background)
+    WHITE = "white"
+    BLACK = "black"
+    NONE = "none"  # the photos touch
+
+
 class Blur(_Option):
     """Blur of the photo background (``background_blur`` setting)."""
 

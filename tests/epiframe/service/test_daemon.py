@@ -33,6 +33,9 @@ from epiframe.mqtt.client import HomeAssistant
 from epiframe.notify.conditions import Conditions
 from epiframe.notify.message import State
 from epiframe.notify.notifier import UNCLEAN_STOP, Kind, Notifier
+from epiframe.photos.index import PhotoIndex
+from epiframe.photos.model import Photo
+from epiframe.photos.queue import State as QueueState
 from epiframe.plugins.base import Plugin
 from epiframe.plugins.problems import ProblemStore
 from epiframe.service import daemon, unclean
@@ -48,6 +51,8 @@ from epiframe.service.daemon import (
     OFFLINE,
     ONLINE,
     PARTS,
+    PREFETCH_CHECK,
+    PREFETCH_IDLE,
     RELEASE_CHECK,
     STARTED,
     STOPPED,
@@ -138,6 +143,7 @@ def make_service(
             frame_factory=factory,
         )
         service.indexer = indexer()  # never a real background process in tests
+        service.prefetcher = indexer()
         service.releases = create_autospec(ReleaseCheck, instance=True)  # no GitHub
         services.append(service)
         return service
@@ -783,6 +789,7 @@ def test_run_serves_the_webui_until_stopped(
     assert [thread.name for thread in service.threads] == [
         "scheduler",
         "indexer",
+        "prefetch",
         "stats",
         "web",
         "telegram",
@@ -808,6 +815,7 @@ def test_only_the_bot(make_service: MakeService) -> None:
     assert [thread.name for thread in service.threads] == [
         "scheduler",
         "indexer",  # the bot triggers photo changes too
+        "prefetch",
         "telegram",
         "network",
         "releases",
@@ -1557,3 +1565,109 @@ def test_problems_of_other_plugins_forgotten_at_the_start(
     service.shutdown()
 
     assert list(ProblemStore().problems()) == ["kept"]
+
+
+# ------------------------------------------------------------ background prefetch
+
+
+def test_prefetch_while_the_queue_has_room(make_service: MakeService) -> None:
+    service = make_service()
+
+    service.prefetch_photos()
+
+    service.prefetcher.run.assert_called_once_with(  # type: ignore[attr-defined]
+        ["prefetch"], idle=PREFETCH_IDLE, nice=INDEX_NICE
+    )
+
+
+def test_no_prefetch_offline_or_full(make_service: MakeService, tmp_path: Path) -> None:
+    service = make_service(prefetch_photos="1")
+    service.online = False
+    service.prefetch_photos()
+    service.online = True
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        index.enqueue(Photo("a.jpg", "Local", datetime(2024, 5, 1)), QueueState.READY)
+    service.prefetch_photos()
+
+    service.prefetcher.run.assert_not_called()  # type: ignore[attr-defined]
+
+
+def test_prefetch_off_empties_the_cache(
+    make_service: MakeService, tmp_path: Path
+) -> None:
+    service = make_service(prefetch_photos="0")
+    service.prefetch_photos()
+    service.prefetcher.run.assert_not_called()  # type: ignore[attr-defined]
+    with PhotoIndex(tmp_path / "photos.db") as index:
+        entry = index.enqueue(
+            Photo("a", "Local", datetime(2024, 5, 1)), QueueState.PENDING
+        )
+        index.set_ready(entry, "cache/photo_1.jpg", "", 1)
+        index.set_shown(entry)
+
+    service.prefetch_photos()
+
+    service.prefetcher.run.assert_called_once()  # type: ignore[attr-defined]
+
+
+def test_failed_prefetch_is_logged(
+    make_service: MakeService, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = make_service()
+    service.prefetcher.run.return_value = 1  # type: ignore[attr-defined]
+
+    service.prefetch_photos()
+
+    assert messages(caplog) == ["Error of the background photo prefetch: broken"]
+
+
+def test_prefetch_loop(
+    make_service: MakeService,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    service = make_service()
+    waits: list[float | None] = []
+
+    def broken() -> None:
+        raise ValueError("broken queue")
+
+    def wait(seconds: float | None = None) -> bool:
+        waits.append(seconds)
+        service.stop()
+        return True
+
+    monkeypatch.setattr(service, "prefetch_photos", broken)
+    monkeypatch.setattr(service.prefetch_wanted, "wait", wait)
+    service.prefetch_wanted.set()
+    service.run_prefetch()
+
+    assert waits == [PREFETCH_CHECK]
+    assert not service.prefetch_wanted.is_set()
+    assert messages(caplog) == ["Error checking the prefetch queue! broken queue"]
+
+
+def test_prefetch_after_a_photo_change(
+    make_service: MakeService, refresher: MagicMock, tmp_path: Path
+) -> None:
+    service = make_service()
+    refresher.run.return_value = 0
+    refresher.times = {Step.CONVERSION: 7.3}
+    (tmp_path / "photo.bmp").write_bytes(b"BM")
+
+    service.start_update(("prepare",))
+
+    assert service.prefetch_wanted.is_set()
+
+
+def test_prefetch_when_the_internet_is_back(
+    make_service: MakeService, connection: list[str | None]
+) -> None:
+    service = make_service()
+    connection.extend(["timed out", None])
+
+    service.check_network()
+    assert not service.prefetch_wanted.is_set()
+    service.check_network()
+
+    assert service.prefetch_wanted.is_set()

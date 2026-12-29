@@ -117,8 +117,17 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 
 .min-w-0 { min-width: 0; }
 
-/* menu: icons only on small screens; the active entry looks lifted from the panel */
-.sidebar { width: 4rem; }
+/* menu: icons only on small screens; the active entry looks lifted from the panel.
+   It stays in place while a long page scrolls (its own scrolling on a low window). */
+.sidebar {
+	width: 4rem;
+	position: sticky;
+	top: 0;
+	align-self: flex-start;
+	height: 100vh;
+	height: 100dvh;
+	overflow-y: auto;
+}
 .sidebar .nav-pills { --bs-nav-pills-link-active-bg: var(--epf-menu-active-bg); --bs-nav-pills-link-active-color: var(--epf-accent); }
 .setup-steps { --bs-nav-pills-link-active-bg: var(--epf-accent); --bs-nav-pills-link-active-color: var(--bs-body-bg); }
 .sidebar .nav-link { padding: .55rem .75rem; white-space: nowrap; font-weight: 500; }
@@ -209,17 +218,19 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .photo .no-photo { width: 200px; height: 120px; }
 
 .drop-zone { width: 15rem; }
+/* the buttons next to the drop zone stay level with it when the options open */
+.home-actions { min-height: 8rem; }
 .drop-zone-wide { width: auto; max-width: 32rem; }
-.drop-zone label {
+.drop-zone > label {
 	position: relative;
 	min-height: 8rem;
 	border: 2px dashed var(--bs-border-color);
 	background: var(--bs-tertiary-bg);
 	cursor: pointer;
 }
-.drop-zone label:hover,
-.drop-zone label:focus-within,
-.drop-zone.dragging label {
+.drop-zone > label:hover,
+.drop-zone > label:focus-within,
+.drop-zone.dragging > label {
 	border-color: var(--bs-primary);
 	color: var(--bs-primary);
 }
@@ -265,6 +276,11 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 
 /* settings and plugins pages: tabs (scrolling sideways on small screens) */
 .section-tabs {
+	/* they stay at the top while a long page scrolls */
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	background: var(--bs-body-bg);
 	--bs-nav-underline-gap: 1.25rem;
 	--bs-nav-underline-link-active-color: var(--epf-accent);
 	--bs-nav-link-color: var(--bs-secondary-color);
@@ -327,6 +343,19 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 	background: var(--bs-body-bg);
 	border-top: 1px solid var(--bs-border-color);
 }
+/* back to the top of a long page (epiframe.js shows it), above the Save bar */
+.to-top {
+	position: fixed;
+	right: 1.25rem;
+	bottom: 1.25rem;
+	z-index: 1030;
+	width: 2.75rem;
+	height: 2.75rem;
+	padding: 0;
+}
+body:has(.settings-actions) .to-top { bottom: 5.5rem; }
+/* the content takes the focus after Back to the top (for the keyboard), without a ring */
+#content:focus { outline: none; }
 .settings-unsaved .bi { color: var(--bs-warning); font-size: .5rem; vertical-align: .2em; }
 
 /* stats page: uPlot in the colours of the theme (its own CSS is for a white page) */

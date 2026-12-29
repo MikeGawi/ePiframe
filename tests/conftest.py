@@ -41,11 +41,12 @@ def display_files(display_folder, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def service_files(tmp_path, monkeypatch):
-    """The last photo change, the temporary content, the marker, the unclean stop record, the release check of the service in
+    """The last photo change, the temporary content, the uploads, the marker, the unclean stop record, the release check of the service in
     the test folder (not ``misc/``), and its published status (no folder: not
     written)."""
     monkeypatch.setattr(paths, "SCHEDULE_FILE", str(tmp_path / "schedule.json"))
     monkeypatch.setattr(paths, "TEMPORARY_FILE", str(tmp_path / "temporary.json"))
+    monkeypatch.setattr(paths, "UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setattr(
         paths, "PLUGIN_PROBLEMS_FILE", str(tmp_path / "plugin_problems.json")
     )

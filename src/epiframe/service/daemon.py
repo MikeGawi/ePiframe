@@ -25,6 +25,10 @@ stops cleanly on SIGTERM or Ctrl+C. Its threads:
   (photo changes meanwhile use the photos indexed so far); the job has no time
   limit but is stopped when it logs no progress for :data:`INDEX_IDLE` seconds,
   and resumes (local folder) or starts over (Drive) later;
+- the background prefetch (:mod:`epiframe.update.prefetch`): after every photo
+  change, when the internet is back and every :data:`PREFETCH_CHECK` seconds
+  while the queue isn't full it runs ``epiframe prefetch`` at a low priority (the
+  next photos fetched ahead, so the photo changes go on without the internet);
 - the refresh of the plugins with a schedule and of the weather stamp, which puts
   the changed overlays on the photo (:mod:`epiframe.service.overlays`);
 - the service threads of the plugins (``Plugin.service_thread``);
@@ -126,6 +130,8 @@ RELEASE_CHECK = 3600  # seconds between the looks whether a release check is due
 INDEX_RETRY = 600  # seconds after a failed background indexing
 INDEX_IDLE = 600  # seconds without progress (a log line) that stop it
 INDEX_NICE = 19  # its priority: the lowest
+PREFETCH_CHECK = 600  # seconds between the looks at the queue (also woken up)
+PREFETCH_IDLE = 600  # seconds without a log line that stop a prefetch
 # seconds a photo change may take on top of the slide interval (the time limit of
 # the update) before the watchdog calls the service unhealthy: stopping the update,
 # then the display processes (busy icon, the photo with its second attempt, error
@@ -137,6 +143,7 @@ CARE_LIMIT = PHOTO_TIME_LIMIT + ICON_TIMEOUT + 300
 ESSENTIAL_THREADS = (
     "scheduler",
     "indexer",
+    "prefetch",
     "stats",
     "web",
     "telegram",
@@ -199,6 +206,8 @@ class Service:
         # its photo changes leave full scans to the background indexing
         self.refresher = refresher or Refresher(environment={BACKGROUND_INDEX_ENV: "1"})
         self.indexer = Refresher(name="Background photo indexing")
+        self.prefetcher = Refresher(name="Background photo prefetch")
+        self.prefetch_wanted = threading.Event()  # wakes the prefetch up
         self.display = display or DisplayProcess(lambda: self.frame.config)
         self.scheduler = PhotoScheduler(
             self.frame, self.start_update, self.take_care, scheduled=parts.schedule
@@ -319,6 +328,7 @@ class Service:
         calibration pattern)."""
         times = self.refresher.times
         if times:
+            self.prefetch_wanted.set()  # a new photo: the queue has room for one more
             total = time.monotonic() - self.update_started
             self.photo_times.append(photo_sample(times, display, total))
             self.conditions.photo_shown()
@@ -350,6 +360,7 @@ class Service:
         self._spawn("scheduler", self.scheduler.run)
         # also with the WebUI or the bot only: they trigger photo changes too
         self._spawn("indexer", self.run_indexing)
+        self._spawn("prefetch", self.run_prefetch)
         self._start_surfaces()
         if self.parts.schedule:
             cleaning = NightlyCleaning(self.frame)
@@ -412,6 +423,8 @@ class Service:
         self.scheduler.stop()
         self.refresher.stop()  # the scheduler may wait for it
         self.indexer.stop()
+        self.prefetcher.stop()
+        self.prefetch_wanted.set()
         if self.bot is not None:
             self.bot.stop()
         running = self._join()
@@ -550,6 +563,7 @@ class Service:
                 log.warning(f"{OFFLINE} {error}")
             elif self.online is not None:  # not on the first check
                 log.info(ONLINE)
+                self.prefetch_wanted.set()
             self.online = online
         self.show_offline_icon()
         config = self.frame.config
@@ -642,6 +656,37 @@ class Service:
             return INDEX_RETRY
         self.notifier.resolved(Kind.INDEX)
         return INDEX_CHECK
+
+    def run_prefetch(self) -> None:
+        """Fill the prefetch queue when it has room, until the stop."""
+        while not self.stopping.is_set():
+            try:
+                self.prefetch_photos()
+            except Exception as error:
+                log.error(f"Error checking the prefetch queue! {error}")
+            self.prefetch_wanted.wait(PREFETCH_CHECK)
+            self.prefetch_wanted.clear()
+
+    def prefetch_photos(self) -> None:
+        """Run ``epiframe prefetch`` while online if the queue has room (or the
+        prefetch was turned off and the cache isn't empty)."""
+        if self.online is False or not self._prefetch_due():
+            return
+        code = self.prefetcher.run(["prefetch"], idle=PREFETCH_IDLE, nice=INDEX_NICE)
+        if code != 0:
+            log.error(
+                f"Error of the background photo prefetch: {self.prefetcher.problem}"
+            )
+
+    def _prefetch_due(self) -> bool:
+        self.frame.refresh()
+        config = self.frame.config
+        length = config.getint("prefetch_photos")
+        with PhotoIndex(config.get("photo_db_file")) as index:
+            queued = len(index.queued())
+            if not length:  # off: only to empty the cache
+                return bool(queued or index.pooled())
+        return queued < length
 
     def record_stats(self) -> None:
         """Take a statistics sample every :data:`SAMPLE_INTERVAL` seconds (if the

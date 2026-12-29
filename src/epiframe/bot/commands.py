@@ -12,10 +12,11 @@ a pressed button is handled by :meth:`Commands.press`.
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
+from epiframe.config.property import ValueSource
 from epiframe.core import system
 from epiframe.service import commands as frame_commands
 from epiframe.service.commands import (
@@ -29,11 +30,9 @@ from epiframe.stats.charts import chart_data
 from epiframe.stats.image import NAMES as STATS_NAMES
 from epiframe.stats.image import caption, chart_image
 from epiframe.stats.store import MetricsStore, Period
+from epiframe.uploads.queue import Added, Options, UploadQueue
 
 OK_REP = frame_commands.OK
-PROGRESS_REP = "Frame update already in progress"
-LATER_REP = "Try again later"
-SENDING_REP = "Sending photo to display"
 PING_REP = "Pong"
 ECHO_REP = "What to say? /echo #"
 UNKNOWN_REP = "Unsupported command"
@@ -79,6 +78,9 @@ class Button:
 NEXT_BUTTON = Button(
     "\N{BLACK RIGHT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Next", "next"
 )
+PREVIOUS_BUTTON = Button(
+    "\N{BLACK LEFT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR} Previous", "previous"
+)
 LONGER_BUTTON = Button(
     "\N{HOURGLASS WITH FLOWING SAND} Longer \N{MULTIPLICATION SIGN}2", "longer 2"
 )
@@ -86,8 +88,8 @@ ORIGINAL_BUTTON = Button("\N{FRAME WITH PICTURE} Original", "original")
 CURRENT_BUTTON = Button("\N{FRAME WITH PICTURE} Current", "current")
 # the buttons under the photo of /current and of /original
 PHOTO_BUTTONS = {
-    "current": (NEXT_BUTTON, LONGER_BUTTON, ORIGINAL_BUTTON),
-    "original": (NEXT_BUTTON, LONGER_BUTTON, CURRENT_BUTTON),
+    "current": (PREVIOUS_BUTTON, NEXT_BUTTON, LONGER_BUTTON, ORIGINAL_BUTTON),
+    "original": (PREVIOUS_BUTTON, NEXT_BUTTON, LONGER_BUTTON, CURRENT_BUTTON),
 }
 
 
@@ -154,7 +156,9 @@ class Chat(Protocol):
 
     def send_text(self, text: str, markdown: bool = False) -> None: ...
 
-    def send_photo(self, path: Path, buttons: Sequence[Button] = ()) -> None: ...
+    def send_photo(
+        self, path: Path, buttons: Sequence[Button] = (), caption: str = ""
+    ) -> None: ...
 
     def send_image(self, data: bytes, caption: str) -> None: ...
 
@@ -188,9 +192,28 @@ class Frame(Protocol):
 
     def refresh(self) -> None: ...
 
-    def redisplay(self) -> None: ...
+    @property
+    def config(self) -> ValueSource: ...
 
-    def download_file(self, extension: str) -> Path: ...
+    @property
+    def uploads(self) -> UploadQueue: ...
+
+    @property
+    def triggers_enabled(self) -> bool: ...
+
+    def working(self, now: datetime | None = None) -> bool: ...
+
+    def upload(
+        self,
+        content: bytes,
+        extension: str,
+        options: Options,
+        *,
+        sender: str = "",
+        group: str = "",
+    ) -> Added: ...
+
+    def photo_caption(self) -> str: ...
 
     def current_file(self) -> Path | None: ...
 
@@ -370,10 +393,12 @@ class Commands:
     def original(self, _argument: str, chat: Chat) -> None:
         self._send_file(self.frame.original_file(), chat, PHOTO_BUTTONS["original"])
 
-    @staticmethod
-    def _send_file(path: Path | None, chat: Chat, buttons: Sequence[Button]) -> None:
+    def _send_file(
+        self, path: Path | None, chat: Chat, buttons: Sequence[Button]
+    ) -> None:
+        """The photo with its caption (the date, the place, the source)."""
         if path:
-            chat.send_photo(path, buttons)
+            chat.send_photo(path, buttons, self.frame.photo_caption())
         else:
             chat.send_text(ERROR_REP)
 

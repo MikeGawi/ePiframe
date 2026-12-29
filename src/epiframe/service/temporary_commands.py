@@ -68,6 +68,12 @@ def split_time(argument: str, now: datetime) -> tuple[datetime | None, str]:
     return None, argument.strip()
 
 
+def is_time(word: str) -> bool:
+    """Whether ``word`` is a time of a message or an upload (``30m``, ``2h``,
+    ``18:00``)."""
+    return _until(word, _now()) is not None
+
+
 def _until(word: str, now: datetime) -> datetime | None:
     if word.lower() == TOMORROW or not any(char.isdigit() for char in word):
         return None

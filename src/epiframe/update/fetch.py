@@ -91,13 +91,30 @@ class Fetcher:
 
     def fetch(self, photo: Photo) -> Fetched:
         """Get the file of ``photo``; raise any error of the source."""
-        fetched = self._fetch(photo)
+        return self.fetch_into(photo, self.originals.directory, self.originals.name)
+
+    def fetch_into(self, photo: Photo, directory: Path, name: str) -> Fetched:
+        """Get the file of ``photo`` into ``directory`` as ``name`` + extension (a
+        local photo: into the original photo file)."""
+        fetched = self._fetch(photo, directory, name)
         if not fetched.path.is_file():
             raise FileNotFoundError(f"No file {fetched.path}")
         return fetched
 
-    def _fetch(self, photo: Photo) -> Fetched:
-        directory, name = self.originals.directory, self.originals.name
+    def cached(self, photo: Photo) -> bool:
+        """Whether the file of ``photo`` is fetched ahead into the cache: of
+        Google Drive or of a plugin's ``fetch_photo`` (unless its pictures are
+        made fresh: ``cache_photos``); local files are read at the change."""
+        if photo.source == DRIVE_SOURCE:
+            return True
+        plugin = self.plugins.source_of(photo)
+        return (
+            plugin is not None
+            and plugin.implements("fetch_photo")
+            and plugin.cache_photos
+        )
+
+    def _fetch(self, photo: Photo, directory: Path, name: str) -> Fetched:
         if photo.source == DRIVE_SOURCE:
             download = self.drive().download(photo, str(directory), name)
             return Fetched(download.path, download.description)

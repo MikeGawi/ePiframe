@@ -12,7 +12,7 @@ from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, TileSource, plugin_sources
 from epiframe.tiles.layout import write_layout
-from epiframe.tiles.model import Edge, Placement, Tile, TileSize
+from epiframe.tiles.model import AreaKind, Edge, PhotoArea, Placement, Tile, TileSize
 from epiframe.tiles.paint import Painter
 from epiframe.tiles.theme import ThemeName
 
@@ -37,6 +37,7 @@ class Config:
             "display_type": "SPI",
             "epaper_color": "BW",
             "tile_theme": "light",
+            "photo_area": "whole",
             "language": "en",
             "message_strip_rows": "1",
         } | values
@@ -66,9 +67,32 @@ def tiles(
     write_layout(tmp_path / "tiles.cfg", placements)
     sources = [
         TileSource("clock", "Clock", [TileSize.SMALL], record),
-        TileSource("calendar", "Calendar", [TileSize.STRIP], black),
+        TileSource("calendar", "Calendar", [TileSize.STRIP, TileSize.CELLS], record),
     ]
     return FrameTiles(config or Config(), sources, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("placement", "cells", "size"),
+    [
+        (
+            Placement("calendar", TileSize.CELLS, 1, 0, columns=3, rows=2),
+            (3, 2),
+            (480, 320),
+        ),
+        (Placement("calendar", TileSize.STRIP, edge=Edge.BOTTOM), (5, 1), (800, 160)),
+        (Placement("clock", TileSize.SMALL, 4, 2), (1, 1), (160, 160)),
+    ],
+)
+def test_the_tile_knows_its_cells(
+    tmp_path: Path, placement: Placement, cells: tuple[int, int], size: tuple[int, int]
+) -> None:
+    SEEN.clear()
+    image = Image.new("RGB", (800, 480), "white")
+
+    tiles(tmp_path, [placement]).draw_on(image, PHOTO)
+
+    assert [(tile.cells, tile.image.size) for tile in SEEN] == [(cells, size)]
 
 
 @pytest.mark.parametrize("mode", ["1", "L", "RGB", "P"])
@@ -229,8 +253,8 @@ def test_plugin_sources(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_tile_size_cells() -> None:
-    assert [size.cells for size in TileSize] == [(1, 1), (2, 1), (2, 2), (1, 1)]
-    assert TileSize.values() == ["small", "wide", "large", "strip"]
+    assert [size.cells for size in TileSize] == [(1, 1), (2, 1), (2, 2), (1, 1), (1, 1)]
+    assert TileSize.values() == ["small", "wide", "large", "strip", "cells"]
     assert Edge.values() == ["left", "top", "right", "bottom"]
 
 
@@ -276,3 +300,25 @@ def test_failed_tile_is_a_problem_of_the_plugin() -> None:
     plugin.error = None
     source.draw(tile)
     assert ProblemStore().problems() == {}
+
+
+def test_photo_area(tmp_path: Path) -> None:
+    strip = Placement("calendar", TileSize.STRIP, edge=Edge.LEFT)
+
+    frame = tiles(tmp_path, [strip], Config(photo_area="right"))
+
+    assert frame.area == PhotoArea(AreaKind.RIGHT)
+    assert frame.reserved() == SafeMargins(left=320)  # the strip lies beside it
+    assert frame.problems == []
+
+
+def test_photo_area_outside_the_grid(tmp_path: Path) -> None:
+    area = PhotoArea(AreaKind.CELLS, 4, 0, 2, 1)
+    sources = [TileSource("clock", "Clock", [TileSize.SMALL], black)]
+
+    frame = FrameTiles(Config(), sources, tmp_path, [], area)
+
+    assert frame.problems == [
+        "photo area: outside the grid of 5 x 3 cells (the whole display)"
+    ]
+    assert frame.reserved() == SafeMargins()

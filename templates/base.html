@@ -79,7 +79,7 @@
 				{# filled by htmx with _status.html #}
 			</div>
 		</header>
-		<main class="flex-grow-1" id="content">
+		<main class="flex-grow-1" id="content" tabindex="-1">
 			{% if setup_pending and not request.path.startswith("/setup") %}
 			<div class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2 mx-3 mt-3 mb-0" id="setup-pending">
 				<i class="bi bi-magic"></i><span>The setup of the frame isn't finished.</span>
@@ -91,6 +91,8 @@
 		</main>
 	</div>
 </div>
+<button class="btn btn-primary rounded-circle shadow to-top" type="button" id="to-top" title="Back to the top"
+	aria-label="Back to the top" hidden><i class="bi bi-arrow-up"></i></button>
 <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts"></div>
 {% endblock %}
 <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>

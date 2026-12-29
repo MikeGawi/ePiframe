@@ -370,6 +370,7 @@ def controller(
     priorities: MagicMock,
 ) -> Iterator[MagicMock]:
     """The display controller class, for the frame in ``tmp_path``."""
+    monkeypatch.chdir(tmp_path)  # the relative log file of the default config
     monkeypatch.setattr(paths, "CONFIG_FILE", str(tmp_path / "config.cfg"))
     mock: MagicMock = create_autospec(DisplayController)
     monkeypatch.setattr(process, "DisplayController", mock)
