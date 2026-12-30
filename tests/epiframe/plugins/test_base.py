@@ -82,6 +82,7 @@ def test_default_hooks_do_nothing(folder: Path, tmp_path: Path) -> None:
     assert plugin.add_action(None) == []  # type: ignore[arg-type]
     plugin.service_thread(None, threading.Event())  # type: ignore[arg-type]
     assert list(plugin.tile_sizes()) == []
+    assert list(plugin.tile_kinds()) == []
     plugin.draw_tile(None)  # type: ignore[arg-type]
     assert plugin.schedule() is None
     assert plugin.refresh(None) is False  # type: ignore[arg-type]

@@ -8,14 +8,20 @@ or the photo area changed (the photo is fitted into the rest). Saved entries of
 sources that are not offered now (a plugin turned off) are kept. The photo area
 is kept in the settings (``[Display] photo_area``, ``photo_area_cells``,
 ``photo_area_color``).
+
+A kind of tile with settings (2.7) can be placed more than once: *Add a tile*
+shows one more row of it (not saved until *Save*); each row has the fields of
+its settings. The first tile of a source has the fields named by its key, the
+next ones by the key and the number (``info/text~2``).
 """
 
 import base64
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from flask import Flask, flash, redirect, render_template, request, url_for
+from werkzeug.datastructures import MultiDict
 
 from epiframe.config.changes import UnsavedSettings
 from epiframe.config.property import ConfigError, ValueSource
@@ -32,7 +38,9 @@ from epiframe.tiles.model import (
     Edge,
     PhotoArea,
     Placement,
+    TileOption,
     TileSize,
+    defaults,
     parse_cells,
 )
 from epiframe.tiles.preview import SAMPLE_INFO, SAMPLE_WEATHER, preview_png
@@ -48,7 +56,9 @@ from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION
 
 SAVE = "save"
+ADD = "add:"  # the action of Add a tile: and the key of the source
 PHOTO = "photo_convert_filename"
+NUMBER = "~"  # between the key and the number in the fields of a later tile
 
 
 AREA_SETTINGS = ("photo_area", "photo_area_cells", "photo_area_color")
@@ -112,40 +122,121 @@ class _Values:
         return self.values[name]
 
 
+def slot_of(key: str, number: int) -> str:
+    """The name of the fields of the ``number``-th tile of the source ``key``."""
+    return key if number == 1 else f"{key}{NUMBER}{number}"
+
+
 @dataclass(frozen=True)
 class Row:
-    """A tile source on the page with its current placement (``None``: no tile)."""
+    """A tile of a source on the page with its current placement (``None``: no
+    tile); ``number``: its tile (a source with settings can have several), ``last``
+    whether it is the last row of the source."""
 
     source: TileSource
     placement: Placement | None
+    number: int = 1
+    last: bool = True
+
+    @property
+    def slot(self) -> str:
+        return slot_of(self.source.key, self.number)
+
+    @property
+    def name(self) -> str:
+        return self.source.name + (f" {self.number}" if self.number > 1 else "")
+
+    @property
+    def values(self) -> dict[str, str]:
+        """The values of the settings (the defaults without a placement)."""
+        if self.placement is None:
+            return defaults(self.source.options)
+        return self.source.settings(self.placement)
+
+
+def rows_of(
+    sources: list[TileSource], layout: list[Placement], added: str = ""
+) -> list[Row]:
+    """The rows of ``sources``: a row per tile of the ``layout``, at least one per
+    source (no tile), one more of the source ``added``."""
+    return [row for source in sources for row in _rows(source, layout, added)]
+
+
+def _rows(source: TileSource, layout: list[Placement], added: str) -> list[Row]:
+    placed = _placed(source, layout)
+    count = max(len(placed), 1) + int(source.several and source.key == added)
+    placed += [None] * (count - len(placed))
+    return [
+        Row(source, placement, number, number == count)
+        for number, placement in enumerate(placed, 1)
+    ]
+
+
+def _placed(source: TileSource, layout: list[Placement]) -> list[Placement | None]:
+    """The tiles of ``source`` in ``layout`` (one of a source without settings)."""
+    placed: list[Placement | None] = [one for one in layout if one.source == source.key]
+    return placed if source.several else placed[:1]
+
+
+@dataclass(frozen=True)
+class _Fields:
+    """The fields of one row of the form."""
+
+    form: MultiDict[str, str]
+    slot: str
+    options: list[TileOption] = field(default_factory=list)
+
+    def get(self, part: str, default: str) -> str:
+        return self.form.get(f"{part}-{self.slot}", default)
+
+    def placement(self, key: str, size: str) -> Placement:
+        return Placement(
+            key,
+            TileSize(size),
+            int(self.get("column", "1")) - 1,
+            int(self.get("row", "1")) - 1,
+            Edge(self.get("edge", Edge.LEFT)),
+            _theme(self.get("theme", "")),
+            int(self.get("columns", "1")),
+            int(self.get("rows", "1")),
+            tuple((one.name, self._value(one)) for one in self.options),
+        )
+
+    def _value(self, option: TileOption) -> str:
+        name = f"option-{self.slot}-{option.name}"
+        if option.multiple:
+            return ",".join(self.form.getlist(name))
+        # a browser sends the new lines of a text area as CR LF
+        value = self.form.get(name, option.default)
+        return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def placements_from(
-    sources: list[TileSource], form: Mapping[str, str]
+    sources: list[TileSource], form: MultiDict[str, str]
 ) -> tuple[list[Placement], list[str]]:
     """The placements of the form (columns and rows from 1) and its wrong values."""
     placements, wrong = [], []
     for source in sources:
-        key = source.key
-        size = form.get(f"size-{key}", "")
-        if not size:
-            continue
-        try:
-            placements.append(
-                Placement(
-                    key,
-                    TileSize(size),
-                    int(form.get(f"column-{key}", "1")) - 1,
-                    int(form.get(f"row-{key}", "1")) - 1,
-                    Edge(form.get(f"edge-{key}", Edge.LEFT)),
-                    _theme(form.get(f"theme-{key}", "")),
-                    int(form.get(f"columns-{key}", "1")),
-                    int(form.get(f"rows-{key}", "1")),
-                )
-            )
-        except ValueError:
-            wrong.append(f"{source.name}: wrong values")
+        for number in range(1, _count(source, form) + 1):
+            fields = _Fields(form, slot_of(source.key, number), list(source.options))
+            size = fields.get("size", "")
+            if not size:
+                continue
+            try:
+                placements.append(fields.placement(source.key, size))
+            except ValueError:
+                wrong.append(f"{source.name}: wrong values")
     return placements, wrong
+
+
+def _count(source: TileSource, form: MultiDict[str, str]) -> int:
+    """How many tiles of ``source`` the form has."""
+    if not source.several:
+        return 1
+    try:
+        return max(int(form.get(f"slots-{source.key}", "1")), 1)
+    except ValueError:
+        return 1
 
 
 def _theme(value: str) -> ThemeName | None:
@@ -231,10 +322,16 @@ def _posted(frame: Frame, sources: list[TileSource], saved: Arrangement) -> Any:
     )
     problems += tiles.problems
     offered = {source.key for source in sources}
-    saving = request.form.get(ACTION) == SAVE and not problems
+    action = request.form.get(ACTION, "")
+    saving = action == SAVE and not problems
     if saving and _save(frame, offered, saved, new):
         return redirect(url_for("tiles_page"))
-    return _page(frame, sources, new, problems)
+    return _page(frame, sources, new, problems, _added(action))
+
+
+def _added(action: str) -> str:
+    """The source of *Add a tile* (empty: another action)."""
+    return action.removeprefix(ADD) if action.startswith(ADD) else ""
 
 
 def _info_lines(frame: Frame) -> list[str]:
@@ -249,21 +346,23 @@ def _page(
     sources: list[TileSource],
     shown: Arrangement,
     problems: list[str] | None,
+    added: str = "",
 ) -> Any:
     """The page with the tiles and the photo area ``shown``; ``problems`` of the
-    form (``None``: of the saved layout)."""
+    form (``None``: of the saved layout); a row more for the source ``added``."""
     layout, area = shown.layout, shown.area
     tiles = FrameTiles(
         frame.config, sources, frame.plugins.directory, layout, area.area()
     )
-    by_source = {placement.source: placement for placement in layout}
     rest = area_color(frame.config, area.color)
     preview = preview_png(tiles, clean_file(frame.path(PHOTO)), rest)
     return render_template(
         "tiles.html",
         plugins=frame.plugins.plugins,
         not_loaded=frame.plugins.not_loaded,
-        rows=[Row(source, by_source.get(source.key)) for source in sources],
+        rows=rows_of(sources, layout, added),
+        with_settings=any(source.options for source in sources),
+        add=ADD,
         grid=tiles.grid,
         problems=tiles.problems if problems is None else problems,
         preview=base64.b64encode(preview).decode(),

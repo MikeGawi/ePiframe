@@ -7,7 +7,7 @@ dithering, apart from the pictures in the tiles: ``Tile.pictures``). A tile
 that fails is logged and left out; the photo is shown anyway.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,7 +20,17 @@ from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import Orientation, SafeMargins
 from epiframe.tiles.grid import Box, Grid, Settings, problems, valid
 from epiframe.tiles.layout import LAYOUT_FILE, read_layout
-from epiframe.tiles.model import Edge, PhotoArea, Placement, Tile, TileSize
+from epiframe.tiles.model import (
+    Edge,
+    PhotoArea,
+    Placement,
+    Tile,
+    TileKind,
+    TileOption,
+    TileSize,
+    defaults,
+    kind_key,
+)
 from epiframe.tiles.theme import Theme
 
 if TYPE_CHECKING:
@@ -31,28 +41,70 @@ log = get_logger("tiles")
 
 @dataclass(frozen=True)
 class TileSource:
-    """Something that draws a tile: a plugin (``key`` = its folder)."""
+    """Something that draws a tile: a plugin (``key`` = its folder) or a kind of
+    tile of a plugin (``key`` = :func:`~epiframe.tiles.model.kind_key`, ``kind``
+    its key, ``options`` the settings of one placed tile)."""
 
     key: str
     name: str
     sizes: list[TileSize]
     draw: Callable[[Tile], None]
+    kind: str = ""
+    options: Sequence[TileOption] = ()
+
+    @property
+    def several(self) -> bool:
+        """Whether it can be placed more than once (its tiles have settings)."""
+        return bool(self.options)
+
+    def settings(self, placement: Placement) -> dict[str, str]:
+        """The values of the options of ``placement`` (the defaults where it has
+        none; settings of no option left out)."""
+        return defaults(self.options) | {
+            name: value
+            for name, value in placement.settings
+            if name in {one.name for one in self.options}
+        }
 
 
 def plugin_sources(plugins: Iterable["Plugin"]) -> list[TileSource]:
-    """The tile sources of the enabled plugins that draw tiles."""
+    """The tile sources of the enabled plugins that draw tiles: one per plugin,
+    or one per kind of a plugin with tile kinds."""
     sources = []
     for plugin in plugins:
         try:
-            sizes = [TileSize(size) for size in plugin.tile_sizes()]
+            sources += _sources_of(plugin)
         except Exception as error:
-            log.error(f"Plugin {plugin.name} has wrong tile sizes: {error!r}")
-            continue
-        if sizes:
-            sources.append(
-                TileSource(plugin.folder, plugin.name, sizes, _reported(plugin))
-            )
+            log.error(f"Plugin {plugin.name} has wrong tiles: {error!r}")
     return sources
+
+
+def _sources_of(plugin: "Plugin") -> list[TileSource]:
+    draw = _reported(plugin)
+    if not plugin.implements("tile_kinds"):
+        sizes = [TileSize(size) for size in plugin.tile_sizes()]
+        return [TileSource(plugin.folder, plugin.name, sizes, draw)] if sizes else []
+    return [
+        TileSource(
+            kind_key(plugin.folder, kind.key),
+            f"{plugin.name}: {kind.name}",
+            list(kind.sizes),
+            draw,
+            kind.key,
+            kind.options,
+        )
+        for kind in _kinds_of(plugin)
+    ]
+
+
+def _kinds_of(plugin: "Plugin") -> list[TileKind]:
+    kinds = list(plugin.tile_kinds())
+    if not all(isinstance(kind, TileKind) for kind in kinds):
+        raise TypeError("tile_kinds() must give TileKind objects")
+    keys = [kind.key for kind in kinds]
+    if len(set(keys)) != len(keys):
+        raise ValueError("two tile kinds have the same key")
+    return kinds
 
 
 def _reported(plugin: "Plugin") -> Callable[[Tile], None]:
@@ -90,14 +142,17 @@ class FrameTiles:
         self.layout = read_layout(folder / LAYOUT_FILE) if layout is None else layout
         self.area = area or PhotoArea.from_config(config)
         self.problems = self._layout_problems() + self._area_problems()
-        self.placements = valid(self.grid, self.layout, self._sizes())
+        self.placements = valid(self.grid, self.layout, self._sizes(), self._options())
 
     def _sizes(self) -> dict[str, list[TileSize]]:
         return {key: source.sizes for key, source in self.sources.items()}
 
+    def _options(self) -> dict[str, Sequence[TileOption]]:
+        return {key: source.options for key, source in self.sources.items()}
+
     def _layout_problems(self) -> list[str]:
         names = {key: source.name for key, source in self.sources.items()}
-        return problems(self.grid, self.layout, self._sizes(), names)
+        return problems(self.grid, self.layout, self._sizes(), names, self._options())
 
     def _area_problems(self) -> list[str]:
         if self.grid.area_fits(self.area):
@@ -149,7 +204,18 @@ class FrameTiles:
         theme = Theme.from_config(self.config, placement.theme)
         language = self.config.get("language")
         cells = self.grid.span(placement)
-        return Tile(image, placement.size, edge, photo, theme, language, cells=cells)
+        source = self.sources[placement.source]
+        return Tile(
+            image,
+            placement.size,
+            edge,
+            photo,
+            theme,
+            language,
+            cells=cells,
+            kind=source.kind,
+            settings=source.settings(placement),
+        )
 
 
 def _draw(image: Image.Image, box: Box, tile: Tile, source: TileSource) -> bool:

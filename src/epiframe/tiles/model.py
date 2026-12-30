@@ -10,12 +10,16 @@ content for each (:meth:`~epiframe.plugins.base.Plugin.draw_tile`):
   into the rest of the display (a reserved strip, e.g. a calendar beside it).
 
 Each tile source (a plugin, the weather stamp, the photo info stamp) has one tile
-at most, and two tiles never share a cell.
+at most, and two tiles never share a cell. A plugin made for 2.7 can offer several
+*kinds* of tile instead (:meth:`~epiframe.plugins.base.Plugin.tile_kinds`), each a
+tile source of its own; a kind with settings (:class:`TileOption`) can be placed
+more than once, each tile with its own values (e.g. two templates of an info tile).
 
 The photo area (``[Display] photo_area``): the photo fills the whole display, a
 half of it or a rectangle of cells; the rest is free for tiles.
 """
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -62,10 +66,109 @@ class Edge(StrEnum):
         return self in (Edge.LEFT, Edge.RIGHT)
 
 
+def _check_name(name: str, what: str) -> None:
+    if not (name.isidentifier() and name == name.lower()):
+        raise ValueError(f"The {what} {name!r} isn't a lowercase identifier")
+
+
+@dataclass(frozen=True)
+class TileOption:
+    """A setting of one placed tile, set on the *Tiles* page (2.7).
+
+    ``name``: a lowercase identifier (the key of ``Tile.settings``), ``label``:
+    for people. Without ``choices`` a text (``lines``: of several lines, e.g. a
+    template); with them one of the ``choices`` (``multiple``: any of them,
+    comma separated). ``check(value)`` raises ``ValueError`` saying what is wrong
+    with a value (the default must pass).
+    """
+
+    name: str
+    label: str
+    default: str = ""
+    choices: Sequence[str] = ()
+    multiple: bool = False
+    lines: bool = False
+    help: str = ""
+    check: Callable[[str], None] | None = field(default=None, compare=False)
+
+    def __post_init__(self) -> None:
+        _check_name(self.name, "setting")
+        object.__setattr__(self, "choices", tuple(self.choices))
+        _check_default(self)
+
+    def problem(self, value: str) -> str:
+        """What is wrong with ``value`` (empty: nothing)."""
+        return self._not_chosen(value) or self._checked(value)
+
+    def _chosen(self, value: str) -> list[str]:
+        return [one for one in value.split(",") if one] if self.multiple else [value]
+
+    def _not_chosen(self, value: str) -> str:
+        wrong = [one for one in self._chosen(value) if one not in self.choices]
+        if not (self.choices and wrong):
+            return ""
+        return f"not one of {', '.join(self.choices)}: {', '.join(wrong)}"
+
+    def _checked(self, value: str) -> str:
+        if self.check is None:
+            return ""
+        try:
+            self.check(value)
+        except ValueError as error:
+            return str(error)
+        return ""
+
+
+def _check_default(option: TileOption) -> None:
+    if problem := option.problem(option.default):
+        raise ValueError(f"The default of {option.name}: {problem}")
+
+
+@dataclass(frozen=True)
+class TileKind:
+    """A kind of tile a plugin draws (2.7): ``key`` (a lowercase identifier,
+    ``Tile.kind``), ``name`` for people, its ``sizes`` and the ``options`` of one
+    placed tile. A kind with options can be placed more than once."""
+
+    key: str
+    name: str
+    sizes: Sequence[TileSize]
+    options: Sequence[TileOption] = ()
+
+    def __post_init__(self) -> None:
+        _check_name(self.key, "tile kind")
+        object.__setattr__(self, "sizes", tuple(TileSize(one) for one in self.sizes))
+        object.__setattr__(self, "options", tuple(self.options))
+        _check_kind(self)
+
+
+def _check_kind(kind: TileKind) -> None:
+    if not kind.sizes:
+        raise ValueError(f"The tile kind {kind.key!r} has no sizes")
+    names = [option.name for option in kind.options]
+    if len(set(names)) != len(names):
+        raise ValueError(f"The tile kind {kind.key!r} has a setting twice")
+
+
+def defaults(options: Sequence[TileOption]) -> dict[str, str]:
+    """The default values of ``options`` by name."""
+    return {option.name: option.default for option in options}
+
+
+def kind_key(folder: str, kind: str) -> str:
+    """The tile source of the ``kind`` of the plugin in ``folder`` (its section in
+    ``tiles.cfg``): ``weather/days``."""
+    return f"{folder}/{kind}"
+
+
+Settings = tuple[tuple[str, str], ...]  # the settings of one placed tile
+
+
 @dataclass(frozen=True)
 class Placement:
-    """Where the tile of ``source`` (a plugin folder) is: the cell of its top-left
-    corner, or the edge of a strip."""
+    """Where the tile of ``source`` (a plugin folder, or its folder and the kind:
+    :func:`kind_key`) is: the cell of its top-left corner, or the edge of a strip;
+    ``settings``: the values of the kind's options (names and values)."""
 
     source: str
     size: TileSize
@@ -75,10 +178,16 @@ class Placement:
     theme: ThemeName | None = None  # None: the one of tile_theme
     columns: int = 1  # only for cells
     rows: int = 1  # only for cells
+    settings: Settings = ()
 
     def __post_init__(self) -> None:
         if min(self.columns, self.rows) < 1:
             raise ValueError("A tile has at least one column and one row")
+
+    @property
+    def values(self) -> dict[str, str]:
+        """``settings`` by name."""
+        return dict(self.settings)
 
     @property
     def span(self) -> tuple[int, int]:
@@ -184,6 +293,10 @@ class Tile:
     # columns and rows of the grid the tile takes (a strip: as long as the grid);
     # (0, 0): those of ``size``. Lay the content out by them (2.6).
     cells: tuple[int, int] = (0, 0)
+    # the kind of a plugin with tile kinds (2.7; empty: tile_sizes) and the
+    # values of its options (the defaults where the placement has none)
+    kind: str = ""
+    settings: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.cells == (0, 0):

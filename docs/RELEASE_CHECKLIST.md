@@ -183,6 +183,9 @@ HDMI:
 - [ ] A tile of any cells (*Plugins → Tiles*, size `cells`): the calendar 3x2 shows three days side by side, 1x3
       the agenda; Spotify 3x2 and 1x3 (the cover above the title, in the middle); a cells tile across the photo area
       or another tile is refused
+- [ ] Kinds of tile of one plugin (*Plugins → Tiles*): each kind a row of its own; *Add a tile* gives a second tile of
+      a kind with settings, both saved with their own settings and drawn on the frame; a kind without settings refuses
+      a second tile; a `tiles.cfg` of 2.6 is read as before
 - [ ] Long pages in the WebUI (*Settings*, a plugin's settings, *Plugins*, *Tiles*): the menu and the tabs stay in
       place while the page scrolls, the round arrow at the bottom right (above the Save bar) goes back to the top;
       on a phone too

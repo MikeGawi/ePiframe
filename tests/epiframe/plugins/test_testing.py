@@ -154,6 +154,75 @@ def test_resized(make_plugin, make_tile):
     result.assert_outcomes(passed=4)
 
 
+KINDS = """
+    seen = []
+
+    def tile_kinds(self):
+        from epiframe.tiles.model import TileKind, TileOption
+        return [
+            TileKind("now", "Now", [TileSize.SMALL]),
+            TileKind(
+                "days", "Days", [TileSize.STRIP], [TileOption("count", "Days", "3")]
+            ),
+        ]
+
+    def draw_tile(self, tile):
+        self.seen.append((tile.kind, tile.size.value, dict(tile.settings)))
+"""
+
+
+def test_tile_kinds_checked(pytester: pytest.Pytester) -> None:
+    repository(pytester, PLUGIN + KINDS)
+    result = run(
+        pytester,
+        """
+import pytest
+from epiframe.plugins.testing import check_tiles
+from epiframe.tiles.model import TileKind, TileSize
+
+
+def test_every_kind(make_plugin, make_tile):
+    plugin = make_plugin()
+    check_tiles(plugin, make_tile)
+    assert sorted(set(map(str, plugin.seen))) == [
+        "('days', 'strip', {'count': '3'})",
+        "('now', 'small', {})",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kinds", "message"),
+    [
+        ([], "draw_tile without tile_kinds"),
+        (["now"], "not a TileKind"),
+        ([TileKind("a", "A", ["small"])] * 2, "two tile kinds have the same key"),
+    ],
+)
+def test_wrong_kinds(make_plugin, make_tile, kinds, message):
+    plugin = make_plugin()
+    plugin.tile_kinds = lambda: kinds
+    with pytest.raises(AssertionError, match=message):
+        check_tiles(plugin, make_tile)
+
+
+def test_resized(make_plugin, make_tile):
+    plugin = make_plugin()
+    def draw(tile):
+        tile.image = tile.image.resize((5, 5))
+    plugin.draw_tile = draw
+    with pytest.raises(AssertionError, match="the now small tile changed its size"):
+        check_tiles(plugin, make_tile)
+
+
+def test_make_tile_of_a_kind(make_tile):
+    tile = make_tile(TileSize.SMALL, kind="now", settings={"count": "2"})
+    assert (tile.kind, tile.settings) == ("now", {"count": "2"})
+""",
+    )
+
+    result.assert_outcomes(passed=6)
+
+
 def test_photos_and_tiles(pytester: pytest.Pytester) -> None:
     repository(pytester)
     result = run(

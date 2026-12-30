@@ -12,7 +12,16 @@ from epiframe.plugins.problems import ProblemStore
 from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.compose import FrameTiles, TileSource, plugin_sources
 from epiframe.tiles.layout import write_layout
-from epiframe.tiles.model import AreaKind, Edge, PhotoArea, Placement, Tile, TileSize
+from epiframe.tiles.model import (
+    AreaKind,
+    Edge,
+    PhotoArea,
+    Placement,
+    Tile,
+    TileKind,
+    TileOption,
+    TileSize,
+)
 from epiframe.tiles.paint import Painter
 from epiframe.tiles.theme import ThemeName
 
@@ -221,17 +230,35 @@ def test_problems_are_logged_and_left_out(
 
 
 class FakePlugin:
-    def __init__(self, folder: str, sizes: Iterable[str] | Exception) -> None:
+    def __init__(
+        self,
+        folder: str,
+        sizes: Iterable[str] | Exception,
+        kinds: list[object] | None = None,
+    ) -> None:
         self.name = folder.title()
         self.folder = folder
         self.sizes = sizes
+        self.kinds = kinds
+
+    def implements(self, hook: str) -> bool:
+        return hook == "tile_kinds" and self.kinds is not None
 
     def tile_sizes(self) -> Iterable[str]:
         if isinstance(self.sizes, Exception):
             raise self.sizes
         return self.sizes
 
-    def draw_tile(self, tile: Tile) -> None: ...
+    def tile_kinds(self) -> list[object]:
+        return self.kinds or []
+
+    def draw_tile(self, tile: Tile) -> None:
+        SEEN.append(tile)
+
+
+TEMPLATE = TileOption("template", "Template", "{weekday}")
+NOW = TileKind("now", "Now", [TileSize.SMALL])
+DAYS = TileKind("days", "Days", [TileSize.STRIP, TileSize.CELLS], [TEMPLATE])
 
 
 def test_plugin_sources(caplog: pytest.LogCaptureFixture) -> None:
@@ -248,8 +275,83 @@ def test_plugin_sources(caplog: pytest.LogCaptureFixture) -> None:
         ("clock", [TileSize.SMALL, TileSize.WIDE])
     ]
     assert sources[0].name == "Clock"
-    assert "Plugin Odd has wrong tile sizes" in caplog.text
-    assert "Plugin Bug has wrong tile sizes: OSError('x')" in caplog.text
+    assert "Plugin Odd has wrong tiles" in caplog.text
+    assert "Plugin Bug has wrong tiles: OSError('x')" in caplog.text
+
+
+def test_a_source_for_each_kind_of_tile() -> None:
+    plugin = FakePlugin("weather", ["small"], [NOW, DAYS])
+
+    now, days = plugin_sources([plugin])  # type: ignore[list-item]
+
+    assert (now.key, now.name, now.kind, now.sizes) == (
+        "weather/now",
+        "Weather: Now",
+        "now",
+        [TileSize.SMALL],
+    )
+    assert (days.key, days.options, days.several) == ("weather/days", (TEMPLATE,), True)
+    assert not now.several
+
+
+@pytest.mark.parametrize(
+    ("kinds", "message"),
+    [
+        ([NOW, "days"], "TypeError('tile_kinds() must give TileKind objects')"),
+        ([NOW, NOW], "ValueError('two tile kinds have the same key')"),
+    ],
+)
+def test_wrong_kinds_of_tile(
+    kinds: list[object], message: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    plugin = FakePlugin("weather", ["small"], kinds)
+
+    assert plugin_sources([plugin]) == []  # type: ignore[list-item]
+    assert f"Plugin Weather has wrong tiles: {message}" in caplog.text
+
+
+def test_tiles_of_a_kind_get_their_settings(tmp_path: Path) -> None:
+    SEEN.clear()
+    plugin = FakePlugin("weather", ["small"], [NOW, DAYS])
+    placements = [
+        Placement("weather/now", TileSize.SMALL),
+        Placement("weather/days", TileSize.CELLS, 1, settings=(("template", "{x}"),)),
+        Placement("weather/days", TileSize.CELLS, 3, settings=(("old", "1"),)),
+    ]
+    frame = FrameTiles(
+        Config(),
+        plugin_sources([plugin]),  # type: ignore[list-item]
+        tmp_path,
+        placements,
+    )
+
+    frame.draw_on(Image.new("RGB", (800, 480)), PHOTO)
+
+    assert frame.problems == []
+    assert [(tile.kind, tile.settings) for tile in SEEN] == [
+        ("now", {}),
+        ("days", {"template": "{x}"}),
+        ("days", {"template": "{weekday}"}),  # the default, "old" left out
+    ]
+
+
+def test_one_tile_of_a_kind_without_settings(tmp_path: Path) -> None:
+    plugin = FakePlugin("weather", ["small"], [NOW])
+    placements = [
+        Placement("weather/now", TileSize.SMALL),
+        Placement("weather/now", TileSize.SMALL, 2),
+    ]
+    frame = FrameTiles(
+        Config(),
+        plugin_sources([plugin]),  # type: ignore[list-item]
+        tmp_path,
+        placements,
+    )
+
+    assert frame.problems == [
+        "Weather: Now: one tile only (its tiles have no settings)"
+    ]
+    assert frame.placements == placements[:1]
 
 
 def test_tile_size_cells() -> None:

@@ -235,7 +235,7 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `fetch_photo` | photo update, prefetch | when a photo of the plugin is picked, or queued ahead into `cache_path` (without it the photo id is a file path); `cache_photos = False`: a new picture every time, fetched only at the change |
 | `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
 | `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
-| `tile_sizes`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`) |
+| `tile_sizes` or `tile_kinds`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`); with `tile_kinds` each kind is a tile source of its own (`<folder>/<kind>` in `tiles.cfg`), `tile.kind` and `tile.settings` say which tile it is |
 | `schedule`, `refresh` | service (`overlays` thread) | `refresh` once at the start, then at the times of `schedule`; a changed picture puts the overlays on the photo again |
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |

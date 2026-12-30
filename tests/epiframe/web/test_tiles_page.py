@@ -7,7 +7,16 @@ from PIL import Image, ImageDraw
 
 from epiframe.service.frame import Request, Trigger
 from epiframe.tiles.layout import read_layout, write_layout
-from epiframe.tiles.model import AreaKind, Edge, PhotoArea, Placement, Tile, TileSize
+from epiframe.tiles.model import (
+    AreaKind,
+    Edge,
+    PhotoArea,
+    Placement,
+    Tile,
+    TileKind,
+    TileOption,
+    TileSize,
+)
 from epiframe.tiles.theme import ThemeName
 from epiframe.web.app import WebUI
 from tests.epiframe.web.conftest import MakeWeb
@@ -20,11 +29,48 @@ class Agenda:
     name = "Agenda"
     folder = "agenda"
 
+    def implements(self, hook: str) -> bool:
+        return hook != "tile_kinds"
+
     def tile_sizes(self) -> list[TileSize]:
         return [TileSize.LARGE, TileSize.STRIP, TileSize.CELLS]
 
     def draw_tile(self, tile: Tile) -> None:
         ImageDraw.Draw(tile.image).rectangle((0, 0, tile.width, tile.height), "black")
+
+
+def no_tabs(value: str) -> None:
+    if "\t" in value:
+        raise ValueError("no tabs")
+
+
+TEMPLATE = TileOption("template", "Template", "{weekday}", lines=True, check=no_tabs)
+SHOWN = TileOption("shown", "Shown", "a", ["a", "b", "c"], multiple=True, help="Pick")
+LOOK = TileOption("look", "Look", "plain", ["plain", "bold"])
+
+
+class Info:
+    """A plugin with tile kinds: a text (placed more than once) and a clock."""
+
+    name = "Info"
+    folder = "info"
+
+    def implements(self, hook: str) -> bool:
+        return True
+
+    def tile_kinds(self) -> list[TileKind]:
+        return [
+            TileKind(
+                "text", "Text", [TileSize.SMALL, TileSize.WIDE], [TEMPLATE, SHOWN, LOOK]
+            ),
+            TileKind("clock", "Clock", [TileSize.SMALL]),
+        ]
+
+    def draw_tile(self, tile: Tile) -> None:
+        DRAWN.append(tile)
+
+
+DRAWN: list[Tile] = []
 
 
 @pytest.fixture
@@ -33,6 +79,17 @@ def web(make_web: MakeWeb, monkeypatch: pytest.MonkeyPatch) -> WebUI:
     plugins = web.frame.plugins
     monkeypatch.setattr(
         plugins, "with_hook", lambda hook: [Agenda()] if hook == "draw_tile" else []
+    )
+    return web
+
+
+@pytest.fixture
+def kinds(web: WebUI, monkeypatch: pytest.MonkeyPatch) -> WebUI:
+    """The page with the Info plugin too."""
+    monkeypatch.setattr(
+        web.frame.plugins,
+        "with_hook",
+        lambda hook: [Agenda(), Info()] if hook == "draw_tile" else [],
     )
     return web
 
@@ -322,3 +379,115 @@ def test_photo_area_with_unsaved_settings(
     assert "Not saved:" in page
     assert web.frame.saved_config().get("photo_area") == "whole"
     assert triggers == []
+
+
+TEXT = {
+    "size-info/text": "small",
+    "column-info/text": "1",
+    "row-info/text": "1",
+    "option-info/text-template": "{weekday}\r\n{date}",
+    "option-info/text-shown": ["a", "c"],
+    "option-info/text-look": "bold",
+}
+
+
+def test_page_with_kinds_of_tile(client: FlaskClient, kinds: WebUI) -> None:
+    page = client.get("/plugins/tiles").text
+
+    assert 'id="tile-info-text"' in page
+    assert "Info: Text" in page
+    assert 'id="tile-info-clock"' in page
+    assert '<th scope="col">Settings</th>' in page
+    assert 'name="option-info/text-template"' in page
+    assert ">{weekday}</textarea>" in page
+    assert 'name="option-info/text-shown" id="option-info/text-shown" multiple' in page
+    assert "Pick" in page
+    assert 'name="slots-info/text" value="1"' in page
+    assert 'value="add:info/text"' in page
+    assert 'value="add:info/clock"' not in page  # a clock has no settings
+
+
+def test_page_without_settings_has_no_column(client: FlaskClient) -> None:
+    assert "Settings</th>" not in client.get("/plugins/tiles").text
+
+
+def test_add_a_tile(client: FlaskClient, kinds: WebUI) -> None:
+    form = TEXT | {"slots-info/text": "1", "action": "add:info/text"}
+
+    page = client.post("/plugins/tiles", data=form).text
+
+    assert 'id="tile-info-text-2"' in page
+    assert "Info: Text 2" in page
+    assert 'name="size-info/text~2"' in page
+    assert 'name="slots-info/text" value="2"' in page
+    assert not layout_file(kinds).exists()  # only shown
+
+
+def test_save_two_tiles_of_a_kind(client: FlaskClient, kinds: WebUI) -> None:
+    second = {
+        "slots-info/text": "2",
+        "size-info/text~2": "wide",
+        "column-info/text~2": "3",
+        "row-info/text~2": "3",
+        "option-info/text~2-template": "{time}",
+        "option-info/text~2-look": "plain",
+    }
+    form = TEXT | second | {"action": "save"}
+
+    response = client.post("/plugins/tiles", data=form)
+
+    assert response.status_code == 302
+    settings = (("template", "{weekday}\n{date}"), ("shown", "a,c"), ("look", "bold"))
+    assert read_layout(layout_file(kinds)) == [
+        Placement("info/text", TileSize.SMALL, settings=settings),
+        Placement(
+            "info/text",
+            TileSize.WIDE,
+            2,
+            2,
+            settings=(("template", "{time}"), ("shown", ""), ("look", "plain")),
+        ),
+    ]
+    assert "[info/text 2]" in layout_file(kinds).read_text()
+    page = client.get("/plugins/tiles").text
+    assert 'id="tile-info-text-2"' in page
+    assert ">{time}</textarea>" in page
+    assert '<option value="c" selected>c</option>' in page
+
+
+def test_wrong_settings_are_not_saved(client: FlaskClient, kinds: WebUI) -> None:
+    form = TEXT | {
+        "option-info/text-template": "a\tb",
+        "option-info/text-look": "huge",
+        "action": "save",
+    }
+
+    page = client.post("/plugins/tiles", data=form).text
+
+    assert "Not saved:" in page
+    assert "Info: Text: Template: no tabs" in page
+    assert not layout_file(kinds).exists()
+
+
+def test_a_wrong_number_of_tiles_is_one(client: FlaskClient, kinds: WebUI) -> None:
+    form = TEXT | {"slots-info/text": "x", "size-info/text~2": "wide"}
+
+    page = client.post("/plugins/tiles", data=form | {"action": "preview"}).text
+
+    assert 'id="tile-info-text-2"' not in page
+
+
+def test_the_tiles_of_a_kind_are_drawn_with_their_settings(
+    client: FlaskClient, kinds: WebUI
+) -> None:
+    DRAWN.clear()
+
+    client.post("/plugins/tiles", data=TEXT | {"action": "preview"})
+
+    (tile,) = DRAWN
+    assert tile.kind == "text"
+    assert tile.settings == {
+        "template": "{weekday}\n{date}",
+        "shown": "a,c",
+        "look": "bold",
+    }

@@ -20,6 +20,7 @@ overrides:
   pages with menu entries;
 - :meth:`Plugin.tile_sizes` / :meth:`Plugin.draw_tile` — a tile in the grid on
   the photo (an overlay, placed on the *Tiles* page of the WebUI);
+  :meth:`Plugin.tile_kinds` instead of the sizes: several kinds of tile (2.7);
 - :meth:`Plugin.schedule` / :meth:`Plugin.refresh` — new data at given times
   (in the service): a changed picture puts the overlays on the photo again;
 - :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
@@ -47,7 +48,7 @@ from epiframe.plugins.problems import NOTIFY_AFTER, ProblemStore
 from epiframe.plugins.schedule import Schedule
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
-from epiframe.tiles.model import Tile, TileSize
+from epiframe.tiles.model import Tile, TileKind, TileSize
 from epiframe.web.extensions import Action, Route, Website
 
 if TYPE_CHECKING:
@@ -65,6 +66,7 @@ HOOKS = (
     "preprocess_photo",
     "postprocess_photo",
     "tile_sizes",
+    "tile_kinds",
     "draw_tile",
     "extend_api",
     "add_website",
@@ -272,10 +274,22 @@ class Plugin:
         user chooses: lay the content out by ``tile.cells``."""
         return ()
 
+    def tile_kinds(self) -> Sequence[TileKind]:
+        """The kinds of tile the plugin draws, instead of :meth:`tile_sizes`
+        (2.7, ``requires = "2.7"``): e.g. the weather now, the next days and a
+        meteogram, all from the data :meth:`refresh` got once. Each kind is a
+        tile source of its own on the *Tiles* page; :meth:`draw_tile` gets its
+        key in ``tile.kind``. A kind with ``options`` can be placed more than
+        once, each tile with its values in ``tile.settings``, e.g.
+        ``TileKind("text", "Text", [TileSize.WIDE, TileSize.CELLS],
+        [TileOption("template", "Template", "{weekday}", lines=True)])``."""
+        return ()
+
     def draw_tile(self, tile: Tile) -> None:
         """Draw the tile on ``tile.image`` (its part of the upright photo, RGB):
         what fits ``tile.size`` (and ``tile.edge`` of a strip; ``tile.cells``:
-        its columns and rows of the grid, since 2.6). It runs at every
+        its columns and rows of the grid, since 2.6; ``tile.kind`` and
+        ``tile.settings``: see :meth:`tile_kinds`). It runs at every
         photo change and when the overlays are put on again (see
         :meth:`refresh`), after :meth:`postprocess_photo`.
 

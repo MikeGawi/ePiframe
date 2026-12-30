@@ -9,7 +9,7 @@ from epiframe.tiles.grid import (
     upright_size,
     valid,
 )
-from epiframe.tiles.model import Edge, Placement, TileSize
+from epiframe.tiles.model import Edge, Placement, TileOption, TileSize
 
 SIZES = {
     "clock": [TileSize.SMALL, TileSize.WIDE],
@@ -136,6 +136,45 @@ def test_problems() -> None:
         "weather: not a tile now (Weather: show_weather is off or position isn't 4)",
     ]
     assert valid(grid, placements, SIZES) == placements[:1]
+
+
+LOOK = TileOption("look", "Look", "plain", ["plain", "bold"])
+
+
+def test_problems_of_tiles_with_settings() -> None:
+    grid = Grid.make((800, 480), SafeMargins())
+    sizes = SIZES | {"info/text": [TileSize.SMALL]}
+    options = {"info/text": [LOOK]}
+    placements = [
+        Placement("clock", TileSize.SMALL, 2, 0),
+        Placement("clock", TileSize.SMALL, 0, 0),  # a second one: no settings
+        Placement("info/text", TileSize.SMALL, 0, 1, settings=(("look", "bold"),)),
+        Placement("info/text", TileSize.SMALL, 1, 1, settings=(("look", "huge"),)),
+        Placement("info/text", TileSize.SMALL, 2, 1, settings=(("gone", "x"),)),
+    ]
+    names = {"clock": "Clock", "info/text": "Info: Text"}
+
+    assert problems(grid, placements, sizes, names, options) == [
+        "Clock: one tile only (its tiles have no settings)",
+        "Info: Text: Look: not one of plain, bold: huge",
+    ]
+    assert valid(grid, placements, sizes, options) == [
+        placements[0],
+        placements[2],
+        placements[4],
+    ]
+
+
+def test_a_tile_left_out_is_not_placed() -> None:
+    grid = Grid.make((800, 480), SafeMargins())
+    placements = [
+        Placement("clock", TileSize.SMALL, 9, 9),  # outside the grid
+        Placement("clock", TileSize.SMALL, 0, 0),
+    ]
+
+    assert problems(grid, placements, SIZES, {"clock": "Clock"}) == [
+        "Clock: small at column 10, row 10 is outside the grid"
+    ]
 
 
 def test_upright_size() -> None:
