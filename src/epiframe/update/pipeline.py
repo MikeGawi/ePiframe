@@ -16,6 +16,7 @@ The photo is shown through the :class:`~epiframe.display.controller.DisplayContr
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from typing import Protocol
 
 from epiframe.config.property import ValueSource
 from epiframe.core.logs import get_logger
@@ -24,8 +25,7 @@ from epiframe.display.options import DisplayType
 from epiframe.photos import stamp as info_stamp
 from epiframe.photos.info import PhotoInfo, info_file
 from epiframe.photos.model import Photo
-from epiframe.plugins.base import PhotoFile
-from epiframe.plugins.manager import PluginManager
+from epiframe.plugins.base import PhotoFile, Plugin
 from epiframe.processing.imagemagick import (
     ConvertSettings,
     ImageMagick,
@@ -50,13 +50,22 @@ NEW_PREFIX = "new_"  # the composition until it replaces the shown photo
 log = get_logger("update")
 
 
+class Plugins(Protocol):
+    """The plugins of the conversion (``PluginManager``)."""
+
+    @property
+    def directory(self) -> Path: ...
+
+    def with_hook(self, hook: str) -> list[Plugin]: ...
+
+
 class Pipeline:
     """Conversion and display of the configuration."""
 
     def __init__(
         self,
         config: ValueSource,
-        plugins: PluginManager,
+        plugins: Plugins,
         magick: ImageMagick,
         display: DisplayController | None = None,
     ) -> None:

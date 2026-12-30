@@ -183,6 +183,9 @@ HDMI:
 - [ ] A tile of any cells (*Plugins → Tiles*, size `cells`): the calendar 3x2 shows three days side by side, 1x3
       the agenda; Spotify 3x2 and 1x3 (the cover above the title, in the middle); a cells tile across the photo area
       or another tile is refused
+- [ ] *Plugins → Preview* on a Pi Zero: the default displays come one after another (the page is there at once), the
+      2.13" lists a tile that doesn't fit; *Only* a plugin leaves out the others and the stamps; the sample photo
+      without a photo on the frame; `epiframe preview --display epd7in5b_V2/800x480/BW+Red` writes one PNG
 - [ ] Kinds of tile of one plugin (*Plugins → Tiles*): each kind a row of its own; *Add a tile* gives a second tile of
       a kind with settings, both saved with their own settings and drawn on the frame; a kind without settings refuses
       a second tile; a `tiles.cfg` of 2.6 is read as before

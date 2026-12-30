@@ -307,6 +307,8 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 .plugin-meta dd { margin: 0; overflow-wrap: anywhere; }
 .plugin-text { white-space: pre-line; }
 .plugin-order { max-width: 40rem; }
+.preview-displays { max-height: 16rem; overflow-y: auto; }
+.preview-image { max-width: 100%; height: auto; image-rendering: pixelated; }
 
 /* settings forms (_settings_form.html): label | field, reset button and help */
 .settings-body { max-width: 64rem; }

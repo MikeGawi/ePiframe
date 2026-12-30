@@ -34,6 +34,7 @@ from epiframe.web import (
     installer_page,
     oauth_page,
     pages,
+    preview_page,
     setup_page,
     tiles_page,
     update_page,
@@ -134,6 +135,7 @@ class WebUI:
         pages.register(self.app)
         fragments.register(self.app)
         tiles_page.register(self.app)
+        preview_page.register(self.app)
         display_page.register(self.app)
         backup_page.register(self.app)
         setup_page.register(self.app)
