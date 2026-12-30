@@ -30,8 +30,9 @@ Fixtures:
 - the problems the plugin reports go to a file of the test (autouse).
 
 :func:`check_plugin` runs the checks every plugin should pass: the metadata,
-``requires``, its configuration with the defaults and every tile size drawn in
-every theme. A plugin made from the template has a test calling it.
+``requires``, its configuration with the defaults and every tile size (of every
+kind of tile) drawn in every theme. A plugin made from the template has a test
+calling it.
 """
 
 import importlib
@@ -40,7 +41,7 @@ import importlib.util
 import logging
 import shutil
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -55,7 +56,7 @@ from epiframe.plugins.base import ENABLED, PhotoFile, Plugin, PluginContext
 from epiframe.plugins.manager import PLUGIN_MODULE, needs_newer
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
-from epiframe.tiles.model import Edge, Tile, TileSize
+from epiframe.tiles.model import Edge, Tile, TileKind, TileSize, defaults
 from epiframe.tiles.theme import Theme, ThemeName
 
 INI_NAME = "epiframe_plugin"
@@ -259,28 +260,37 @@ def _span(size: TileSize, edge: Edge, cells: tuple[int, int]) -> tuple[int, int]
 @pytest.fixture
 def make_tile(global_config: ConfigManager) -> MakeTile:
     """``make_tile(size, edge=Edge.RIGHT, theme=ThemeName.LIGHT, language="en",
-    cells=(3, 2))``: a tile on the sample photo (a strip on the background
-    color); ``cells``: the columns and rows of a ``CELLS`` tile."""
+    cells=(3, 2), kind="", settings=None)``: a tile on the sample photo (a strip
+    on the background color); ``cells``: the columns and rows of a ``CELLS``
+    tile; ``kind`` and ``settings``: of a plugin with tile kinds (2.7)."""
 
-    def make(
+    def make(  # noqa: PLR0913 - the fields of a tile
         size: TileSize,
         edge: Edge = Edge.RIGHT,
         theme: ThemeName = ThemeName.LIGHT,
         language: str = "en",
         cells: tuple[int, int] = (3, 2),
+        *,
+        kind: str = "",
+        settings: Mapping[str, str] | None = None,
     ) -> Tile:
         chosen = Theme.from_config(global_config, theme)
-        return tile_of(size, edge, chosen, language, cells)
+        return tile_of(
+            size, edge, chosen, language, cells, kind=kind, settings=settings
+        )
 
     return make
 
 
-def tile_of(
+def tile_of(  # noqa: PLR0913 - the fields of a tile
     size: TileSize,
     edge: Edge,
     theme: Theme,
     language: str,
     cells: tuple[int, int],
+    *,
+    kind: str = "",
+    settings: Mapping[str, str] | None = None,
 ) -> Tile:
     """The tile of :func:`make_tile`."""
     strip = size is TileSize.STRIP
@@ -290,7 +300,17 @@ def tile_of(
     if strip:
         image = Image.new("RGB", pixels, "white")
     edge_of = edge if strip else None
-    return Tile(image, size, edge_of, None, theme, language, cells=span)
+    return Tile(
+        image,
+        size,
+        edge_of,
+        None,
+        theme,
+        language,
+        cells=span,
+        kind=kind,
+        settings=dict(settings or {}),
+    )
 
 
 # -------------------------------------------------------------------- checks
@@ -309,18 +329,50 @@ def check_plugin(plugin: Plugin, make_tile: MakeTile | None = None) -> None:
 
 
 def check_tiles(plugin: Plugin, make_tile: MakeTile) -> None:
-    sizes = [TileSize(size) for size in plugin.tile_sizes()]
-    assert sizes, "draw_tile without tile_sizes"
-    for tile in _tiles(sizes, make_tile):
+    """Every size of tile (of every kind, with the default settings) drawn in
+    every theme keeps its size."""
+    for tile in _tiles(_offered(plugin), make_tile):
         before = tile.image.size
         plugin.draw_tile(tile)
-        assert tile.image.size == before, f"the {tile.size} tile changed its size"
+        what = f"the {tile.kind} {tile.size}" if tile.kind else f"the {tile.size}"
+        assert tile.image.size == before, f"{what} tile changed its size"
 
 
-def _tiles(sizes: list[TileSize], make_tile: MakeTile) -> Iterator[Tile]:
-    for size in sizes:
-        for theme in ThemeName:
-            yield from _shapes(size, theme, make_tile)
+@dataclass(frozen=True)
+class _Offered:
+    """What a plugin draws: the sizes of a kind of tile ("": ``tile_sizes``) and
+    the default settings of its tiles."""
+
+    kind: str
+    sizes: list[TileSize]
+    settings: dict[str, str]
+
+
+def _offered(plugin: Plugin) -> list[_Offered]:
+    if not plugin.implements("tile_kinds"):
+        sizes = [TileSize(size) for size in plugin.tile_sizes()]
+        assert sizes, "draw_tile without tile_sizes"
+        return [_Offered("", sizes, {})]
+    kinds = _kinds(plugin)
+    return [_Offered(one.key, list(one.sizes), defaults(one.options)) for one in kinds]
+
+
+def _kinds(plugin: Plugin) -> list[TileKind]:
+    kinds = list(plugin.tile_kinds())
+    assert kinds, "draw_tile without tile_kinds"
+    assert all(isinstance(kind, TileKind) for kind in kinds), "not a TileKind"
+    keys = [kind.key for kind in kinds]
+    assert len(set(keys)) == len(keys), "two tile kinds have the same key"
+    return kinds
+
+
+def _tiles(offered: list[_Offered], make_tile: MakeTile) -> Iterator[Tile]:
+    for one in offered:
+        for size in one.sizes:
+            for theme in ThemeName:
+                for tile in _shapes(size, theme, make_tile):
+                    tile.kind, tile.settings = one.kind, dict(one.settings)
+                    yield tile
 
 
 def _shapes(size: TileSize, theme: ThemeName, make_tile: MakeTile) -> Iterator[Tile]:

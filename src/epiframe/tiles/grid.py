@@ -7,11 +7,19 @@ safe margins, centered, with its edges and the cells on multiples of 8 pixels
 (the partial refresh of a tile's window needs whole bytes of the panel).
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Protocol, Self
 
 from epiframe.processing.orientation import SafeMargins
-from epiframe.tiles.model import AreaKind, Edge, PhotoArea, Placement, TileSize
+from epiframe.tiles.model import (
+    AreaKind,
+    Edge,
+    PhotoArea,
+    Placement,
+    TileOption,
+    TileSize,
+)
 
 STEP = 8  # pixels: the cells and the edges of the grid are multiples of it
 AUTO_PARTS = 5  # the automatic cell: this many on the longer side
@@ -253,26 +261,71 @@ def _bigger_half(cells: int) -> int:
     return -(-cells // 2)
 
 
+Options = Mapping[str, Sequence[TileOption]]  # the settings of the tiles of a source
+
+
 def problems(
     grid: Grid,
     placements: list[Placement],
     sizes: dict[str, list[TileSize]],
     names: dict[str, str] | None = None,
+    options: Options | None = None,
 ) -> list[str]:
     """What is wrong with ``placements`` (the declared ``sizes`` of each source,
-    ``names`` for the messages): unknown sources, sizes not declared, outside the
-    grid, two tiles on one cell."""
-    names = names or {}
-    found: list[str] = []
-    taken: dict[Cell, str] = {}
-    for placement in placements:
-        name = names.get(placement.source, placement.source)
-        problem = _problem(grid, placement, sizes, name) or _overlap(
-            grid.cells(placement), taken, name
+    ``names`` for the messages, the ``options`` of their tiles): unknown sources,
+    sizes not declared, wrong settings, a second tile of a source without
+    settings, outside the grid, two tiles on one cell."""
+    checks = _Checks(grid, sizes, options or {}, names or {})
+    return [problem for one in placements if (problem := checks.problem(one))]
+
+
+@dataclass
+class _Checks:
+    """The checks of the placements one after another: the cells taken and the
+    sources placed by the tiles before."""
+
+    grid: Grid
+    sizes: dict[str, list[TileSize]]
+    options: Options
+    names: dict[str, str]
+    taken: dict[Cell, str] = field(default_factory=dict)
+    placed: set[str] = field(default_factory=set)
+
+    def problem(self, placement: Placement) -> str:
+        """What is wrong with ``placement`` (empty: it is placed)."""
+        problem = self._found(placement, self.names.get(placement.source))
+        if not problem:
+            self.placed.add(placement.source)
+        return problem
+
+    def _found(self, placement: Placement, name: str | None) -> str:
+        source = placement.source
+        name = name or source
+        return (
+            _problem(self.grid, placement, self.sizes, name)
+            or _settings_problem(placement, self.options.get(source, ()), name)
+            or _again(source, name, self.placed, self.options)
+            or _overlap(self.grid.cells(placement), self.taken, name)
         )
-        if problem:
-            found.append(problem)
-    return found
+
+
+def _settings_problem(
+    placement: Placement, options: Sequence[TileOption], name: str
+) -> str:
+    """The first wrong setting of ``placement`` (settings of no option don't
+    count: an older version of the plugin may have had them)."""
+    values = placement.values
+    for option in options:
+        if option.name in values and (wrong := option.problem(values[option.name])):
+            return f"{name}: {option.label}: {wrong}"
+    return ""
+
+
+def _again(source: str, name: str, placed: set[str], options: Options) -> str:
+    """A second tile of ``source``: only for a source with settings."""
+    if source in placed and not options.get(source):
+        return f"{name}: one tile only (its tiles have no settings)"
+    return ""
 
 
 def _overlap(cells: set[Cell], taken: dict[Cell, str], name: str) -> str:
@@ -300,11 +353,14 @@ def _problem(
 
 
 def valid(
-    grid: Grid, placements: list[Placement], sizes: dict[str, list[TileSize]]
+    grid: Grid,
+    placements: list[Placement],
+    sizes: dict[str, list[TileSize]],
+    options: Options | None = None,
 ) -> list[Placement]:
     """The placements without problems, in order (a later overlapping one goes)."""
     kept: list[Placement] = []
     for placement in placements:
-        if not problems(grid, [*kept, placement], sizes):
+        if not problems(grid, [*kept, placement], sizes, options=options):
             kept.append(placement)
     return kept

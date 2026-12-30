@@ -965,10 +965,16 @@ of the display, e.g. a calendar beside the photo
 plugin draws what fits the size it got and offers only the sizes it can draw; `cells` needs a plugin made for
 ePiframe 2.6 (the calendar and Spotify plugins).
 
+A plugin made for ePiframe 2.7 can offer several **kinds of tile**, e.g. the weather now in a small tile and the next
+days in a strip, all from the data it gets once. Each kind is a row of its own on the *Tiles* page (*Plugin: Kind*). A
+kind with settings (e.g. the text of an info tile) can be placed more than once: *Add a tile* gives one more row of it,
+each tile with its own settings; a kind without settings has one tile.
+
 Set them on *Plugins → Tiles* in the WebUI: the size and the place of each tile (or *no tile*); *Preview* shows the
 current photo with the tiles of the form and the grid, *Save* checks that no two tiles share a cell and puts them on the
 frame (a new or moved strip converts the photo again). The layout is kept in `tiles.cfg` in the plugins folder; a tile
-of a plugin that is turned off stays there and comes back with it.
+of a plugin that is turned off stays there and comes back with it. An older ePiframe leaves out the tiles of the kinds
+(it says so in the log) and keeps the others.
 
 The weather stamp becomes a tile with `[Weather]->position=4` (small: the icon above the temperature; wide: side by
 side, both as big as the tile allows); `0`-`3` keep it in a corner as before. The photo info stamp becomes a tile the

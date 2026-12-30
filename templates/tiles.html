@@ -25,7 +25,8 @@
 	<div class="settings-body px-3 py-3">
 		{{ not_loaded_plugins(not_loaded) }}
 		<p class="text-body-secondary mb-3">
-			Plugins, the weather stamp and the photo info stamp can draw a tile: one tile each, on the photo or beside it
+			Plugins, the weather stamp and the photo info stamp can draw a tile: one tile each (a plugin can offer several
+			kinds of tile, and a kind with settings can be placed more than once: <em>Add a tile</em>), on the photo or beside it
 			(the photo can take only a part of the display, at the top of this page), in the grid of
 			{{ grid.columns }} &times; {{ grid.rows }} cells of {{ grid.cell }} px
 			(<code>tile_cell</code> in <a href="{{ url_for('settings', section='Display') }}">Settings → Display</a>).
@@ -41,6 +42,8 @@
 		{% endif %}
 		<form method="POST" action="" class="tiles-form mb-3">
 			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+			{# Enter submits with the first button: a preview, not "Add a tile" #}
+			<button class="visually-hidden" type="submit" name="action" value="preview" tabindex="-1" aria-hidden="true">Preview</button>
 			<fieldset class="tiles-area mb-3" id="photo-area">
 				<legend class="fs-6 fw-semibold mb-1">Photo area</legend>
 				<p class="small text-body-secondary mb-2">
@@ -89,15 +92,16 @@
 			{% else %}
 			<div class="table-responsive">
 			<table class="table table-sm align-middle mb-2">
-				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Columns</th><th scope="col">Rows</th><th scope="col">Strip edge</th><th scope="col">Theme</th></tr></thead>
+				<thead><tr><th scope="col">Tile of</th><th scope="col">Size</th><th scope="col">Column</th><th scope="col">Row</th><th scope="col">Columns</th><th scope="col">Rows</th><th scope="col">Strip edge</th><th scope="col">Theme</th>{% if with_settings %}<th scope="col">Settings</th>{% endif %}</tr></thead>
 				<tbody>
 				{% for row in rows %}
 				{% set key = row.source.key %}
+				{% set slot = row.slot %}
 				{% set placed = row.placement %}
-				<tr id="tile-{{ key | replace('.', '-') }}">
-					<th scope="row" class="fw-semibold">{{ row.source.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% elif key == info_key %} <span class="small text-body-secondary fw-normal">(the shown photo or a sample)</span>{% endif %}</th>
+				<tr id="tile-{{ slot | replace('.', '-') | replace('/', '-') | replace('~', '-') }}">
+					<th scope="row" class="fw-semibold">{{ row.name }}{% if key == weather_key %} <span class="small text-body-secondary fw-normal">(sample weather)</span>{% elif key == info_key %} <span class="small text-body-secondary fw-normal">(the shown photo or a sample)</span>{% endif %}</th>
 					<td>
-						<select class="form-select form-select-sm" name="size-{{ key }}" aria-label="Size of the tile of {{ row.source.name }}">
+						<select class="form-select form-select-sm" name="size-{{ slot }}" aria-label="Size of the tile of {{ row.name }}">
 							<option value=""{{ ' selected' if not placed }}>no tile</option>
 							{% for size in row.source.sizes %}
 							<option value="{{ size.value }}"{{ ' selected' if placed and placed.size == size }}>{{ size.value }}</option>
@@ -105,14 +109,14 @@
 						</select>
 					</td>
 					<td>
-						<select class="form-select form-select-sm" name="column-{{ key }}" aria-label="Column of the tile of {{ row.source.name }}">
+						<select class="form-select form-select-sm" name="column-{{ slot }}" aria-label="Column of the tile of {{ row.name }}">
 							{% for number in range(1, grid.columns + 1) %}
 							<option value="{{ number }}"{{ ' selected' if placed and placed.column + 1 == number }}>{{ number }}</option>
 							{% endfor %}
 						</select>
 					</td>
 					<td>
-						<select class="form-select form-select-sm" name="row-{{ key }}" aria-label="Row of the tile of {{ row.source.name }}">
+						<select class="form-select form-select-sm" name="row-{{ slot }}" aria-label="Row of the tile of {{ row.name }}">
 							{% for number in range(1, grid.rows + 1) %}
 							<option value="{{ number }}"{{ ' selected' if placed and placed.row + 1 == number }}>{{ number }}</option>
 							{% endfor %}
@@ -121,7 +125,7 @@
 					{% for part, count in (('columns', grid.columns), ('rows', grid.rows)) %}
 					<td>
 						{% if sizes.CELLS in row.source.sizes %}
-						<select class="form-select form-select-sm" name="{{ part }}-{{ key }}" aria-label="{{ part | capitalize }} of the cells of the tile of {{ row.source.name }}">
+						<select class="form-select form-select-sm" name="{{ part }}-{{ slot }}" aria-label="{{ part | capitalize }} of the cells of the tile of {{ row.name }}">
 							{% for number in range(1, count + 1) %}
 							<option value="{{ number }}"{{ ' selected' if placed and placed[part] == number }}>{{ number }}</option>
 							{% endfor %}
@@ -131,7 +135,7 @@
 					{% endfor %}
 					<td>
 						{% if sizes.STRIP in row.source.sizes %}
-						<select class="form-select form-select-sm" name="edge-{{ key }}" aria-label="Edge of the strip of {{ row.source.name }}">
+						<select class="form-select form-select-sm" name="edge-{{ slot }}" aria-label="Edge of the strip of {{ row.name }}">
 							{% for edge in edges %}
 							<option value="{{ edge.value }}"{{ ' selected' if placed and placed.edge == edge }}>{{ edge.value }}</option>
 							{% endfor %}
@@ -139,13 +143,43 @@
 						{% else %}<span class="text-body-secondary">-</span>{% endif %}
 					</td>
 					<td>
-						<select class="form-select form-select-sm" name="theme-{{ key }}" aria-label="Theme of the tile of {{ row.source.name }}">
+						<select class="form-select form-select-sm" name="theme-{{ slot }}" aria-label="Theme of the tile of {{ row.name }}">
 							<option value=""{{ ' selected' if not placed or not placed.theme }}>as all ({{ theme }})</option>
 							{% for one in themes %}
 							<option value="{{ one.value }}"{{ ' selected' if placed and placed.theme == one }}>{{ one.value }}</option>
 							{% endfor %}
 						</select>
 					</td>
+					{% if with_settings %}
+					<td class="tile-settings">
+						{% set values = row.values %}
+						{% for option in row.source.options %}
+						{% set field = 'option-' ~ slot ~ '-' ~ option.name %}
+						<div class="mb-1">
+							<label class="form-label small mb-0" for="{{ field }}">{{ option.label }}</label>
+							{% if option.choices %}
+							{% set chosen = values[option.name].split(',') if option.multiple else [values[option.name]] %}
+							<select class="form-select form-select-sm" name="{{ field }}" id="{{ field }}"{{ ' multiple' if option.multiple }}>
+								{% for choice in option.choices %}
+								<option value="{{ choice }}"{{ ' selected' if choice in chosen }}>{{ choice }}</option>
+								{% endfor %}
+							</select>
+							{% elif option.lines %}
+							<textarea class="form-control form-control-sm font-monospace" name="{{ field }}" id="{{ field }}" rows="3">{{ values[option.name] }}</textarea>
+							{% else %}
+							<input class="form-control form-control-sm" type="text" name="{{ field }}" id="{{ field }}" value="{{ values[option.name] }}"/>
+							{% endif %}
+							{% if option.help %}<div class="form-text mt-0">{{ option.help }}</div>{% endif %}
+						</div>
+						{% endfor %}
+						{% if row.source.several and row.last %}
+						<input type="hidden" name="slots-{{ key }}" value="{{ row.number }}"/>
+						<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="{{ add }}{{ key }}">
+							<i class="bi bi-plus-lg me-1"></i>Add a tile
+						</button>
+						{% endif %}
+					</td>
+					{% endif %}
 				</tr>
 				{% endfor %}
 				</tbody>

@@ -98,3 +98,31 @@ def test_a_tile_with_its_own_theme(tmp_path: Path) -> None:
 
     assert "theme = dark" in path.read_text()
     assert read_layout(path) == [placement]
+
+
+def test_tiles_of_kinds_with_settings(tmp_path: Path) -> None:
+    path = tmp_path / "tiles.cfg"
+    template = "{weekday}\n  {date} # day\\n"
+    placements = [
+        Placement("info/text", TileSize.WIDE, settings=(("template", template),)),
+        Placement("weather/days", TileSize.STRIP, edge=Edge.BOTTOM),
+        Placement("info/text", TileSize.SMALL, 4, settings=(("template", "x"),)),
+    ]
+
+    write_layout(path, placements)
+
+    assert path.read_text() == (
+        "[info/text]\nsize = wide\ncolumn = 0\nrow = 0\n"
+        "option.template = {weekday}\\n  {date} # day\\\\n\n\n"
+        "[weather/days]\nsize = strip\nedge = bottom\n\n"
+        "[info/text 2]\nsource = info/text\nsize = small\ncolumn = 4\nrow = 0\n"
+        "option.template = x\n"
+    )
+    assert read_layout(path) == placements
+
+
+def test_a_layout_of_2_6_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "tiles.cfg"
+    path.write_text("[clock]\nsize = small\ncolumn = 1\n")
+
+    assert read_layout(path) == [Placement("clock", TileSize.SMALL, 1)]

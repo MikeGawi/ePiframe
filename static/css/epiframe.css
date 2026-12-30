@@ -298,6 +298,8 @@ h1, .h1, h2, .h2, h3, .h3 { font-weight: 650; letter-spacing: -.015em; }
 /* plugins page */
 .plugins-empty { max-width: 44rem; }
 .plugins-empty li { margin-bottom: .35rem; }
+/* the settings of a tile: wide enough for a template, the table scrolls sideways */
+.tile-settings { min-width: 14rem; }
 .plugin-info { padding-bottom: 1rem; border-bottom: 1px solid var(--bs-border-color); }
 .plugin-meta { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; }
 .plugin-meta > div { display: contents; }
