@@ -7,17 +7,36 @@ the data of each plugin in the attributes of :class:`Row`), like the catalog sit
 
 The running service loads the change after a restart: the plugin pages show the
 changed folders with a *Restart now* button (``templates/_restart_waiting.html``,
-``static/js/restart_waiting.js``). The Python packages of a plugin are installed
-by the installer of ePiframe (the page shows the command).
+``static/js/restart_waiting.js``). After an install, an update or a removal the
+page counts :data:`COUNTDOWN_SECONDS` down and restarts the service by itself
+(2.7); *Later* stops the countdown, e.g. to install more plugins and restart
+once, and so does leaving the page. The countdown is left out when a plugin
+needs Python packages: they are installed by the installer of ePiframe first
+(the page shows the command). The restart (:func:`plugin_restart`) waits for the
+end of a photo change.
 """
 
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from flask import Flask, abort, flash, redirect, render_template, request, url_for
+from flask import (
+    Flask,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
 from epiframe.core.audit import audit
+from epiframe.core.logs import get_logger
 from epiframe.plugins.catalog import (
     CATALOG_SITE,
     Catalog,
@@ -41,9 +60,17 @@ from epiframe.web.csrf import check_csrf
 from epiframe.web.extensions import Level
 from epiframe.web.forms import ACTION
 
+if TYPE_CHECKING:
+    from epiframe.service.frame import Frame
+
 admin_required = level_required(Level.ADMIN)
 NAME = "name"  # the field with the folder name of the plugin
 RESTART = "Restart the service to load the change (Restart now)."
+COUNTDOWN = "restart_countdown"  # in the session: the next page counts down
+COUNTDOWN_SECONDS = 20
+IDLE_WAIT = 120  # seconds the restart waits for the end of a photo change, at most
+
+log = get_logger("web")
 
 
 @dataclass(frozen=True)
@@ -96,19 +123,59 @@ def _installed(result: Result, entry: Entry) -> None:
     context().frame.plugins.mark_changed(entry.name)
     done = "updated" if result.updated else "installed"
     audit(who(), f"plugin {entry.name} {done} ({result.commit})")
+    if not result.requirements:
+        _changed(f"{entry.name} {done}.")
+        return
     flash(f"{entry.name} {done}. {RESTART}", "success")
-    if result.requirements:
-        flash(
-            f"{entry.name} needs Python packages ({REQUIREMENTS}): run"
-            f" {packages_command()} on the frame before the restart.",
-            "warning",
-        )
+    flash(
+        f"{entry.name} needs Python packages ({REQUIREMENTS}): run"
+        f" {packages_command()} on the frame before the restart.",
+        "warning",
+    )
 
 
 def _removed(name: str) -> None:
     context().frame.plugins.mark_changed(name)
     audit(who(), f"plugin {name} removed")
-    flash(f"{name} removed. {RESTART}", "success")
+    _changed(f"{name} removed.")
+
+
+def _changed(message: str) -> None:
+    """A change the service loads after a restart: the next page counts down."""
+    flash(message, "success")
+    session[COUNTDOWN] = True
+
+
+def countdown() -> bool:
+    """Whether this page counts down to the restart (once after a change)."""
+    return bool(session.pop(COUNTDOWN, False))
+
+
+def restart_when_idle(
+    frame: "Frame", sleep: Callable[[float], None] = time.sleep
+) -> None:
+    """Restart the service once the photo change ends (:data:`IDLE_WAIT`
+    seconds at most: a stuck change doesn't stop the restart)."""
+    for _ in range(IDLE_WAIT):
+        if not frame.busy:
+            break
+        sleep(1)
+    frame.restart()
+
+
+@admin_required
+def plugin_restart() -> Any:
+    """Restart the service to load the changed plugins (*Restart now* and the
+    countdown): answered at once, the restart comes after the photo change."""
+    check_csrf()
+    frame = context().frame
+    audit(who(), "service restart to load the plugins")
+    if frame.busy:
+        log.info("The restart waits for the end of the photo change")
+    threading.Thread(
+        target=restart_when_idle, args=(frame,), name="restart", daemon=True
+    ).start()
+    return "", HTTPStatus.ACCEPTED
 
 
 def _act(directory: Path) -> None:
@@ -156,3 +223,6 @@ def register(app: Flask) -> None:
     app.add_url_rule(
         "/plugins/install", view_func=plugin_install, methods=("GET", "POST")
     )
+    app.add_url_rule("/plugins/restart", view_func=plugin_restart, methods=("POST",))
+    app.jinja_env.globals["restart_countdown"] = countdown
+    app.jinja_env.globals["countdown_seconds"] = COUNTDOWN_SECONDS

@@ -1,4 +1,5 @@
 import logging
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -151,18 +152,24 @@ def test_install_update_remove(
     removed = install(client, action="remove").text
     plugins_page = client.get("/plugins").text
 
-    assert "decor_ePiframe installed. Restart the service" in installed
+    assert "decor_ePiframe installed." in installed
     # the Restart now banner until the service is restarted, also when removed
     assert 'id="restart-waiting"' in installed
     assert "restart of the service:\n\t\t<code>decor_ePiframe</code>." in page
-    assert 'hx-get="/api/action=restart"' in page
+    assert 'hx-post="/plugins/restart"' in page
     assert "js/restart_waiting.js" in page
     assert "<code>decor_ePiframe</code>." in plugins_page
-    assert "decor_ePiframe updated. Restart the service" in updated
+    assert "decor_ePiframe updated." in updated
+    # the countdown once after each change, not on the next page
+    for counting in (installed, updated, removed):
+        assert 'id="restart-countdown" data-seconds="20"' in counting
+        assert 'id="restart-later"' in counting
+    assert 'id="restart-countdown"' not in page
+    assert 'id="restart-later"' not in plugins_page
     assert "installed (1a2b3c4, " in page
     assert "Update decor_ePiframe to its newest version?" in page
     assert "Remove decor_ePiframe with its settings and data?" in page
-    assert "decor_ePiframe removed. Restart the service" in removed
+    assert "decor_ePiframe removed." in removed
     assert not (plugins_dir / "decor_ePiframe").exists()
     who = "Without login (127.0.0.1)"
     assert [m for m in caplog.messages if m.startswith(who)] == [
@@ -183,6 +190,8 @@ def test_packages_needed(
     text = install(client).text
 
     assert "needs Python packages (requirements.txt): run sudo dpkg-reconfigure" in text
+    assert "decor_ePiframe installed. Restart the service" in text
+    assert 'id="restart-countdown"' not in text  # the packages first
 
 
 @pytest.mark.usefixtures("catalog")
@@ -238,3 +247,64 @@ def test_links_to_the_page(make_web: MakeWeb) -> None:
 
 def test_marker_name() -> None:
     assert MARKER.startswith(".")  # not a module of the plugin
+
+
+class FakeFrame:
+    def __init__(self, busy: int) -> None:
+        self.busy_times = busy
+        self.restarted = 0
+
+    @property
+    def busy(self) -> bool:
+        self.busy_times -= 1
+        return self.busy_times >= 0
+
+    def restart(self) -> None:
+        self.restarted += 1
+
+
+@pytest.mark.parametrize(("busy", "slept"), [(0, 0), (3, 3), (1000, 120)])
+def test_restart_waits_for_the_photo_change(busy: int, slept: int) -> None:
+    frame = FakeFrame(busy)
+    sleeps: list[float] = []
+
+    installer_page.restart_when_idle(frame, sleeps.append)  # type: ignore[arg-type]
+
+    assert len(sleeps) == slept
+    assert frame.restarted == 1
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_restart(
+    client: FlaskClient,
+    web: WebUI,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    busy: bool,
+) -> None:
+    caplog.set_level(logging.INFO, logger="epiframe")
+    started: list[tuple[object, ...]] = []
+
+    class Thread:
+        def __init__(self, target: object, args: tuple[object, ...], **_: object):
+            self.call = (target, *args)
+
+        def start(self) -> None:
+            started.append(self.call)
+
+    monkeypatch.setattr(threading, "Thread", Thread)
+    monkeypatch.setattr(type(web.frame), "busy", property(lambda _: busy))
+
+    response = client.post("/plugins/restart")
+
+    assert response.status_code == 202
+    assert started == [(installer_page.restart_when_idle, web.frame)]
+    assert "service restart to load the plugins" in caplog.text
+    assert ("waits for the end of the photo change" in caplog.text) is busy
+
+
+def test_restart_level(make_web: MakeWeb, keys: dict[Level, str]) -> None:
+    web = make_web(login=True)
+    for level in (Level.VIEWER, Level.CONTROL):
+        response = logged_in(web.app.test_client(), level).post("/plugins/restart")
+        assert response.status_code == FORBIDDEN

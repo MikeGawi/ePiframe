@@ -1,13 +1,21 @@
-{# The plugin folders changed since the service start (PluginManager.waiting) with a restart button; static/js/restart_waiting.js waits for the service and reloads the page. #}
+{# The plugin folders changed since the service start (PluginManager.waiting) with a restart button; after an install, update or removal (restart_countdown) a countdown restarts the service by itself unless Later is pressed. static/js/restart_waiting.js waits for the service and reloads the page. #}
 {% macro restart_waiting() %}
 {% set changed = plugin_changes() %}
 {% if changed %}
+{% set counting = restart_countdown() %}
 <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2 mb-3" role="status" id="restart-waiting">
 	<i class="bi bi-arrow-repeat"></i>
 	<span class="flex-grow-1">Loaded after a restart of the service:
-		{% for folder in changed %}<code>{{ folder }}</code>{{ ", " if not loop.last }}{% endfor %}.</span>
+		{% for folder in changed %}<code>{{ folder }}</code>{{ ", " if not loop.last }}{% endfor %}.
+		{% if counting %}
+		<span id="restart-countdown" data-seconds="{{ countdown_seconds }}">Restarting in <strong class="restart-seconds">{{ countdown_seconds }}</strong> s.</span>
+		{% endif %}</span>
+	{% if counting %}
+	<button class="btn btn-sm btn-outline-secondary" type="button" id="restart-later"
+		title="Restart once after more changes: Restart now">Later</button>
+	{% endif %}
 	<button class="btn btn-sm btn-warning d-flex align-items-center" type="button" id="restart-now"
-		hx-get="{{ url_for('action', action='restart') }}" hx-swap="none"
+		hx-post="{{ url_for('plugin_restart') }}" hx-swap="none"
 		hx-confirm="Restart the service now? The photo on the frame stays."
 		data-poll="{{ url_for('plugins') }}">
 		<span class="spinner-border spinner-border-sm me-2" aria-hidden="true" hidden></span>
@@ -15,6 +23,9 @@
 	</button>
 	<span class="w-100 small" id="restart-late" hidden>
 		The service isn't back yet: reload the page in a while, or look at the log.
+	</span>
+	<span class="w-100 small" id="restart-failed" hidden>
+		The restart wasn't accepted: reload the page and use Restart now.
 	</span>
 </div>
 {% endif %}
