@@ -258,7 +258,9 @@ Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
   paths out of it, no links, sizes, `_plugin.py` and its `requires` read with `ast`), prepared in `.installer` of the
   plugins folder and swapped in by a rename; an update keeps `config.cfg` and the data files; `.git` folders are
   refused. The WebUI page is `web/installer_page.py` (*Plugins* → *Install*); packages of `requirements.txt` stay
-  with `install.sh --plugins` / `dpkg-reconfigure` (root).
+  with `install.sh --plugins` / `dpkg-reconfigure` (root). After a change without packages the next page counts 20 s
+  down in the browser (a one-time flag in the session, `static/js/restart_waiting.js`) and posts `/plugins/restart`,
+  as *Restart now* does: a thread restarts the service once the photo change ends (2 minutes at most).
 * `testing.py`: the pytest plugin for the tests of plugins (`pytest_plugins = ["epiframe.plugins.testing"]`): the
   plugin repository bound as its package (`epiframe_plugin` in `pyproject.toml`), `make_plugin`, `make_photo`,
   `make_tile`, `global_config`, the problems file of the test, `check_plugin` (the generic checks). The plugins run it

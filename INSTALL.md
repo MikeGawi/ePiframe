@@ -913,10 +913,12 @@ ePiframe supports plugins that anybody can write: new photo sources, photo proce
 To install a plugin from the list: *Plugins* → *Install* in the WebUI (admin); search the list and filter it by type,
 external services, installed or not (plugins for a newer ePiframe: *Other versions*). It downloads the plugin from GitHub
 into the plugins folder (*Update* gets its newest version and keeps its settings and data, *Remove* deletes its folder);
-then restart the ePiframe service with *Restart now* on the *Plugins* pages (they list the changes waiting for it, also
-plugin folders copied or deleted by hand; the page reloads when the service is back, the photo stays) and set the plugin
-up on the *Plugins* page. A plugin with a
-`requirements.txt` still needs its Python packages (step 2 below: the page says so). Plugins of other authors than
+then the page restarts the ePiframe service by itself after 20 seconds (2.7; after a photo change that is running, the
+page reloads when the service is back, the photo stays) and the plugin is set up on the *Plugins* page. *Later* stops
+the countdown, e.g. to install several plugins and restart once: *Restart now* on the *Plugins* pages (they list the
+changes waiting for it, also plugin folders copied or deleted by hand) restarts it then. Leaving the page stops the
+countdown too. A plugin with a `requirements.txt` still needs its Python packages first (step 2 below: the page says
+so, without a countdown). Plugins of other authors than
 MikeGawi are marked: their code isn't checked by ePiframe and runs with the rights of the service. A plugin kept with
 git (a `.git` folder) is left to git.
 
