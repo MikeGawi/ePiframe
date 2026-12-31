@@ -59,6 +59,9 @@ class Plugins(Protocol):
     def with_hook(self, hook: str) -> list[Plugin]: ...
 
 
+PROCESSING = ("preprocess_photo", "postprocess_photo")
+
+
 class Pipeline:
     """Conversion and display of the configuration."""
 
@@ -104,6 +107,15 @@ class Pipeline:
             info.write(self.info_file)
 
     @property
+    def full_info(self) -> bool:
+        """Whether a processing plugin wants the whole photo info (2.7)."""
+        return any(
+            plugin.photo_info
+            for hook in PROCESSING
+            for plugin in self.plugins.with_hook(hook)
+        )
+
+    @property
     def hdmi(self) -> bool:
         return DisplayType.is_hdmi(self.config.get("display_type"))
 
@@ -141,7 +153,7 @@ class Pipeline:
         ``UpdateError`` on failure."""
         clean = clean_file(target)
         if self.plugins.with_hook("preprocess_photo"):
-            self._convert_preprocessed(source, clean, photo, thumbnails)
+            self._convert_preprocessed(source, clean, photo, thumbnails, info)
         else:
             self._convert(source, clean, thumbnails)
         self.compose(clean, target, photo, info)
@@ -164,7 +176,7 @@ class Pipeline:
         new = target.with_name(NEW_PREFIX + target.name)
         shutil.copyfile(clean, new)
         try:
-            self._plugins("postprocess_photo", new, photo)
+            self._plugins("postprocess_photo", new, photo, info)
             weather = self._weather()
             shown = info_stamp.shown_info(self.config, info)
             self._tiles(new, photo, weather, self._tile_lines(shown))
@@ -178,14 +190,19 @@ class Pipeline:
             new.unlink(missing_ok=True)
 
     def _convert_preprocessed(
-        self, source: Path, target: Path, photo: Photo | None, thumbnails: bool
+        self,
+        source: Path,
+        target: Path,
+        photo: Photo | None,
+        thumbnails: bool,
+        info: PhotoInfo | None,
     ) -> None:
         """Convert a copy of ``source`` edited by the plugins."""
         work = source.with_name(WORK_PREFIX + source.name)
         shutil.copyfile(source, work)
         try:
             self._auto_orient(work)
-            self._plugins("preprocess_photo", work, photo)
+            self._plugins("preprocess_photo", work, photo, info)
             self._convert(work, target, thumbnails)
         finally:
             work.unlink(missing_ok=True)
@@ -231,7 +248,9 @@ class Pipeline:
             self.config, self.hdmi, self.tiles().reserved(), rest_color(self.config)
         )
 
-    def _photo_file(self, path: Path, photo: Photo | None) -> PhotoFile:
+    def _photo_file(
+        self, path: Path, photo: Photo | None, info: PhotoInfo | None
+    ) -> PhotoFile:
         return PhotoFile(
             path=path,
             photo=photo,
@@ -241,13 +260,32 @@ class Pipeline:
             rotation=self.config.getint("rotation"),
             image_magick=self.magick,
             margins=photo_margins(self.config),
+            info=info,
+            area=self.photo_size(),
+            config=self.config,
         )
 
-    def _plugins(self, hook: str, path: Path, photo: Photo | None) -> None:
+    def photo_size(self) -> tuple[int, int]:
+        """The size of the upright photo in the converted picture (the display
+        without the edges the conversion leaves out of it)."""
+        settings = self.convert_settings()
+        left, top, right, bottom = settings.margins.bounds(
+            (settings.width, settings.height)
+        )
+        width, height = right - left, bottom - top
+        return (
+            (width, height)
+            if bool(self.config.getint("horizontal"))
+            else (height, width)
+        )
+
+    def _plugins(
+        self, hook: str, path: Path, photo: Photo | None, info: PhotoInfo | None
+    ) -> None:
         verb = "Preprocessing" if hook == "preprocess_photo" else "Postprocessing"
         for plugin in self.plugins.with_hook(hook):
             log.info(f"{verb} photo by plugin '{plugin.name}'...")
-            getattr(plugin, hook)(self._photo_file(path, photo))
+            getattr(plugin, hook)(self._photo_file(path, photo, info))
             log.info("Success!")
 
     def tiles(

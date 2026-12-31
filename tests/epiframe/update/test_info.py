@@ -68,6 +68,25 @@ def test_stamp_off_for_the_bot(
     magick.comment.assert_not_called()
 
 
+def test_the_whole_info_for_a_plugin(
+    make_config: MakeConfig,
+    magick: MagicMock,
+    index: PhotoIndex,
+    original: Path,
+) -> None:
+    """A plugin with ``photo_info``: the place and the comment with the stamp
+    off."""
+    index.replace_source("Local", [PHOTO])
+    magick.comment.return_value = "Grandma"
+    config = make_config(show_photo_info="0")
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(URL, json=KRAKOW)
+        info = stamp_info(config, magick, index, original, photo=PHOTO, full=True)
+
+    assert info == PhotoInfo(TAKEN, "Kraków, Polska", "Grandma")
+
+
 def test_stamp_off_no_image_comment(
     make_config: MakeConfig, magick: MagicMock, index: PhotoIndex, original: Path
 ) -> None:

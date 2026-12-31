@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from epiframe.config.base import ConfigBase, LegacyEntry
 from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
+from epiframe.photos.info import PhotoInfo
 from epiframe.photos.model import Photo
 from epiframe.plugins.problems import NOTIFY_AFTER, ProblemStore
 from epiframe.plugins.schedule import Schedule
@@ -134,6 +135,19 @@ class PhotoFile:
     # settings, all 0 by default), and those outside the photo area (photo_area):
     # keep text and stamps inside margins.bounds() of the upright photo
     margins: SafeMargins = field(default_factory=SafeMargins)
+    # 2.7: the photo info (when taken, where, its caption; None: none), whole for
+    # a plugin with photo_info, else only what the photo info stamp shows
+    info: PhotoInfo | None = None
+    # 2.7: the size (width, height) of the upright photo in the converted picture:
+    # the display without the strips of tiles, outside the photo area and the
+    # safe margins kept by the photo (None: unknown); a preprocess_photo plugin
+    # that makes a picture of this shape gets it scaled, not cut or padded
+    area: tuple[int, int] | None = None
+    # 2.7: the ePiframe settings of this conversion: those of the frame, in the
+    # WebUI preview with the settings of the display previewed; read the display
+    # settings (display_type, epaper_color, ...) from here, not from global_config
+    # (None before 2.7)
+    config: Settings | None = None
 
 
 class PluginConfig(ConfigBase):
@@ -173,6 +187,9 @@ class Plugin:
     # False: fetch_photo makes a new picture every time (a star map, a webcam):
     # ePiframe neither fetches it ahead nor keeps it for the offline pool
     cache_photos: ClassVar[bool] = True
+    # 2.7: True: the processing hooks get the whole photo info in PhotoFile.info
+    # (the place and the caption even when the photo info stamp doesn't show them)
+    photo_info: ClassVar[bool] = False
     # renamed configuration entries (keep old config.cfg files working)
     LEGACY: ClassVar[Sequence[LegacyEntry]] = ()
 

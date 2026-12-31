@@ -6,7 +6,8 @@ photo not checked by the background indexing yet (or a file without a photo
 of the index, ``epiframe test-convert``) is read itself. The caption is the
 description (Drive, a plugin, an upload) or the image comment. What needs the
 network (the place) or ImageMagick (the comment) is made only when the stamp
-shows it; the stamp leaves out what its settings don't show.
+shows it (or a plugin with ``photo_info``: ``full``); the stamp leaves out
+what its settings don't show.
 """
 
 from pathlib import Path
@@ -33,6 +34,7 @@ def stamp_info(  # noqa: PLR0913 - what the info is made of
     photo: Photo | None = None,
     description: str = "",
     source: str = "",
+    full: bool = False,
 ) -> PhotoInfo | None:
     """:func:`photo_info` of the photo change (``None``: it couldn't be made:
     logged, the photo is shown anyway)."""
@@ -46,6 +48,7 @@ def stamp_info(  # noqa: PLR0913 - what the info is made of
             photo=photo,
             description=description,
             source=source,
+            full=full,
         )
     except Exception as error:
         log.error(f"Fail! {error}")
@@ -63,21 +66,26 @@ def photo_info(  # noqa: PLR0913 - what the info is made of
     photo: Photo | None = None,
     description: str = "",
     source: str = "",
+    full: bool = False,
 ) -> PhotoInfo:
     """The info of the ``original`` file of ``photo`` (``description``: of its
     source; ``source``: its name for the bot): the date; the place and the image
-    comment only when the stamp shows them."""
+    comment only when the stamp shows them or ``full``."""
     details = _details(index, original, photo, magick)
-    place = _place(config, index, details) if _stamps(config, "info_place") else ""
+    wanted = _stamps(config, "info_place", full)
+    place = _place(config, index, details) if wanted else ""
     text = description
-    if not text and _stamps(config, "info_caption"):
+    if not text and _stamps(config, "info_caption", full):
         text = _comment(magick, original)
     caption = caption_text(text, config.get("interval_mult_hotword"))
     return PhotoInfo(details.taken, place, caption, source=source)
 
 
-def _stamps(config: ValueSource, part: str) -> bool:
-    """Whether the stamp shows ``part`` (the setting of it)."""
+def _stamps(config: ValueSource, part: str, full: bool = False) -> bool:
+    """Whether ``part`` is wanted: ``full``, or the stamp shows it (the setting
+    of it)."""
+    if full:
+        return True
     return info_stamp.is_on(config) and bool(config.getint(part))
 
 
