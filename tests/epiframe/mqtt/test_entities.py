@@ -8,7 +8,9 @@ from jinja2 import StrictUndefined
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from epiframe.mqtt.entities import announcements, offered
+from epiframe.mqtt.plugins import PluginSensor
 from epiframe.mqtt.settings import MqttSettings, Topics
+from epiframe.plugins.sensors import Sensor
 from epiframe.service.commands import Button, Command, Commands
 from epiframe.service.frame import Frame
 from epiframe.version import VERSION
@@ -239,3 +241,23 @@ def test_message_and_image(make_mqtt_frame: MakeFrame) -> None:
     # an automation sends the address of the image: no entity
     assert "image" in names(frame.commands, frame)
     assert not [key for key in entities(frame) if key.endswith("/image")]
+
+
+def test_sensors_of_plugins(make_mqtt_frame: MakeFrame) -> None:
+    frame = make_mqtt_frame()
+    settings = MqttSettings.from_config(frame.config)
+    pm = Sensor("pm2_5", "Outdoor PM2.5", lambda: 1, unit="µg/m³")
+
+    messages = announcements(
+        [], settings, TOPICS, frame.config, [PluginSensor("weather", pm)]
+    )
+
+    payload = json.loads(
+        messages["homeassistant/sensor/epiframe_abc/plugin_weather_pm2_5/config"]
+    )
+    assert payload["unique_id"] == "epiframe_abc_plugin_weather_pm2_5"
+    assert payload["name"] == "Outdoor PM2.5"
+    assert payload["unit_of_measurement"] == "µg/m³"
+    assert payload["value_template"] == "{{ value_json['plugin_weather_pm2_5'] }}"
+    assert payload["state_topic"] == TOPICS.state
+    assert payload["device"]["name"] == settings.name

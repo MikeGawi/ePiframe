@@ -240,6 +240,7 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
 | `service_thread` | service | when the service starts, until it stops |
+| `sensors` | service (`mqtt` thread) | once per plugin, when the plugin is enabled and `use_mqtt` is on; the values ([`mqtt/plugins.py`](../src/epiframe/mqtt/plugins.py)) are read once a minute with the other slow values of the state message |
 | `oauth_login` | WebUI | the *Login* tab of the plugin page ([`web/oauth_page.py`](../src/epiframe/web/oauth_page.py)) |
 
 Helpers for plugins (not hooks, [`plugins/`](../src/epiframe/plugins/)):
@@ -323,7 +324,7 @@ a template and a tutorial.
 | `bot/` | The Telegram bot. |
 | `notify/` | The notifications: what is told and when (`notifier.py`), the checks of every minute (`conditions.py`), the daily summary (`digest.py`), the channels (`telegram.py`, `webhook.py`) and what is remembered over a restart (`memory.py`, `notify.json` of the data folder). |
 | `buttons/` | The push buttons on the frame: settings with the check of their pins, and the thread that runs their commands. |
-| `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message and the client. |
+| `mqtt/` | The frame in Home Assistant: settings and topics, the entities, the state message, the sensors of the plugins and the client. |
 | `stats/` | Statistics samples, their SQLite store, the chart data of the WebUI and the chart picture of the bot. |
 | `users/` | WebUI users, their API keys (stored as hashes) and levels (viewer, control, admin: checked by `web/api.py` for pages and endpoints). The page is `web/users_page.py`. |
 | `backup/` | Backup and restore of the frame: the archive (`archive.py`: known names and limits only), its encryption, making it, checking and restoring it, `epiframe backup` / `restore`. The page is `web/backup_page.py`. |

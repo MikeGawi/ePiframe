@@ -17,6 +17,7 @@ from epiframe.mqtt import client as client_module
 from epiframe.mqtt.client import QOS, HomeAssistant
 from epiframe.mqtt.client import make_client as make_paho
 from epiframe.mqtt.settings import MqttSettings, Topics
+from epiframe.plugins.sensors import Sensor
 from epiframe.service.commands import Command
 from epiframe.service.frame import Trigger
 from epiframe.web.extensions import Level
@@ -440,3 +441,22 @@ def test_unsaved_settings_are_no_change(make_client: MakeClient) -> None:
 
     assert not client.changed()
     assert Path(client.frame.config_file).exists()
+
+
+def test_sensors_of_plugins(make_client: MakeClient) -> None:
+    client = make_client()
+    weather = MagicMock(folder="weather")
+    weather.sensors.return_value = [Sensor("pm2_5", "Outdoor PM2.5", lambda: 12.5)]
+    plugins: Any = client.frame.plugins
+    plugins.with_hook.return_value = [weather]
+    topic = f"homeassistant/sensor/epiframe_{FRAME_ID}/plugin_weather_pm2_5/config"
+    connect(client)
+
+    client.step()
+    messages = sent(client)
+    assert json.loads(messages[topic])["name"] == "Outdoor PM2.5"
+    assert json.loads(messages[STATE])["plugin_weather_pm2_5"] == 12.5
+
+    plugins.with_hook.return_value = []  # the plugin is disabled
+    client.step()
+    assert sent(client)[topic] is None

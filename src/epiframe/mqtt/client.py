@@ -22,6 +22,7 @@ import json
 import socket
 import ssl
 import threading
+from collections.abc import Sequence
 from typing import Any
 
 import paho.mqtt.client as mqtt
@@ -29,6 +30,7 @@ from paho.mqtt.enums import CallbackAPIVersion
 
 from epiframe.core.logs import get_logger
 from epiframe.mqtt.entities import OFFLINE, ONLINE, announcements, offered
+from epiframe.mqtt.plugins import PluginSensor
 from epiframe.mqtt.settings import MqttSettings, Topics, frame_id
 from epiframe.mqtt.state import PHOTO, FrameState, State, photo_message
 from epiframe.service.commands import Command, Refused, run_by
@@ -130,13 +132,20 @@ class HomeAssistant:
             return
         config = self.frame.config
         self.commands = offered(self.frame.commands, self.settings, config)
+        plugin_sensors = self.state.plugin_sensors.current()
         if self._new_connection.is_set():
             self._new_connection.clear()
             self._start_over()
         self.announce(
-            announcements(self.commands.values(), self.settings, self.topics, config)
+            announcements(
+                self.commands.values(),
+                self.settings,
+                self.topics,
+                config,
+                plugin_sensors,
+            )
         )
-        self.publish_state()
+        self.publish_state(plugin_sensors)
         if self.settings.photo:
             self.publish_photo()
 
@@ -158,8 +167,8 @@ class HomeAssistant:
         if not before:  # what a previous run announced: see on_message
             self.client.subscribe(self.topics.discovery("+", "+"), QOS)
 
-    def publish_state(self) -> None:
-        state = self.state.read()
+    def publish_state(self, plugin_sensors: Sequence[PluginSensor] = ()) -> None:
+        state = self.state.read(plugin_sensors)
         if state != self._sent_state:
             self._publish(self.topics.state, json.dumps(state))
             self._sent_state = state

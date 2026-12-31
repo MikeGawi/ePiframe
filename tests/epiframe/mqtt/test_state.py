@@ -16,8 +16,10 @@ from epiframe.core import system, wifi
 from epiframe.core.releases import Release, State
 from epiframe.display.controller import DisplayState, StateFile
 from epiframe.mqtt import state as state_module
+from epiframe.mqtt.plugins import PluginSensor
 from epiframe.mqtt.state import FrameState, photo_count, photo_message, wifi_signal
 from epiframe.photos.index import PhotoIndex
+from epiframe.plugins.sensors import Sensor
 from epiframe.service.frame import Frame
 from epiframe.service.health import Health
 from epiframe.version import VERSION
@@ -196,3 +198,21 @@ def test_photo_message(display: str, expected: str, make_mqtt_frame: MakeFrame) 
     with Image.open(BytesIO(photo_message(frame))) as photo:
         assert photo.format == expected
         assert photo.size == (8, 4)
+
+
+def test_sensors_of_plugins(
+    make_mqtt_frame: MakeFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr(state_module, "time", MagicMock(monotonic=lambda: now[0]))
+    values = iter([12.5, 13.0])
+    pm = PluginSensor("weather", Sensor("pm2_5", "PM2.5", lambda: next(values)))
+    state = FrameState(make_mqtt_frame())
+
+    assert "plugin_weather_pm2_5" not in state.read()
+    # a new sensor is read at once, then with the others once a minute
+    assert state.read([pm])["plugin_weather_pm2_5"] == 12.5
+    now[0] += 30
+    assert state.read([pm])["plugin_weather_pm2_5"] == 12.5
+    now[0] += 30
+    assert state.read([pm])["plugin_weather_pm2_5"] == 13.0

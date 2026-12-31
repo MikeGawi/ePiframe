@@ -221,6 +221,10 @@ HDMI:
       release and an update on a frame with an older one (never *unknown*: the Home Assistant log has no *Unable to
       process payload*); the WebUI menu links to `home_assistant_url` (the logo above API, not with `use_mqtt=0` or an
       empty address); `use_mqtt=0` removes it. The REST package of `docs/API.md` works with a `control` key. Compare the memory of the service (`systemctl status ePiframe`) with it off and on
+- [ ] Sensors of plugins in Home Assistant (2.7): with the *Weather* plugin enabled the frame's device gets *Outdoor
+      air quality (European AQI)*, *Outdoor PM2.5* and *Outdoor PM10* with the values of its *Air quality* tile (history
+      graphs, µg/m³); disabling the plugin in the WebUI removes them within seconds, enabling it brings them back
+      without a restart; the Home Assistant log has no template error.
 - [ ] Buttons (`use_buttons=1`; a wire between GPIO 5 and the ground works too): a press changes the photo and is in
       the log, also right after a photo change (the display process and the service use the GPIO at the same time); one
       press = one command; `poweroff` only after 3 seconds; `button_d=next` on a Waveshare display is refused (its pin

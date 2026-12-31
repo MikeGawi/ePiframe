@@ -86,6 +86,7 @@ def test_default_hooks_do_nothing(folder: Path, tmp_path: Path) -> None:
     plugin.draw_tile(None)  # type: ignore[arg-type]
     assert plugin.schedule() is None
     assert plugin.refresh(None) is False  # type: ignore[arg-type]
+    assert list(plugin.sensors()) == []
 
 
 def test_hooks_and_settings(folder: Path, tmp_path: Path) -> None:
