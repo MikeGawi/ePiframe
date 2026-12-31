@@ -1,7 +1,9 @@
-"""The state message of the frame: the values of the sensors and the switch."""
+"""The state message of the frame: the values of the sensors and the switches,
+also of the sensors of plugins."""
 
 import sqlite3
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -23,6 +25,7 @@ from epiframe.mqtt.entities import (
     is_hdmi,
     photo_format,
 )
+from epiframe.mqtt.plugins import PluginSensor, PluginSensors
 from epiframe.photos.index import PhotoIndex
 from epiframe.service.frame import Frame
 from epiframe.service.health import Health, HealthSource
@@ -62,11 +65,12 @@ def wifi_signal() -> int | None:
 class FrameState:
     """Reads the state: what the photo change changes always, the rest (it would
     change the message all the time, and costs more) every
-    :data:`SLOW_EVERY` seconds."""
+    :data:`SLOW_EVERY` seconds (a new sensor of a plugin: at once)."""
 
     def __init__(self, frame: Frame, health: HealthSource = Health) -> None:
         self.frame = frame
         self.health = health
+        self.plugin_sensors = PluginSensors(frame.plugins)
         self._slow: State = {}
         self._read_at: float | None = None
 
@@ -74,11 +78,12 @@ class FrameState:
         """Read everything the next time (e.g. the display was switched)."""
         self._read_at = None
 
-    def read(self) -> State:
+    def read(self, plugin_sensors: Sequence[PluginSensor] = ()) -> State:
+        """The state with the values of ``plugin_sensors``."""
         changed = self.frame.modified(PHOTO)
         health = self.health()
-        if self._due():
-            self._slow = self._read_slow()
+        if self._due(plugin_sensors):
+            self._slow = self._read_slow(plugin_sensors)
             self._read_at = time.monotonic()
         return {
             "state": self.frame.state,
@@ -93,10 +98,12 @@ class FrameState:
             **self._slow,
         }
 
-    def _due(self) -> bool:
-        return self._read_at is None or time.monotonic() - self._read_at >= SLOW_EVERY
+    def _due(self, plugin_sensors: Sequence[PluginSensor]) -> bool:
+        if self._read_at is None or time.monotonic() - self._read_at >= SLOW_EVERY:
+            return True
+        return any(sensor.key not in self._slow for sensor in plugin_sensors)
 
-    def _read_slow(self) -> State:
+    def _read_slow(self, plugin_sensors: Sequence[PluginSensor]) -> State:
         memory = system.memory()
         celsius = system.temperature()
         load = system.load_average()
@@ -110,6 +117,7 @@ class FrameState:
             "memory": memory.ram.percent if memory else None,
             INTERVAL: round(self.frame.slide_interval / 60),
             **self._display(),
+            **self.plugin_sensors.values(plugin_sensors),
         }
 
     def _update(self) -> State:

@@ -23,7 +23,8 @@ overrides:
   :meth:`Plugin.tile_kinds` instead of the sizes: several kinds of tile (2.7);
 - :meth:`Plugin.schedule` / :meth:`Plugin.refresh` — new data at given times
   (in the service): a changed picture puts the overlays on the photo again;
-- :meth:`Plugin.service_thread` — work in the background of the ePiframe service.
+- :meth:`Plugin.service_thread` — work in the background of the ePiframe service;
+- :meth:`Plugin.sensors` — sensors of the frame in Home Assistant (2.7).
 
 :meth:`Plugin.oauth_login` — a login to a service with OAuth 2 on the plugin
 page of the WebUI (:mod:`epiframe.plugins.oauth`).
@@ -46,6 +47,7 @@ from epiframe.config.property import ConfigError, ConfigProperty, PropertyType
 from epiframe.photos.model import Photo
 from epiframe.plugins.problems import NOTIFY_AFTER, ProblemStore
 from epiframe.plugins.schedule import Schedule
+from epiframe.plugins.sensors import Sensor
 from epiframe.processing.imagemagick import ImageMagick
 from epiframe.processing.orientation import SafeMargins
 from epiframe.tiles.model import Tile, TileKind, TileSize
@@ -75,6 +77,7 @@ HOOKS = (
     "refresh",
     "service_thread",
     "oauth_login",
+    "sensors",
 )
 
 
@@ -392,3 +395,16 @@ class Plugin:
         ``frame.show_temporary(Content(Kind.IMAGE, until, image=path,
         owner=self.folder))``, its end moved with ``frame.extend_temporary``.
         """
+
+    # ---------------------------------------------------------- Home Assistant
+
+    def sensors(self) -> Sequence[Sensor]:
+        """Sensors of the frame's device in Home Assistant (over the MQTT of
+        ``use_mqtt``), e.g. ``Sensor("pm2_5", "Outdoor PM2.5", read_pm,
+        unit="µg/m³", device_class="pm25", state_class="measurement")``.
+
+        Called once, when the plugin is enabled and Home Assistant is on; the
+        values are read about every minute in the service (an exception is
+        logged and the value is unknown). Disabling the plugin removes them.
+        """
+        return ()

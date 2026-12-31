@@ -5,19 +5,20 @@ the state message (:mod:`epiframe.mqtt.state`), binary sensors of the internet
 connection and of the problems, an update entity of the releases, a button for
 every command with a WebUI button that ``mqtt_level`` allows (also those of
 plugins), switches for the hold and an HDMI display, the interval, a text for
-the message on the frame and the displayed photo (``mqtt_photo``). The image
+the message on the frame, the displayed photo (``mqtt_photo``) and the sensors of
+the enabled plugins (:mod:`epiframe.mqtt.plugins`). The image
 from an address has no entity: an automation sends its address to the command
 topic of ``image``.
 """
 
 import json
-import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
 from epiframe.config.property import ValueSource
 from epiframe.display.options import DisplayType
+from epiframe.mqtt.plugins import KEY, PluginSensor
 from epiframe.mqtt.settings import MqttSettings, Topics
 from epiframe.service.commands import Command, Commands
 from epiframe.service.frame import BUSY, IDLE
@@ -54,8 +55,6 @@ SWITCHES = {
     HOLD: ("Hold Photo", "mdi:pause-circle"),
 }
 RESTARTS = ("restart", "reboot")
-# allowed in a discovery topic (the id of a plugin's action may be anything)
-KEY = re.compile(r"[A-Za-z0-9_-]+")
 PNG, JPEG = "PNG", "JPEG"
 
 Payload = dict[str, Any]
@@ -304,6 +303,14 @@ def _photo(topics: Topics, config: ValueSource) -> Payload:
     }
 
 
+def _plugin_sensor(sensor: PluginSensor, topics: Topics) -> Payload:
+    return {
+        "state_topic": topics.state,
+        "value_template": _value(sensor.key),
+        **sensor.payload(),
+    }
+
+
 def _offers(commands: Iterable[Command], name: str) -> bool:
     return any(command.name == name for command in commands)
 
@@ -312,15 +319,24 @@ def _with_entity(commands: Iterable[Command]) -> list[Command]:
     return [command for command in commands if command.name not in {IMAGE, UPDATE}]
 
 
+def _sensors(
+    topics: Topics, config: ValueSource, plugin_sensors: Iterable[PluginSensor]
+) -> Iterator[tuple[str, str, Payload]]:
+    for sensor in sensors(config):
+        yield "sensor", sensor.key, _sensor(sensor, topics)
+    for plugin_sensor in plugin_sensors:
+        yield "sensor", plugin_sensor.key, _plugin_sensor(plugin_sensor, topics)
+
+
 def _entities(
     commands: Iterable[Command],
     settings: MqttSettings,
     topics: Topics,
     config: ValueSource,
+    plugin_sensors: Iterable[PluginSensor],
 ) -> Iterator[tuple[str, str, Payload]]:
     """The ``(platform, key, payload)`` of every entity."""
-    for sensor in sensors(config):
-        yield "sensor", sensor.key, _sensor(sensor, topics)
+    yield from _sensors(topics, config, plugin_sensors)
     for sensor in BINARY_SENSORS:
         yield "binary_sensor", sensor.key, _binary_sensor(sensor, topics)
     commands = list(commands)
@@ -337,6 +353,7 @@ def announcements(
     settings: MqttSettings,
     topics: Topics,
     config: ValueSource,
+    plugin_sensors: Iterable[PluginSensor] = (),
 ) -> dict[str, str]:
     """The discovery messages (JSON) by their topics."""
     common = {
@@ -354,5 +371,7 @@ def announcements(
         topics.discovery(platform, key): json.dumps(
             {"unique_id": f"{topics.node}_{key}", **payload, **common}
         )
-        for platform, key, payload in _entities(commands, settings, topics, config)
+        for platform, key, payload in _entities(
+            commands, settings, topics, config, plugin_sensors
+        )
     }

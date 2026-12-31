@@ -809,6 +809,7 @@ to write in YAML.
 | Restart Service, Reboot, Power Off, Clear and Power Off | Buttons (`mqtt_level=admin`); the last one only for an e-Paper display |
 | Interval | Minutes between the photos, `[Display]->slide_interval` (`admin`) |
 | Photo | The displayed photo, only with `mqtt_photo=1` |
+| Sensors of the plugins | What the enabled plugins offer (2.7), e.g. the outdoor PM2.5 of the *Weather* plugin; read once a minute, at every `mqtt_level`. Disabling a plugin removes its sensors |
 
 Internet, Problem and Software suit automations and notifications, e.g. a trigger on *Problem* turned on for 10 minutes,
 or the state *on* of *Software* (any update entity of Home Assistant). With `mqtt_level=viewer` there are only the sensors.
