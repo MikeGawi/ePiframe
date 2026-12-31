@@ -976,6 +976,16 @@ frame (a new or moved strip converts the photo again). The layout is kept in `ti
 of a plugin that is turned off stays there and comes back with it. An older ePiframe leaves out the tiles of the kinds
 (it says so in the log) and keeps the others.
 
+*Plugins → Preview* shows the photo with the plugins, the tiles and the stamps as other displays would show it, e.g.
+before buying a panel or to check that a plugin reads well on a small one: the photo is converted as the frame converts
+it, with the type, the size and the colors of each display chosen (the frame, one display of each kind by default, any
+of the [displays](docs/DISPLAYS.md) and HDMI), on the photo of the frame or a sample photo, with all plugins or only
+one (the other plugins and the stamps left out). The settings of the frame are not changed; the other displays get no
+safe margins and the weather is a sample. The layout of the tiles stays as saved: a tile that doesn't fit the grid of a
+smaller display is left out and listed under its image, as on such a frame. The images come one after another (a
+conversion takes some seconds on a Raspberry Pi Zero); `epiframe preview` writes them into PNG files (see
+[Command line](#command-line)).
+
 The weather stamp becomes a tile with `[Weather]->position=4` (small: the icon above the temperature; wide: side by
 side, both as big as the tile allows); `0`-`3` keep it in a corner as before. The photo info stamp becomes a tile the
 same way, with `[Photo info]->info_position=4` (the date, the place and the caption one under another).
@@ -1339,6 +1349,7 @@ ePiframe is controlled with the `epiframe` command. Without a command it changes
 * `redisplay` - converts and shows the original photo again
 * `panel [--new]` - shows how many times the e-Paper panel was refreshed ([e-Paper care](#e-paper-care)); `--new` after the panel was replaced: counts from zero
 * `prepare [--again | --previous | --calibrate | --pattern | --welcome | --overlays]` - gets and converts the next photo **without** showing it (with `--again`: converts the original photo again; with `--previous`: the [photo shown before](#order-of-the-photos) instead; with `--calibrate`: makes the pattern of the [safe margins](#safe-margins) instead; with `--pattern`: makes the test pattern of the [display](#display) instead; with `--welcome`: makes the [welcome screen](#setup-in-the-browser) instead; with `--overlays`: puts the [overlays](#overlays) on the converted photo again, without a new conversion). The service runs it for every photo change and then shows the photo itself
+* `preview [folder] [--display KEY ...] [--plugin FOLDER] [--sample] [--list]` - draws the photo with the plugins, the tiles and the stamps for other displays into PNG files in `folder` (by default the current folder), like *Plugins → Preview* in the [WebUI](#tiles): without `--display` the frame and one display of each kind; `--list` lists the displays and their keys; `--plugin`: only the plugin in that folder (the other plugins and the stamps left out); `--sample`: a sample photo instead of the photo of the frame. Nothing is shown or saved; the tiles that don't fit a display are listed
 * `index` - does the due full scans of the photo sources: the full scan of the local folder (the first run, after a change of the folder settings, then once a day) and the full listing of Google Drive (the first run, after a change of the folders, then once a week). They take minutes for big libraries on a Raspberry Pi Zero, so the service runs them in the background at a low priority (photo changes meanwhile use the photos indexed so far; the very first photo change waits up to 90 seconds for the first ones). A stopped local scan continues where it stopped; the WebUI status bar shows the progress
 * `convert <source file> <target file or folder>` - converts the photo `source file` to a BMP file (in a folder: with the source file name) with the current configuration. Just convert: no thumbnails, the source file is not changed. Used to [pre-process photos](#pre-process-photos)
 * `users` - manage users for the WebUI and the API: add, change passwords and [levels](#webui-users), make API keys, delete, etc.

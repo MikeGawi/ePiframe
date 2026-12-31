@@ -40,6 +40,7 @@ from epiframe.update.flow import Mode, PhotoUpdate
 from epiframe.update.lock import update_lock
 from epiframe.update.pipeline import Pipeline
 from epiframe.update.prefetch import run_prefetch
+from epiframe.update.preview import targets, write_previews
 from epiframe.update.sources import BACKGROUND_INDEX_ENV, run_indexing
 from epiframe.users.console import USERS_ACTIONS_TAG, UsersConsole
 from epiframe.users.store import Users
@@ -296,6 +297,31 @@ def file_command(
             log.info(f"Converted to {target}")
 
 
+def preview(
+    arguments: argparse.Namespace, config: ConfigManager, plugins: PluginManager
+) -> None:
+    """The previews of the photo with its overlays for other displays."""
+    if arguments.list:
+        log.info("\n".join(f"{one.key:32} {one.label}" for one in targets()))
+        return
+    written = write_previews(
+        config,
+        plugins,
+        arguments.folder,
+        arguments.display or [],
+        only=arguments.plugin,
+        sample=arguments.sample,
+    )
+    for file, problems in written:
+        log.info(f"Preview: {file}")
+        _left_out(problems)
+
+
+def _left_out(problems: list[str]) -> None:
+    for problem in problems:
+        log.info(f"  tile left out: {problem}")
+
+
 # ------------------------------------------------------------------- parser
 
 
@@ -357,6 +383,42 @@ def _frame_parsers(
         "an address) instead",
     )
     service_update.set_defaults(handler=partial(frame_command, prepare, True))
+    shown = commands.add_parser(
+        "preview",
+        help="draw the photo with the plugins, the tiles and the stamps for other "
+        "displays into PNG files (nothing is shown or saved)",
+        description="The photo is converted as the frame converts it, with the "
+        "display settings of each display put over the configuration; the colors "
+        "are those of the panel. Without --display: the frame and one display of "
+        "each kind (see --list).",
+    )
+    shown.add_argument(
+        "folder",
+        nargs="?",
+        default=".",
+        type=caller_path,
+        metavar="FOLDER",
+        help="where to write the files (default: the current folder)",
+    )
+    shown.add_argument(
+        "--display",
+        action="append",
+        metavar="KEY",
+        help="a display of --list (can be given many times)",
+    )
+    shown.add_argument(
+        "--plugin",
+        metavar="FOLDER",
+        help="only this plugin (its folder): the other plugins and the stamps left out",
+    )
+    shown.add_argument(
+        "--sample",
+        action="store_true",
+        help="a sample photo instead of the photo of the frame",
+    )
+    shown.add_argument("--list", action="store_true", help="list the displays")
+    # works on copies in a temporary folder: no PID file
+    shown.set_defaults(handler=partial(frame_command, preview, False))
     # not a photo change (no PID file): never stopped by one
     commands.add_parser(
         "index",

@@ -233,9 +233,9 @@ A plugin is a folder in `plugins/` with a `_plugin.py`. ePiframe calls only the 
 | `source_photos` | photo update | every photo change: the plugin's photos replace its part of the index (an exception or an empty list while the index has its photos keeps them) |
 | `source_changes` | photo update, background indexing | instead of `source_photos` for a big library ([`sources/plugin.py`](../src/epiframe/sources/plugin.py)): the changes since the stored token at every photo change; the whole listing (`token=None`, in pages, resumable) in the background indexing when there is no token, the plugin's `config.cfg` changed, it raised `ListAgain` or a week passed |
 | `fetch_photo` | photo update, prefetch | when a photo of the plugin is picked, or queued ahead into `cache_path` (without it the photo id is a file path); `cache_photos = False`: a new picture every time, fetched only at the change |
-| `preprocess_photo` | photo update | before ImageMagick, on a copy of the original |
-| `postprocess_photo` | photo update | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
-| `tile_sizes` or `tile_kinds`, `draw_tile` | photo update, WebUI (*Tiles* preview) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`); with `tile_kinds` each kind is a tile source of its own (`<folder>/<kind>` in `tiles.cfg`), `tile.kind` and `tile.settings` say which tile it is |
+| `preprocess_photo` | photo update, WebUI (*Preview*) | before ImageMagick, on a copy of the original |
+| `postprocess_photo` | photo update, WebUI (*Preview*) | after ImageMagick, before the weather stamp, on a copy of the clean converted photo: also when only the overlays are put on again |
+| `tile_sizes` or `tile_kinds`, `draw_tile` | photo update, WebUI (*Tiles* and *Preview*) | `draw_tile` after `postprocess_photo`, on the plugin's part of the upright photo, at the place of `tiles.cfg`, with the tile's theme and language (drawn with `tiles.paint.Painter`); with `tile_kinds` each kind is a tile source of its own (`<folder>/<kind>` in `tiles.cfg`), `tile.kind` and `tile.settings` say which tile it is |
 | `schedule`, `refresh` | service (`overlays` thread) | `refresh` once at the start, then at the times of `schedule`; a changed picture puts the overlays on the photo again |
 | `extend_api`, `add_website` | WebUI | when the WebUI starts: a restart of the service is needed after a change |
 | `add_action` | service | once, when the WebUI or the bot first needs the commands (`Frame.commands`): a restart of the service is needed after a change |
@@ -315,7 +315,7 @@ a template and a tutorial.
 | `config/` | The configuration (INI + defaults, types, dependencies, legacy names), changes of single settings for the REST API (`changes.py`), which settings are secrets (`secrets.py`) and the paths. |
 | `core/` | Logs, files, network, whether the first-run setup is to be done (`first_setup.py`), schedule, system readers (`/proc`, `/sys`), Wi-Fi, releases. |
 | `service/` | The service: threads, scheduler, when the welcome screen comes (`welcome.py`), refresher, watchdog, network recovery, unclean stops, the command list (WebUI buttons, `/api/action`, bot commands). |
-| `update/` | One photo update: sources, fetch, conversion pipeline, PID file. |
+| `update/` | One photo update: sources, fetch, conversion pipeline, PID file; the preview for other displays (`preview.py`: the pipeline with the display settings of a model put over the configuration, the colors of the panel; *Plugins → Preview*, `epiframe preview`). |
 | `photos/`, `sources/` | The SQLite photo index and selection; the local folder and Google Drive sources. |
 | `processing/`, `weather/` | ImageMagick conversion and orientation; OpenWeather and the stamp. |
 | `display/` | Drivers, the list of supported displays (`models.py`), the test pattern and the welcome screen, the display controller and process, status icons. |

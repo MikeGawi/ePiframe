@@ -60,10 +60,12 @@ class Pattern:
         model, driver = models.current(config), config.get("display")
         color = config.get("epaper_color")
         name = f"{model.maker} {model.name}" if model else driver
-        return cls(name, f"{driver}, {size}, {color}", _bars_of(model, color))
+        return cls(name, f"{driver}, {size}, {color}", bars_of(model, color))
 
 
-def _bars_of(model: models.Model | None, color: str) -> tuple[Bar, ...]:
+def bars_of(model: models.Model | None, color: str) -> tuple[Bar, ...]:
+    """The colors of the display ``model`` set to ``color`` (a Spectra 6 panel:
+    no orange)."""
     bars = BARS.get(color, SCREEN)
     spectra = model is not None and model.spectra
     return bars[: bars.index(ORANGE)] if spectra and ORANGE in bars else bars

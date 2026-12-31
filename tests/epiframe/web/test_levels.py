@@ -133,6 +133,7 @@ def test_without_users_everything_is_allowed(client: FlaskClient) -> None:
         ("/export", (FORBIDDEN, FORBIDDEN, OK)),
         ("/plugins", (FORBIDDEN, FORBIDDEN, OK)),
         ("/plugins/tiles", (FORBIDDEN, FORBIDDEN, OK)),
+        ("/plugins/preview", (FORBIDDEN, FORBIDDEN, OK)),
         ("/drive", (FORBIDDEN, FORBIDDEN, OK)),
     ],
 )

@@ -5,6 +5,7 @@ import sys
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
@@ -351,6 +352,42 @@ def test_index(
 
 
 @pytest.mark.usefixtures("plugins")
+@pytest.mark.usefixtures("plugins")
+def test_preview_list(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["preview", "--list"]) == 0
+
+    text = output(capsys)
+    assert "frame                            This frame (its settings)" in text
+    assert "hdmi/1280x720                    HDMI, 1280x720" in text
+
+
+@pytest.mark.usefixtures("plugins")
+def test_preview(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def write(*arguments: Any, **options: Any) -> list[tuple[Path, list[str]]]:
+        calls.append((*arguments[2:], options))
+        assert not Path("pid").exists()  # not an update of the frame
+        return [(Path("out/preview-frame.png"), ["clock: outside the grid"])]
+
+    monkeypatch.setattr(cli, "write_previews", write)
+    monkeypatch.setenv(paths.CALLER_DIR_ENV, "/home/pi")
+
+    assert cli.main(["preview"]) == 0
+    chosen = ["--display", "a", "--display", "b", "--plugin", "clock", "--sample"]
+    assert cli.main(["preview", "out", *chosen]) == 0
+
+    assert calls == [
+        (Path("/home/pi"), [], {"only": None, "sample": False}),
+        (Path("/home/pi/out"), ["a", "b"], {"only": "clock", "sample": True}),
+    ]
+    text = output(capsys)
+    assert "Preview: out/preview-frame.png" in text
+    assert "  tile left out: clock: outside the grid" in text
+
+
 def test_prefetch(monkeypatch: pytest.MonkeyPatch) -> None:
     runs: list[object] = []
     monkeypatch.setattr(

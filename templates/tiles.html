@@ -16,6 +16,9 @@
 		<a class="nav-link active" href="{{ url_for('tiles_page') }}" aria-current="page">
 			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
 		</a>
+		<a class="nav-link" href="{{ url_for('preview_page') }}">
+			<i class="bi bi-display me-1"></i>Preview
+		</a>
 		{% if plugins %}
 		<a class="nav-link" href="{{ url_for('plugin_order') }}">
 			<i class="bi bi-sort-down me-1"></i>Execution order

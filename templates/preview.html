@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_not_loaded.html" import not_loaded_plugins %}
+{% block title %}Preview{% endblock %}
+
+{% block content %}
+<div class="plugins preview">
+	<nav class="section-tabs nav nav-underline flex-nowrap px-3" aria-label="Plugins">
+		{% for item in plugins %}
+		<a class="nav-link" href="{{ url_for('plugin_settings', folder=item.folder) }}">
+			{{ item.name }}{% if not item.enabled %} <span class="badge rounded-pill text-bg-secondary ms-1">off</span>{% endif %}
+		</a>
+		{% endfor %}
+		<a class="nav-link ms-auto" href="{{ url_for('plugin_install') }}">
+			<i class="bi bi-download me-1"></i>Install
+		</a>
+		<a class="nav-link" href="{{ url_for('tiles_page') }}">
+			<i class="bi bi-grid-3x2-gap me-1"></i>Tiles
+		</a>
+		<a class="nav-link active" href="{{ url_for('preview_page') }}" aria-current="page">
+			<i class="bi bi-display me-1"></i>Preview
+		</a>
+		{% if plugins %}
+		<a class="nav-link" href="{{ url_for('plugin_order') }}">
+			<i class="bi bi-sort-down me-1"></i>Execution order
+		</a>
+		{% endif %}
+	</nav>
+	<div class="settings-body px-3 py-3">
+		{{ not_loaded_plugins(not_loaded) }}
+		<p class="text-body-secondary mb-3">
+			The photo with the plugins, the tiles and the stamps as other displays would show it: converted as the frame
+			converts it, with the type, the size and the colors of each display (the settings of the frame aren't changed;
+			no safe margins, a sample weather). The tiles stay as they are on the <a href="{{ url_for('tiles_page') }}">Tiles</a>
+			page: a tile that doesn't fit the grid of a smaller display is left out, as on such a frame. The images come one
+			after another (a conversion takes some seconds on a Pi Zero). Also <code>epiframe preview</code>.
+		</p>
+		<form method="GET" action="" class="preview-form mb-3">
+			<div class="row g-3">
+				<div class="col-md-4">
+					<label class="form-label" for="photo">Photo</label>
+					<select class="form-select form-select-sm" name="photo" id="photo">
+						{% if chosen.original %}<option value="frame"{{ ' selected' if not chosen.sample }}>The photo of the frame</option>{% endif %}
+						<option value="{{ sample }}"{{ ' selected' if chosen.sample }}>A sample photo</option>
+					</select>
+					<label class="form-label mt-3" for="plugin">Plugins</label>
+					<select class="form-select form-select-sm" name="plugin" id="plugin">
+						<option value="">All, with the stamps (as on the frame)</option>
+						{% for item in enabled %}
+						<option value="{{ item.folder }}"{{ ' selected' if item.folder == chosen.plugin }}>Only {{ item.name }}</option>
+						{% endfor %}
+					</select>
+				</div>
+				<div class="col-md-8">
+					<span class="form-label d-block">Displays</span>
+					<div class="preview-displays border rounded px-2 py-1">
+						{% for group, listed in (('One of each kind', usual), ('All displays', others)) %}
+						<div class="small text-body-secondary mt-1">{{ group }}</div>
+						{% for target in listed %}
+						<div class="form-check">
+							<input class="form-check-input" type="checkbox" name="display" value="{{ target.key }}" id="display-{{ target.key }}"{{ ' checked' if target.key in chosen.keys }}>
+							<label class="form-check-label small" for="display-{{ target.key }}">{{ target.label }}</label>
+						</div>
+						{% endfor %}
+						{% endfor %}
+					</div>
+				</div>
+			</div>
+			<div class="mt-3">
+				<button class="btn btn-primary" type="submit"><i class="bi bi-eye me-1"></i>Show</button>
+			</div>
+		</form>
+		{% for target, problems in shown %}
+		<figure class="preview-display mb-4">
+			<figcaption class="fw-semibold mb-1">{{ target.label }}</figcaption>
+			{% if problems %}
+			<div class="alert alert-warning py-1 small mb-1">
+				<i class="bi bi-exclamation-triangle me-1"></i>Left out:
+				<ul class="mb-0">{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+			</div>
+			{% endif %}
+			<img class="border preview-image" loading="lazy" alt="Preview for {{ target.label }} (if it doesn't come: the conversion failed, see the log)"
+				src="{{ url_for('preview_image', display=target.key, plugin=chosen.plugin, photo=(sample if chosen.sample else 'frame')) }}"/>
+		</figure>
+		{% endfor %}
+	</div>
+</div>
+{% endblock %}
