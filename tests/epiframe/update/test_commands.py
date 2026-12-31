@@ -16,7 +16,7 @@ from epiframe.update import UpdateError
 from epiframe.update.commands import FileCommands
 from epiframe.update.pipeline import Pipeline
 from tests.epiframe.photos.test_details import write_photo
-from tests.epiframe.update.conftest import add_photo
+from tests.epiframe.update.conftest import add_photo, make_plugin
 
 MakeCommands = Callable[..., FileCommands]
 
@@ -69,6 +69,26 @@ def test_test_convert_with_the_photo_info(
 
     make_commands(show_photo_info="0").test_convert(file)  # off: the old info goes
     assert not commands.pipeline.info_file.exists()
+
+
+def test_test_convert_with_the_info_for_a_plugin(
+    make_commands: MakeCommands,
+    magick: MagicMock,
+    plugins: MagicMock,
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "photos" / "a.jpg"
+    file.parent.mkdir()
+    write_photo(file, original="2021:03:04 05:06:07")
+    magick.comment.return_value = "Grandma"
+    caption = make_plugin(postprocess_photo=None)
+    caption.photo_info = True
+    plugins.with_hook.side_effect = lambda hook: [caption]
+
+    make_commands(show_photo_info="0").test_convert(file)
+
+    (photo,) = caption.postprocess_photo.call_args.args
+    assert photo.info == PhotoInfo(datetime(2021, 3, 4, 5, 6, 7), caption="Grandma")
 
 
 def test_test_convert_without_original(make_commands: MakeCommands) -> None:

@@ -51,6 +51,7 @@ from PIL import Image, ImageDraw
 
 from epiframe.config import paths
 from epiframe.config.manager import ConfigManager
+from epiframe.photos.info import PhotoInfo
 from epiframe.photos.model import Photo
 from epiframe.plugins.base import ENABLED, PhotoFile, Plugin, PluginContext
 from epiframe.plugins.manager import PLUGIN_MODULE, needs_newer
@@ -214,13 +215,18 @@ def sample_photo(display: Display) -> Image.Image:
 
 @pytest.fixture
 def make_photo(tmp_path: Path, global_config: ConfigManager) -> MakePhoto:
-    """``make_photo(display="epaper", vertical=False, margins=SafeMargins())``:
-    the converted photo a processing hook edits (``photo.path``)."""
+    """``make_photo(display="epaper", vertical=False, margins=SafeMargins(),
+    info=None, area=None)``: the converted photo a processing hook edits
+    (``photo.path``); ``info``: its photo info (2.7); ``area``: the size of the
+    photo in the converted picture (2.7, ``None``: the display); its ``config``
+    is ``global_config``."""
 
     def make(
         display: str = "epaper",
         vertical: bool = False,
         margins: SafeMargins | None = None,
+        info: PhotoInfo | None = None,
+        area: tuple[int, int] | None = None,
     ) -> PhotoFile:
         shape = DISPLAYS[display]
         path = tmp_path / display / PHOTO_FILE
@@ -235,9 +241,16 @@ def make_photo(tmp_path: Path, global_config: ConfigManager) -> MakePhoto:
             rotation=90,
             image_magick=ImageMagick(global_config.get("convert_bin_path")),
             margins=margins or SafeMargins(),
+            info=info,
+            area=area or _upright_size(shape, vertical),
+            config=global_config,
         )
 
     return make
+
+
+def _upright_size(shape: Display, vertical: bool) -> tuple[int, int]:
+    return (shape.height, shape.width) if vertical else (shape.width, shape.height)
 
 
 # the cells of a strip at each edge (a grid of 5 x 3 cells)

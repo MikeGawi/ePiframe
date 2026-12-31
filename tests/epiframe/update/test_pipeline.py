@@ -172,9 +172,12 @@ def test_plugins(
     pipeline = make_pipeline(horizontal="0", rotation="270")
     content = original.read_bytes()
 
-    pipeline.convert(original, pipeline.target, PHOTO)
+    pipeline.convert(original, pipeline.target, PHOTO, info=INFO)
 
     pre, post = received
+    assert pre.info == post.info == INFO
+    assert pre.area == post.area == (480, 800)  # upright: a vertical frame
+    assert pre.config is post.config is pipeline.config
     assert pre.path == original.with_name(f"{WORK_PREFIX}origphoto.jpg")
     assert post.path == pipeline.target.with_name(f"{NEW_PREFIX}photo.bmp")
     assert (pre.photo, pre.width, pre.height) == (PHOTO, 800, 480)
@@ -663,4 +666,27 @@ def test_the_photo_in_its_area(
     settings = magick.convert.call_args.args[2]
     assert settings.margins == SafeMargins(left=320)
     assert settings.rest == "#000000"
-    assert pipeline._photo_file(pipeline.target, PHOTO).margins == SafeMargins(320)
+    photo = pipeline._photo_file(pipeline.target, PHOTO, None)
+    assert photo.margins == SafeMargins(320)
+    assert photo.area == (480, 480)  # the photo area: the display less the left 320
+
+
+def test_the_photo_size_without_the_strips_and_the_safe_margins(
+    make_pipeline: MakePipeline,
+) -> None:
+    Path("plugins").mkdir()
+    pipeline = make_pipeline(
+        safe_margin_image="1", safe_margin_top="20", safe_margin_left="10"
+    )
+
+    assert pipeline.photo_size() == (790, 460)
+
+
+def test_full_info(make_pipeline: MakePipeline, plugins: MagicMock) -> None:
+    caption = make_plugin(preprocess_photo=None)
+    plugins.with_hook.side_effect = lambda hook: [caption]
+    pipeline = make_pipeline()
+    assert not pipeline.full_info
+
+    caption.photo_info = True
+    assert pipeline.full_info

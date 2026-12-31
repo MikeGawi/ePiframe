@@ -59,11 +59,11 @@ class FileCommands:
 
     def _info(self, original: Path) -> PhotoInfo | None:
         """The photo info of the ``original`` file itself (no photo of the index)."""
-        config = self.pipeline.config
-        if not info_stamp.is_on(config):
+        config, full = self.pipeline.config, self.pipeline.full_info
+        if not (full or info_stamp.is_on(config)):
             return None
         with PhotoIndex(config.get("photo_db_file")) as index:  # the place names
-            return stamp_info(config, self.pipeline.magick, index, original)
+            return stamp_info(config, self.pipeline.magick, index, original, full=full)
 
     def _newest_original(self) -> Path:
         newest = self.originals.newest()

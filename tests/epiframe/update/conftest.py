@@ -80,6 +80,7 @@ def make_plugin(name: str = "Clock", **hooks: Any) -> MagicMock:
     plugin.name = name
     plugin.folder = name.lower()
     plugin.source = f"plugin:{name.lower()}"
+    plugin.photo_info = False
     plugin.implements.side_effect = lambda hook: hook in hooks
     for hook, value in hooks.items():
         target = getattr(plugin, hook)

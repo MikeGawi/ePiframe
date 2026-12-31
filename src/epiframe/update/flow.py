@@ -136,6 +136,7 @@ class PhotoUpdate:
                     photo=photo,
                     description=fetched.description,
                     source=self._source_name(photo),
+                    full=self.pipeline.full_info,
                 )
             with times.measure(Step.CONVERSION):
                 self.pipeline.prepare(fetched.path, photo, info)
@@ -184,6 +185,7 @@ class PhotoUpdate:
                 photo=kept,
                 description=caption,
                 source=source,
+                full=self.pipeline.full_info,
             )
         with times.measure(Step.CONVERSION):
             self.pipeline.prepare(original, kept, info)
@@ -312,6 +314,7 @@ class PhotoUpdate:
             photo=taken.photo,
             description=taken.fetched.description,
             source=self._source_name(taken.photo),
+            full=self.pipeline.full_info,
         )
 
     def _not_converted(self, index: PhotoIndex, taken: Taken) -> None:
