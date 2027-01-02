@@ -159,6 +159,9 @@ class FakeChat:
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, Any]] = []
+        self.buttons: list[Button] = []
+        self.caption = ""
+        self.image = b""
 
     def send_text(self, text: str, markdown: bool = False) -> None:
         self.sent.append(("markdown" if markdown else "text", text))

@@ -180,8 +180,11 @@ def test_a_tile_left_out_is_not_placed() -> None:
 def test_upright_size() -> None:
     class Config:
         def __init__(self, horizontal: int) -> None:
-            self.values = {"image_width": 800, "image_height": 480}
-            self.values["horizontal"] = horizontal
+            self.values = {
+                "image_width": 800,
+                "image_height": 480,
+                "horizontal": horizontal,
+            }
 
         def get(self, name: str) -> str:
             return str(self.values[name])

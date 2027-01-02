@@ -209,7 +209,10 @@ def test_removed_folder(library: Path, index: PhotoIndex) -> None:
     source.sync(index, NOW)
 
     for path in sorted((library / "2023").rglob("*"), reverse=True):
-        path.unlink() if path.is_file() else path.rmdir()
+        if path.is_file():
+            path.unlink()
+        else:
+            path.rmdir()
     (library / "2023").rmdir()
     result = source.sync(index, NOW + timedelta(hours=1))
 

@@ -206,7 +206,8 @@ class WebUI:
         for plugin in plugins.with_hook("add_website"):
             self._plugin_hook(plugin, self._plugin_websites)
 
-    def _plugin_hook(self, plugin: Plugin, extend: Any) -> None:
+    @staticmethod
+    def _plugin_hook(plugin: Plugin, extend: Any) -> None:
         try:
             extend(plugin)
         except Exception:  # a broken plugin must not stop the WebUI

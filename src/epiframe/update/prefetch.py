@@ -170,7 +170,8 @@ class Prefetch:
             if str(file) not in known:
                 file.unlink(missing_ok=True)
 
-    def _room(self, index: PhotoIndex, length: int) -> bool:
+    @staticmethod
+    def _room(index: PhotoIndex, length: int) -> bool:
         """Whether the queue and the cache have room for another photo."""
         if len(index.queued()) >= length:
             return False
@@ -209,7 +210,8 @@ class Prefetch:
             path.unlink(missing_ok=True)  # shown meanwhile, fetched at its change
         return True
 
-    def _evict(self, index: PhotoIndex) -> None:
+    @staticmethod
+    def _evict(index: PhotoIndex) -> None:
         """Drop the oldest pooled files beyond the limits."""
         pooled = index.pooled()
         size = index.cached_size()
