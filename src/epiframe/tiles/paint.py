@@ -206,8 +206,9 @@ class Painter:
         box = self.draw.textbbox(place, text, font, anchor, stroke_width=stroke)
         return (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
 
+    @staticmethod
     def _fitting(
-        self, text: str, width: int, height: int, bold: bool, largest: int | None
+        text: str, width: int, height: int, bold: bool, largest: int | None
     ) -> ImageFont.FreeTypeFont:
         """The biggest font (down to :data:`MIN_TEXT`) that fits ``text``."""
         for size in range(min(largest or height, height), MIN_TEXT, -1):

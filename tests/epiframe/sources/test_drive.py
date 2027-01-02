@@ -598,7 +598,7 @@ def test_sync_tree_change_needs_a_full_listing(
     assert result.changes == 1  # "c", before the folder change
     assert fake.queries[0] == [ROOT]
     assert index.source_state(DRIVE_SOURCE)[PAGE_TOKEN_KEY] == str(len(fake.log))
-    assert set(ids(index)) == {photo.id for photo in source.photos(set())}
+    assert set(ids(index)) == {item.id for item in source.photos(set())}
 
 
 def index_folders(index: PhotoIndex) -> set[str]:

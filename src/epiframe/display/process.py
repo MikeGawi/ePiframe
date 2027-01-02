@@ -201,8 +201,9 @@ class DisplayProcess:
                 message or f"The display process ended with exit code {code}"
             )
 
+    @staticmethod
     def _wait(
-        self, process: "subprocess.Popen[str]", timeout: float
+        process: "subprocess.Popen[str]", timeout: float
     ) -> tuple[int, str | None]:
         """Log the output of ``process`` until it ends; return its exit code
         and error. A hung process is stopped (``DisplayError``)."""

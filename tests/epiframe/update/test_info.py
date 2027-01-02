@@ -155,7 +155,6 @@ def test_unreadable_comment(
 
     info = photo_info(config, magick, index, original, photo=None)
 
-    assert info is not None
     assert info.caption == ""
 
 
