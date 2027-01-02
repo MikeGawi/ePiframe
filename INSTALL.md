@@ -419,7 +419,7 @@ Offline the [weather stamp](#weather-stamp) shows the stored forecast.
 
 ## Weather Stamp
 
-<img align="right" src="docs/assets/weather.webp" width="400">
+<img align="right" src="docs/assets/weather.webp" width="400" alt="A photo with the weather stamp: icon and temperature">
 
 ePiframe can show a weather stamp (icon + temperature) in a chosen corner, color and size. The weather information is taken from [OpenWeather](https://openweathermap.org/api) for the given coordinates.
 
@@ -465,7 +465,7 @@ and asked for again the next time.
 
 ## Telegram Bot
 
-<img align="right" src="docs/assets/tg.webp" width="200">
+<img align="right" src="docs/assets/tg.webp" width="200" alt="The Telegram bot of ePiframe in a chat">
 
 ePiframe can be controlled by a Telegram bot ([pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI)), which runs in the ePiframe service.
 
