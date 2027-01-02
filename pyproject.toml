@@ -17,6 +17,8 @@ classifiers = [
 ]
 dependencies = [
     "flask>=3.1",
+    # Imported directly (Markup, escape in the WebUI); also comes with Flask.
+    "markupsafe>=2.0",
     "flask-login>=0.6.3",
     "flask-wtf>=1.2",
     # Google Drive source: service account authentication (AuthorizedSession on requests).
@@ -26,6 +28,8 @@ dependencies = [
     "pillow>=11",
     "pytelegrambotapi>=4.30",
     "requests>=2.32",
+    # Imported directly (Retry with allowed_methods, urllib3 1.26+); also comes with requests.
+    "urllib3>=1.26",
     "werkzeug>=3.1",
     "wtforms>=3.3",
     # Direct dependency only so that ARM gets it from piwheels (needed by the Pimoroni inky library).

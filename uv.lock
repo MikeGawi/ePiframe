@@ -874,6 +874,7 @@ dependencies = [
     { name = "gpiozero", marker = "platform_machine == 'aarch64' or platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
     { name = "lgpio", version = "0.2.2.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'aarch64'" },
     { name = "lgpio", version = "0.2.2.0", source = { registry = "https://www.piwheels.org/simple" }, marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
+    { name = "markupsafe" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' and platform_machine != 'armv6l' and platform_machine != 'armv7l'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://www.piwheels.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine == 'armv6l') or (python_full_version < '3.12' and platform_machine == 'armv7l')" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://www.piwheels.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine == 'armv6l') or (python_full_version >= '3.12' and platform_machine == 'armv7l')" },
@@ -887,6 +888,7 @@ dependencies = [
     { name = "smbus2", marker = "platform_machine == 'aarch64' or platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
     { name = "spidev", version = "3.8", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'aarch64'" },
     { name = "spidev", version = "3.8", source = { registry = "https://www.piwheels.org/simple" }, marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'" },
+    { name = "urllib3" },
     { name = "werkzeug" },
     { name = "wtforms" },
 ]
@@ -935,6 +937,7 @@ requires-dist = [
     { name = "gpiozero", marker = "platform_machine == 'aarch64' or platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=2.0.1" },
     { name = "lgpio", marker = "platform_machine == 'aarch64'", specifier = ">=0.2.2" },
     { name = "lgpio", marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=0.2.2", index = "https://www.piwheels.org/simple" },
+    { name = "markupsafe", specifier = ">=2.0" },
     { name = "numpy", marker = "platform_machine != 'armv6l' and platform_machine != 'armv7l'", specifier = ">=1.26" },
     { name = "numpy", marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=1.26", index = "https://www.piwheels.org/simple" },
     { name = "paho-mqtt", specifier = ">=2.1" },
@@ -946,6 +949,7 @@ requires-dist = [
     { name = "smbus2", marker = "platform_machine == 'aarch64' or platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=0.5" },
     { name = "spidev", marker = "platform_machine == 'aarch64'", specifier = ">=3.6" },
     { name = "spidev", marker = "platform_machine == 'armv6l' or platform_machine == 'armv7l'", specifier = ">=3.6", index = "https://www.piwheels.org/simple" },
+    { name = "urllib3", specifier = ">=1.26" },
     { name = "werkzeug", specifier = ">=3.1" },
     { name = "wtforms", specifier = ">=3.3" },
 ]
